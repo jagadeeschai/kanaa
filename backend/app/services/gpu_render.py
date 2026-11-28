@@ -341,6 +341,8 @@ def plan(timeline: Timeline, media: Callable[[int], MediaFacts], output: Path, b
     items = []
     from app.services.timeline_service import BRAND_LAYER_IDS
     finish_at = None  # The finish goes over everything drawn before the first caption (finish_service: captions stay clear).
+    end = timeline.duration if until is None else min(timeline.duration, until)
+    shows = lambda start, length: start < end + 0.5 and start + length > since - 0.5  # Shown in the stretch drawn (with a little room).
     brand_items, brand_from = [], None  # Brand layers draw after the finish, before the captions (Builder.add_brand_layers).
     for position, layer in enumerate(timeline.layers):
         if brand_from is not None:
@@ -361,10 +363,14 @@ def plan(timeline: Timeline, media: Callable[[int], MediaFacts], output: Path, b
                               'colour': colour_constants(item.adjust, item.look), 'wheels': wheel_vectors(item.wheels)})
             continue
         if layer.kind=='captions':
-            for number,item in enumerate(layer.items):items.append(gpu_documentary.caption(item,layer,timeline.format,folder or output.parent,f'caption-{position}-{number}'))
+            for number,item in enumerate(layer.items):
+                if not shows(item.start, item.length_): continue
+                items.append(gpu_documentary.caption(item,layer,timeline.format,folder or output.parent,f'caption-{position}-{number}'))
             continue
         if layer.kind == 'text':
             for number, item in enumerate(sorted(layer.items, key=lambda text: text.start)):
+                if not shows(item.start, item.length):
+                    continue  # Outside the stretch being drawn: its picture (and any particle frames) need not be made.
                 items.append(_title(item, timeline.format, folder or output.parent, f'title-{position}-{number}', _pin(timeline, media, item)))
             continue
         clips = sorted((clip for clip in layer.items if clip.enabled), key=lambda clip: clip.start)

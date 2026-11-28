@@ -423,3 +423,17 @@ class AStretch(MatchesFfmpeg):
         a, b = frames(whole)[180:270], frames(stretch)
         self.assertEqual(len(b), 90)
         self.assertLess(float(np.abs(a - b).mean()), 1.5)
+
+
+class StretchOnlyItsTitles(unittest.TestCase):
+    def test_a_look_at_one_moment_prepares_only_the_titles_shown_then(self):
+        work = timeline(30)
+        facts = {1: MediaFacts(path=Path('/x/p1.png'), media_type='image', width=1920, height=1080), 2: MediaFacts(path=Path('/x/p2.png'), media_type='image', width=1920, height=1080),
+                 3: MediaFacts(path=Path('/x/p3.png'), media_type='image', width=1280, height=720), 4: MediaFacts(path=Path('/x/v.mp4'), media_type='video', width=1280, height=720, duration=40, fps=30),
+                 5: MediaFacts(path=Path('/x/logo.png'), media_type='image', width=400, height=400)}
+        made = []
+        with mock.patch.object(gpu_render, '_title', side_effect=lambda item, *rest: made.append(item.id) or {'kind': 'image', 'path': '', 'start': 0, 'frames': 1}):
+            gpu_render.plan(work, facts.__getitem__, Path('/tmp/o.mp4'), 1, Path('/tmp'), since=10.5, until=12.5)
+        shown = [item.id for layer in work.layers if layer.kind == 'text' for item in layer.items if item.start < 13 and item.start + item.length > 10]
+        self.assertEqual(sorted(made), sorted(shown))
+        self.assertLess(len(made), sum(len(layer.items) for layer in work.layers if layer.kind == 'text'))
