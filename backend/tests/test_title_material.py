@@ -71,17 +71,46 @@ class TitleMaterials(unittest.TestCase):
                                             'layers': [{'id': 'titles', 'kind': 'text', 'items': [title]}]})
         self.assertEqual(gpu_render.unsupported(timeline, lambda _: None), [])
 
-    def test_metal_sweep_matches_cpu_fallback(self):
-        from app.services.title_sweep import metal_sweep
-        crop = self.picture()
-        depth = TitleDepth(material='gold', bevel=.6)
-        args = (crop, depth, (0, 0), (40, 30, 121, 61), .5)
-        if metal_sweep(crop[..., :3], crop[..., 3:], args[2], args[3], .5) is None:
-            self.skipTest('Metal unavailable')
-        actual = material_face(*args)
-        with patch('app.services.title_sweep.metal_sweep', return_value=None):
-            expected = material_face(*args)
-        np.testing.assert_allclose(actual, expected, atol=2e-6)
+    def test_native_reveals_render_without_cpu_title_frames(self):
+        import sys
+        import cv2
+        from app.services import gpu_render
+        from app.services.timeline_schema import Timeline
+        from app.services.timeline_service import render_timeline
+        if sys.platform != 'darwin':
+            self.skipTest('Mac GPU required')
+        for kind in ('ink-reveal', 'smoke-reveal', 'ember-reveal'):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:
+                folder = Path(directory)
+                title = Text(id='t', start=0, length=1, text='சென்னை', style='plain', position='center',
+                             depth=TitleDepth(material='gold', sweep=True, sweep_peak=.7),
+                             enter={'preset': kind, 'duration': .6})
+                tl = Timeline.model_validate({'format': {'width': 416, 'height': 240, 'fps': 24},
+                                              'layers': [{'kind': 'text', 'id': 'titles', 'items': [title]}]})
+                self.assertEqual(gpu_render.unsupported(tl, lambda _: None), [])
+                def render(name, **options):
+                    target = folder / (name + '.mp4')
+                    render_timeline(tl, lambda _: None, lambda _: None, target, lambda _: None, **options)
+                    video = cv2.VideoCapture(str(target))
+                    frames = []
+                    while True:
+                        ok, frame = video.read()
+                        if not ok:
+                            break
+                        frames.append(frame)
+                    video.release()
+                    self.assertTrue(frames)
+                    return frames
+                reference = render('reference', hardware=False)
+                with patch('app.services.title3d_render.render_title_sequence', side_effect=AssertionError('CPU title')), patch.dict('os.environ', {'KANAA_GPU_RENDER': '1'}):
+                    actual = render('gpu')
+                    window = render('preview', draft=True, window=(.25, .5))
+                self.assertEqual(len(actual), len(reference))
+                self.assertEqual(len(window), 6)
+                for n in (3, 7, 17, 21):
+                    self.assertLess(np.abs(actual[n].astype(float)-reference[n]).mean(), 1.5)
+                self.assertGreater(np.abs(actual[3].astype(float)-actual[17]).sum(), 10000)
+                self.assertLess(np.abs(actual[7].astype(float)-window[1]).mean(), 1)
 
     def test_face_material_keeps_the_3d_path_at_zero_depth(self):
         text=Text(id='z',start=0,length=2,text='A',depth=TitleDepth(amount=0,material='gold'))

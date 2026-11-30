@@ -325,7 +325,7 @@ def create_project(data: ProjectCreate):
             raise HTTPException(400, 'Choose images for your slideshow.')
         recipe = json.dumps({'version': 1, 'clips': [{'photo_id': identifier} for identifier in data.media_ids]})
     with get_connection() as conn:
-        cursor = conn.execute('INSERT INTO projects(name,kind,media_id,recipe) VALUES(?,?,?,?)', (data.name.strip(), data.kind, data.media_id, recipe))
+        cursor = conn.execute('INSERT INTO projects(name,kind,media_id,recipe,gpu_required) VALUES(?,?,?,?,1)', (data.name.strip(), data.kind, data.media_id, recipe))
         conn.commit()
         identifier = cursor.lastrowid
     return dict(project_row(identifier))
@@ -375,7 +375,7 @@ def create_video_project(data: ProjectCreate):
     recipe = starting_timeline(ids)
     primary = ids[0] if ids else blank_canvas()
     with get_connection() as conn:
-        cursor = conn.execute('INSERT INTO projects(name,kind,media_id,recipe) VALUES(?,?,?,?)', (data.name.strip(), 'edit', primary, json.dumps(recipe)))
+        cursor = conn.execute('INSERT INTO projects(name,kind,media_id,recipe,gpu_required) VALUES(?,?,?,?,1)', (data.name.strip(), 'edit', primary, json.dumps(recipe)))
         conn.commit()
         identifier = cursor.lastrowid
     return dict(project_row(identifier))
@@ -409,7 +409,7 @@ def rename_project(identifier: int, data: ProjectRename):
 def duplicate_project(identifier: int):
     row = project_row(identifier)
     with get_connection() as conn:
-        cursor = conn.execute('INSERT INTO projects(name,kind,media_id,recipe) VALUES(?,?,?,?)', (row['name'][:110] + ' copy', row['kind'], row['media_id'], row['recipe'])); conn.commit()
+        cursor = conn.execute('INSERT INTO projects(name,kind,media_id,recipe,gpu_required) VALUES(?,?,?,?,1)', (row['name'][:110] + ' copy', row['kind'], row['media_id'], row['recipe'])); conn.commit()
     return dict(project_row(cursor.lastrowid))
 
 

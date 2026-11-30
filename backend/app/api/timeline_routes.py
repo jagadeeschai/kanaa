@@ -1454,7 +1454,7 @@ def preview_file(identifier: int) -> Path:
 @router.post('/projects/{identifier}/preview-render')
 def preview_render(identifier: int, timeline: dict):
     """A quick flattened copy for watching a project too heavy to play live. It stays out of the library."""
-    project_for(identifier)
+    row = project_for(identifier)
     try:
         parsed = Timeline.model_validate(timeline)
     except ValidationError as exc:
@@ -1471,7 +1471,7 @@ def preview_render(identifier: int, timeline: dict):
 
     def run(should_cancel):
         try:
-            render_timeline(parsed, media_facts, resolve_audio_asset, fresh, lambda progress: update_job(job_id, progress=progress), should_cancel, draft=True, prepared=lambda media_id, steady, backwards, portrait: prepared_copy(media_id, steady, backwards, portrait, should_cancel), masks=lambda facts, pick: instance_service.ensure_mask(facts, instance_service.from_choice(pick), should_cancel), voices=lambda path: voice_service.ensure_clean(path, should_cancel))
+            render_timeline(parsed, media_facts, resolve_audio_asset, fresh, lambda progress: update_job(job_id, progress=progress), should_cancel, draft=True, require_gpu=bool(row['gpu_required']), prepared=lambda media_id, steady, backwards, portrait: prepared_copy(media_id, steady, backwards, portrait, should_cancel), masks=lambda facts, pick: instance_service.ensure_mask(facts, instance_service.from_choice(pick), should_cancel), voices=lambda path: voice_service.ensure_clean(path, should_cancel))
             fresh.replace(target)
             return {'progress': 100, 'preview_ready': True}
         finally:
@@ -1510,7 +1510,7 @@ def look_render(identifier: int, body: dict):
         old.unlink(missing_ok=True)  # Keep the latest few.
 
     def run(should_cancel):
-        render_timeline(parsed, media_facts, resolve_audio_asset, target, lambda progress: update_job(job_id, progress=progress), should_cancel, draft=True,
+        render_timeline(parsed, media_facts, resolve_audio_asset, target, lambda progress: update_job(job_id, progress=progress), should_cancel, draft=True, require_gpu=bool(row['gpu_required']),
                         prepared=lambda media_id, steady, backwards, portrait: prepared_copy(media_id, steady, backwards, portrait, should_cancel),
                         masks=lambda facts, pick: instance_service.ensure_mask(facts, instance_service.from_choice(pick), should_cancel), window=(start, end))
         return {'progress': 100, 'path': str(target), 'start': start, 'end': end}
@@ -1538,7 +1538,7 @@ def export_project(identifier: int, timeline: dict, hardware: str = 'true'):
 
     def run(should_cancel):
         try:
-            render_timeline(parsed, media_facts, resolve_audio_asset, target, lambda progress: update_job(job_id, progress=progress), should_cancel, prepared=lambda media_id, steady, backwards, portrait: prepared_copy(media_id, steady, backwards, portrait, should_cancel), masks=lambda facts, pick: instance_service.ensure_mask(facts, instance_service.from_choice(pick), should_cancel), voices=lambda path: voice_service.ensure_clean(path, should_cancel), hardware=use_hardware)
+            render_timeline(parsed, media_facts, resolve_audio_asset, target, lambda progress: update_job(job_id, progress=progress), should_cancel, prepared=lambda media_id, steady, backwards, portrait: prepared_copy(media_id, steady, backwards, portrait, should_cancel), masks=lambda facts, pick: instance_service.ensure_mask(facts, instance_service.from_choice(pick), should_cancel), voices=lambda path: voice_service.ensure_clean(path, should_cancel), hardware=use_hardware, require_gpu=bool(row['gpu_required']))
             output = index_media(target, f"{row['name']}.mp4", exported=True)
             return {'progress': 100, 'output_photo_id': output['id']}
         except Exception:
@@ -1583,7 +1583,7 @@ def export_short(identifier: int, body: dict, hardware: str = 'true'):
 
     def run(should_cancel):
         try:
-            render_timeline(short, media_facts, resolve_audio_asset, target, lambda progress: update_job(job_id, progress=progress), should_cancel, prepared=lambda media_id, steady, backwards, portrait: prepared_copy(media_id, steady, backwards, portrait, should_cancel), masks=lambda facts, pick: instance_service.ensure_mask(facts, instance_service.from_choice(pick), should_cancel), voices=lambda path: voice_service.ensure_clean(path, should_cancel), hardware=hardware != 'false')
+            render_timeline(short, media_facts, resolve_audio_asset, target, lambda progress: update_job(job_id, progress=progress), should_cancel, prepared=lambda media_id, steady, backwards, portrait: prepared_copy(media_id, steady, backwards, portrait, should_cancel), masks=lambda facts, pick: instance_service.ensure_mask(facts, instance_service.from_choice(pick), should_cancel), voices=lambda path: voice_service.ensure_clean(path, should_cancel), hardware=hardware != 'false', require_gpu=bool(row['gpu_required']))
             output = index_media(target, f"{row['name']} — Short.mp4", exported=True)
             return {'progress': 100, 'output_photo_id': output['id']}
         except Exception:

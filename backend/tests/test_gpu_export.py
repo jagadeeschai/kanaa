@@ -11,9 +11,9 @@ from tests.test_gpu_render import timeline, Accepts
 
 
 class GpuFallback(unittest.TestCase):
-    def run_export(self, cancel=lambda: False):
+    def run_export(self, cancel=lambda: False, require_gpu=False):
         return gpu_export.try_render(timeline(), Accepts.facts, lambda _: None, Path(self.folder) / 'out.mp4',
-                                     lambda _: None, cancel, None, None, None, True, 'ffmpeg')
+                                     lambda _: None, cancel, None, None, None, True, 'ffmpeg', require_gpu=require_gpu)
 
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
@@ -26,7 +26,7 @@ class GpuFallback(unittest.TestCase):
     def test_on_by_default(self):
         with mock.patch.dict(os.environ, {}, clear=False), mock.patch('app.services.timeline_service._hardware_h264', return_value=False) as hardware:
             os.environ.pop('KANAA_GPU_RENDER', None)
-            self.assertFalse(self.run_export())  # No hardware encoder here, so it goes on to ffmpeg, but it looked.
+            self.assertFalse(self.run_export())
             hardware.assert_called_once()
 
     def test_disabled_does_not_compile_or_render(self):
@@ -34,9 +34,11 @@ class GpuFallback(unittest.TestCase):
             self.assertFalse(self.run_export())
             render.assert_not_called()
 
-    def test_failure_falls_back_and_does_not_publish(self):
+    def test_failure_stops_and_does_not_publish(self):
         with mock.patch('app.services.timeline_service._hardware_h264', return_value=True), \
              mock.patch('app.services.gpu_audio.compile_audio', side_effect=RuntimeError('test failure')):
+            with self.assertRaisesRegex(RuntimeError, 'test failure'):
+                self.run_export(require_gpu=True)
             with self.assertLogs('app.services.gpu_export', level='ERROR'):
                 self.assertFalse(self.run_export())
         self.assertFalse((Path(self.folder) / 'out.mp4').exists())

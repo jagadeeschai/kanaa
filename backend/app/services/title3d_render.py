@@ -294,6 +294,25 @@ def frame_at(text, local: float, premultiplied: np.ndarray, box, shares, depth, 
     from app.services.title_glint import glint_face
     front_crop = material_face(crop, depth, (x0, y0), letters, sweep_at(text, local))
     if text.glint: front_crop = glint_face(front_crop, (x0,y0), letters, local)
+    from app.services.gpu_title import reveal_at
+    mode, progress = reveal_at(text, local)
+    if mode:
+        yy, xx = np.ogrid[:crop.shape[0], :crop.shape[1]]
+        x = (xx + x0 + .5 - letters[0]) / max(1, letters[2] - letters[0])
+        y = (yy + y0 + .5 - letters[1]) / max(1, letters[3] - letters[1])
+        field = x + .06*np.sin(y*17 + 3*np.sin(x*9)) + .035*np.sin(x*43 + y*29)
+        softness = .035
+        if mode == 2:
+            field = 1-y + .12*np.sin(x*19 + progress*4) + .06*np.sin(y*16 + x*12)
+            softness = .19
+        d = progress*1.65 - .32 - field
+        show = _smoothstep(-softness, softness, d)[..., None].astype(np.float32)
+        if mode == 3:
+            edge = (1-_smoothstep(0, .10, np.abs(d)))[..., None]
+            front_crop = front_crop.copy()
+            front_crop[..., :3] = front_crop[..., :3]*(1-edge) + front_crop[..., 3:4]*edge*np.float32((1,.33,.035))
+        front_crop = front_crop * show
+        crop = crop * show
     if lettered is not None:
         labels, boxes = lettered
         middle, wide = (letters[0] + letters[2]) / 2, max(1.0, letters[2] - letters[0])

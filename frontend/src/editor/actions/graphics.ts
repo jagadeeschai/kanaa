@@ -2,9 +2,10 @@ import { addGraphic, clipLength, REST_TRANSFORM, type Clip, type ExplainerGraphi
 import { newId } from '../editor-constants';
 import { graphicStateCount } from '../../timeline/graphics';
 export { graphicBox } from '../../timeline/graphics';
-import { fetchTextImage, graphicOutline } from '../../api/client';
+import { fetchTextImage, getClipPeaks, getSongPeaks, graphicOutline } from '../../api/client';
 import { frameToSource, sourceToFrame } from '../../timeline/tracking';
 import { sourceAt } from '../../timeline/ramp';
+import { VISUALIZER_STATES_PER_SECOND } from '../../timeline/graphics';
 
 type Size = { width: number; height: number };
 type Input = {
@@ -40,7 +41,7 @@ export function createGraphicActions(getInput: () => Input) {
     if (!current) return;
     const id = newId();
     const text: TextItem = { id, start: at, length: 3, text: label, style: 'plain', position: 'center', color: colour, size: 44,
-      enter: { preset: graphic.kind === 'callout' || graphic.kind === 'icon' ? 'pop' : 'reveal', duration: graphic.kind === 'map' ? 1.6 : graphic.kind === 'spotlight' ? .8 : .65 },
+      enter: { preset: graphic.kind === 'callout' || graphic.kind === 'icon' ? 'pop' : graphic.kind === 'visualizer' ? 'fade' : 'reveal', duration: graphic.kind === 'map' ? 1.6 : graphic.kind === 'spotlight' ? .8 : graphic.kind === 'visualizer' ? .4 : .65 },
       ...(graphic.kind === 'lower-third' ? { exit: { preset: 'reveal' as const, duration: .45 } } : ['count-up', 'chapter-card', 'bar-chart', 'line-chart', 'pie-chart'].includes(graphic.kind) ? { exit: { preset: 'fade' as const, duration: .4 } } : {}), transform: REST_TRANSFORM, graphic };
     change(addGraphic(current, text, newId()));
     setSelectedId(id);
@@ -139,12 +140,53 @@ export function createGraphicActions(getInput: () => Input) {
     setTimeout(() => engineRef.current?.seek(clip.start + .3 + 1.2), 0);
   };
 
-  return { addExplainerGraphic, addGlowOutline, addComparison };
+  /** Music visualizer: loudness baked from the song (or the clip) under the playhead, so preview and exports match. */
+  const addVisualizer = async (point: [number, number]) => {
+    const { timelineRef, setError } = getInput();
+    const current = timelineRef.current;
+    if (!current) return;
+    const t = now();
+    try {
+      let peaks: { peaks_per_second: number; peaks: number[] } | null = null;
+      let offset = 0;
+      for (const layer of current.layers) {
+        if (layer.kind !== 'audio') continue;
+        for (const sound of layer.items) {
+          if (t >= sound.start && t < sound.start + (sound.out - sound.in) / (sound.speed || 1)) {
+            if (sound.asset_id) peaks = await getSongPeaks(sound.asset_id);
+            else if (sound.media_id) peaks = await getClipPeaks(sound.media_id);
+            offset = sound.in + (t - sound.start) * (sound.speed || 1);
+            break;
+          }
+        }
+        if (peaks) break;
+      }
+      if (!peaks) {
+        const under = pictureAt(current, t, [.5, .5], getInput().sourceFor);
+        if (under) {
+          peaks = await getClipPeaks(under.clip.media_id);
+          offset = sourceAt(under.clip, t - under.clip.start);
+        }
+      }
+      if (!peaks || !peaks.peaks.length) { setError('No music or clip sound under the playhead to visualise.'); return; }
+      const length = 6;
+      const states = Math.min(300, Math.max(2, Math.round(length * VISUALIZER_STATES_PER_SECOND)));
+      const values = Array.from({ length: states }, (_, index) => {
+        const at = offset + (index / (states - 1)) * length;
+        const p = Math.max(0, Math.min(peaks.peaks.length - 1, Math.round(at * peaks.peaks_per_second)));
+        return Math.round(Math.max(0, Math.min(1, peaks.peaks[p])) * 1000) / 1000;
+      });
+      place({ kind: 'visualizer', style: 'clean', from: [Math.max(.1, Math.min(.9, point[0])), Math.max(.1, Math.min(.9, point[1]))], to: [Math.max(.1, Math.min(.9, point[0])), Math.max(.1, Math.min(.9, point[1]))],
+        width: .6, height: .16, line_width: .006, values, viz_bars: 48, viz_mode: 'bars' }, 'Music visualizer', '#ffffff', t);
+    } catch (problem) { setError((problem as Error).message); }
+  };
+
+  return { addExplainerGraphic, addGlowOutline, addComparison, addVisualizer };
 }
 
 export function queueGraphicFrames(texts: TextItem[], format: Timeline['format'], keyOf: (text: TextItem, format: Timeline['format']) => string, images: Map<string, string | 'loading'>, ready: () => void) {
   for (const text of texts) {
-    if (!text.graphic || (text.enter?.preset !== 'reveal' && !['step-list','timeline-bar'].includes(text.graphic.kind))) continue;
+    if (!text.graphic || (text.enter?.preset !== 'reveal' && !['step-list','timeline-bar','visualizer'].includes(text.graphic.kind))) continue;
     for (let frame = 0; frame < graphicStateCount(text, format.fps); frame += 1) {
       const key = `${keyOf(text, format)}|graphic${frame}`;
       if (images.has(key)) continue;

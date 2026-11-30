@@ -19,9 +19,10 @@ import numpy as np
 from PIL import Image
 
 GRID = (150.0, 90.0)
-ENTERS = {'particle-form': 1, 'magic-form': 2}  # 1: particles; 2: magic, which travels less.
+ENTERS = {'particle-form': 1, 'magic-form': 2, 'write-on': 3}  # 1: particles; 2: magic, which travels less; 3: written left to right.
 EXITS = {'particle-form': 1, 'magic-vanish': 2}
 MAGIC = np.array([[.35, .85, 1.], [.85, .35, 1.], [1., .68, .18]], dtype=np.float32)
+PEN = np.array([1., .82, .38], dtype=np.float32)  # The bright edge a write-on leaves just behind its front.
 
 
 def _hash(x: np.ndarray, y: np.ndarray) -> np.ndarray:
@@ -45,9 +46,30 @@ def _fields(width: int, height: int):
     return u, v, _hash(cell_x + 13, cell_y + 13), _hash(cell_y + 71, cell_x + 71), _hash(cell_x + 109, cell_y + 109)
 
 
+def write_on_frame(rgba: np.ndarray, progress: float) -> np.ndarray:
+    """The title `rgba` (straight alpha) `progress` of the way into being written on, left to right, as playback.ts
+    draws it (titleParticle 3): a soft front with a slight hand wobble, and a warm pen edge just behind the front."""
+    height, width = rgba.shape[:2]
+    if progress >= 0.999:
+        return rgba
+    u = (np.arange(width, dtype=np.float32) + 0.5) / width          # left to right
+    v = 1 - (np.arange(height, dtype=np.float32) + 0.5) / height    # up from the bottom, as the shader sees it
+    edge = progress * 1.12 + 0.03 * np.sin(v * 17 + progress * 9)   # per-row wobble, so the front looks drawn
+    front = edge[:, None]
+    reveal = 1 - _smoothstep(front - 0.10, front, u[None, :])
+    band = np.exp(-(((u[None, :] - (front - 0.05)) / 0.04) ** 2))
+    picked = rgba.astype(np.float32) / 255
+    rgb = np.clip(picked[..., :3] + band[..., None] * PEN * 0.9 * picked[..., 3:4], 0, 1)
+    alpha = picked[..., 3] * reveal
+    out = np.dstack([rgb, alpha])
+    return (out * 255 + 0.5).astype(np.uint8)
+
+
 def particle_frame(rgba: np.ndarray, progress: float, mode: int) -> np.ndarray:
     """The title picture `rgba` (H x W x 4, uint8, straight alpha) part of the way (`progress`, 1 at rest) into its
-    particles. mode 1 is particle-form, 2 is magic."""
+    particles. mode 1 is particle-form, 2 is magic, 3 is write-on."""
+    if mode == 3:
+        return write_on_frame(rgba, progress)
     height, width = rgba.shape[:2]
     if progress >= 0.999:
         return rgba

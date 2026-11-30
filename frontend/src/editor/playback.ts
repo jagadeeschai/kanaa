@@ -107,7 +107,19 @@ uniform vec4 letters; uniform vec4 wipe; uniform vec2 copies; uniform vec3 lineC
 // pixel's letter (0: none, it stays); letterA is a letter's middle and how far it moves, letterB its size and opacity.
 uniform sampler2D labels; uniform int letterCount; uniform vec4 letterA[${MAX_LETTERS}]; uniform vec4 letterB[${MAX_LETTERS}];
 ${MATERIAL_FRAGMENT}
-vec4 raw(vec2 at) { vec4 c = texture(tex, at / frame); return titleGlint(at,face(at, vec4(c.rgb * c.a, c.a))); }
+uniform vec2 surfaceReveal;
+vec4 raw(vec2 at) {
+  vec4 c = texture(tex, at / frame);
+  c = titleGlint(at,face(at, vec4(c.rgb*c.a,c.a)));
+  if (surfaceReveal.x == 0.) return c;
+  vec2 uv=(at-letters.xy)/max(vec2(1.),letters.zw-letters.xy);
+  float field=uv.x+.06*sin(uv.y*17.+3.*sin(uv.x*9.))+.035*sin(uv.x*43.+uv.y*29.);
+  if(surfaceReveal.x==2.) field=1.-uv.y+.12*sin(uv.x*19.+surfaceReveal.y*4.)+.06*sin(uv.y*16.+uv.x*12.);
+  float softness=surfaceReveal.x==2. ? .19 : .035;
+  float d=surfaceReveal.y*1.65-.32-field;
+  if(surfaceReveal.x==3. && shade.a<.5) c.rgb=mix(c.rgb,c.a*vec3(1.,.33,.035),1.-smoothstep(0.,.10,abs(d)));
+  return c*smoothstep(-softness,softness,d);
+}
 float letterAt(vec2 at) {
   if (at.x < 0. || at.y < 0. || at.x >= frame.x || at.y >= frame.y) return 0.;
   return floor(texelFetch(labels, ivec2(at), 0).r * 255. + .5);
@@ -470,10 +482,20 @@ void main(){
   float alpha = c.a; vec3 rgb = alpha > 0. ? c.rgb / alpha : vec3(0.);
   float ownAlpha = alpha;
   if (chokeSigma.x > 0.) alpha *= clamp((blurredAlpha(s, chokeSigma) - ${CHOKE_LOW}) / ${(CHOKE_HIGH - CHOKE_LOW).toFixed(4)}, 0., 1.);
-  if (titleParticle > 0 && titleParticleProgress < .999) {
+  if (titleParticle > 0 && titleParticleProgress < .999 && titleParticle < 3) {
     vec3 magic = particleHue < .33 ? vec3(.35, .85, 1.) : particleHue < .66 ? vec3(.85, .35, 1.) : vec3(1., .68, .18);
     rgb *= mix(magic, vec3(1.), titleParticleProgress);
     alpha *= smoothstep(particleHue * .72, min(1., particleHue * .72 + .24), titleParticleProgress);
+  }
+  if (titleParticle == 3 && titleParticleProgress < .999) {
+    // Write-on: a soft front sweeping left to right with a slight hand wobble, a warm pen edge behind it.
+    // Mirrors write_on_frame in particle_frames.py, same formula and same y-up texture space.
+    float wob = .03 * sin(uv.y * 17. + titleParticleProgress * 9.);
+    float front = titleParticleProgress * 1.12 + wob;
+    float reveal = 1. - smoothstep(front - .10, front, uv.x);
+    float band = exp(-pow((uv.x - (front - .05)) / .04, 2.));
+    rgb = min(vec3(1.), rgb + vec3(1., .82, .38) * band * .9 * alpha);
+    alpha *= reveal;
   }
   rgb = rgb * brightness * tint;
   rgb = pow(max(rgb, 0.), vec3(1. / gamma));
@@ -640,7 +662,7 @@ export class PlaybackEngine {
     gl.bindAttribLocation(titles, position, 'p');
     gl.linkProgram(titles);
     this.titleProgram = titles;
-    for (const name of ['tex', 'toPicture', 'frame', 'viewport', 'bounds', 'opacity', 'shade', 'letters', 'wipe', 'copies', 'lineColour', 'labels', 'letterCount', 'letterA', 'letterB', 'streak', 'material', 'matte', 'glint']) this.titleUniforms[name] = gl.getUniformLocation(titles, name);
+    for (const name of ['tex', 'toPicture', 'frame', 'viewport', 'bounds', 'opacity', 'shade', 'letters', 'wipe', 'copies', 'lineColour', 'labels', 'letterCount', 'letterA', 'letterB', 'streak', 'material', 'matte', 'glint', 'surfaceReveal']) this.titleUniforms[name] = gl.getUniformLocation(titles, name);
     const moving = gl.createProgram()!;
     gl.attachShader(moving, shader(gl.VERTEX_SHADER, FINISH_VERTEX));
     gl.attachShader(moving, shader(gl.FRAGMENT_SHADER, TRANSITION_FRAGMENT));
@@ -1227,11 +1249,11 @@ export class PlaybackEngine {
     const { width, height } = this.timeline!.format;
     // The title's own move first, then its animation moves that whole frame, as the export's pose() does.
     const transform = item.transform ?? REST_TRANSFORM;
-    const enterMagic = item.enter && (item.enter.preset === 'particle-form' || item.enter.preset === 'magic-form') && local < item.enter.duration;
+    const enterMagic = item.enter && (item.enter.preset === 'particle-form' || item.enter.preset === 'magic-form' || item.enter.preset === 'write-on') && local < item.enter.duration;
     const exitMagic = item.exit && (item.exit.preset === 'particle-form' || item.exit.preset === 'magic-vanish') && local > item.length - item.exit.duration;
     const magic = enterMagic ? item.enter! : exitMagic ? item.exit! : null;
     const magicProgress = enterMagic ? Math.min(1, local / magic!.duration) : exitMagic ? Math.min(1, (item.length - local) / magic!.duration) : 1;
-    gl.uniform1i(uniforms.titleParticle, magic ? (magic.preset === 'particle-form' ? 1 : 2) : 0);
+    gl.uniform1i(uniforms.titleParticle, magic ? (magic.preset === 'particle-form' ? 1 : magic.preset === 'write-on' ? 3 : 2) : 0);
     gl.uniform1f(uniforms.titleParticleProgress, magicProgress);
     const size = valueAt(transform, 'scale', local) * look.scale;
     const ty=item.graphic?.kind==='source' ? .5+Math.round((valueAt(transform,'y',local)-.5)*height)/height:valueAt(transform,'y',local);
@@ -1296,6 +1318,15 @@ export class PlaybackEngine {
     gl.uniform1f(u.streak, tricks.streak);
     gl.uniform3f(u.lineColour, ...hexColour(item.color));
     gl.uniform1f(u.glint,item.glint ? local : -1);
+    const excess = Math.max(1, ((item.enter?.duration ?? 0) + (item.exit?.duration ?? 0)) / item.length);
+    gl.uniform2f(u.surfaceReveal, 0, 1);
+    for (const [move, elapsed] of [[item.enter, local], [item.exit, item.length-local]] as const) {
+      const kind = move ? ['ink-reveal','smoke-reveal','ember-reveal'].indexOf(move.preset) + 1 : 0;
+      if (kind && move && elapsed * excess < move.duration) {
+        gl.uniform2f(u.surfaceReveal, kind, Math.max(0, elapsed * excess / move.duration));
+        break;
+      }
+    }
     this.setLetters(item, local, letters);
     const fly=flyState(item,local);
     gl.uniform2f(u.matte,0,0);

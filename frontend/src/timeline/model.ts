@@ -55,7 +55,7 @@ export const DEFAULT_TITLE_DEPTH: TitleDepth = { amount: 0.18, color: '#6b4a1f',
 /** A laid-out title, drawn by the backend (title_design.py): a bar fading to the right, a formal bar, the subtitle
  * overlapping the title, or title and subtitle in opposite corners. */
 export type TitleDesign = 'gradient' | 'formal' | 'overlap' | 'corners' | 'clouds' | 'paper' | 'torn' | 'organic';
-export type GraphicKind = 'arrow-straight' | 'arrow-curved' | 'circle' | 'box' | 'callout' | 'spotlight' | 'outline' | 'lower-third' | 'count-up' | 'chapter-card' | 'bar-chart' | 'line-chart' | 'pie-chart' | 'step-list' | 'timeline-bar' | 'icon' | 'compare-divider' | 'map' | 'source';
+export type GraphicKind = 'arrow-straight' | 'arrow-curved' | 'circle' | 'box' | 'callout' | 'spotlight' | 'outline' | 'lower-third' | 'count-up' | 'chapter-card' | 'bar-chart' | 'line-chart' | 'pie-chart' | 'step-list' | 'timeline-bar' | 'icon' | 'compare-divider' | 'map' | 'source' | 'visualizer';
 export type GraphicIcon = 'pin' | 'warning' | 'tick' | 'cross' | 'question' | 'star' | 'heart' | 'trend-up' | 'trend-down';
 export type GraphicStyle = 'clean' | 'hand-drawn' | 'neon' | 'documentary' | 'dark-band' | 'bold-colour';
 export type ChartRow = { label: string; value: number };
@@ -69,7 +69,8 @@ export type ExplainerGraphic = { kind: GraphicKind; style: GraphicStyle; from: [
   points?: { date: string; label: string }[] | null; timeline_vertical?: boolean; icon?: GraphicIcon; icon_badge?: boolean;
   map_places?:{name:string;lat:number;lon:number}[]|null;map_region?:'world'|'india'|'tamil-nadu';map_route?:boolean;map_zoom?:boolean;
   /** Before / after split: the overlay clip shown right of the divider, and how the divider slides. */
-  compare_clip?: string | null; split_from?: number; split_to?: number; split_delay?: number; split_move?: number; before_label?: string; after_label?: string };
+  compare_clip?: string | null; split_from?: number; split_to?: number; split_delay?: number; split_move?: number; before_label?: string; after_label?: string;
+  /** Music visualizer: the song's loudness baked at add time, one amplitude 0..1 per state. */ values?: number[] | null; viz_bars?: number; viz_mode?: 'bars' | 'mirror' | 'wave' };
 export const TITLE_DESIGNS: { id: TitleDesign; label: string }[] = [{ id: 'gradient', label: 'Gradient bar' }, { id: 'formal', label: 'Formal bar' }, { id: 'overlap', label: 'Overlap' }, { id: 'corners', label: 'Four corners' }, { id: 'clouds', label: 'Clouds' }, { id: 'paper', label: 'Paper' }, { id: 'torn', label: 'Torn edge' }, { id: 'organic', label: 'Flourishes' }];
 export type TextItem = { id: string; own?: string[]; /** Video inside the words: a card in this colour with the letters cut out. */ knockout?: string | null; /** Soft: the clip shows around the letters through this much colour, and each letter gets a thin border. */ knockout_wash?: number | null; /** Gold, a gradient or a picture inside the letters. */ fill?: { kind: 'gold' | 'gradient' | 'picture'; colours?: string[]; media_id?: number } | null; start: number; length: number; text: string; design?: TitleDesign | null; style: 'outline' | 'shadow' | 'band' | 'plain'; position: 'top' | 'center' | 'bottom'; color: string; size: number; enter?: Animation | null; exit?: Animation | null; transform?: Transform; glint?: boolean; depth?: TitleDepth | null; pin?: TitlePin | null; keep_clear?: KeepClear | null; stay_with?: StayWith | null;
   graphic?: ExplainerGraphic | null;

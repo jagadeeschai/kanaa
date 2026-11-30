@@ -11,10 +11,12 @@ import Foundation
 import Metal
 
 struct Item: Decodable {
+    let titleSurface: TitleSurface?
     let colour: Colour?
     let wheels: Wheels?
     let film: Film?
     let glow: Glow?
+    let key: Key?
     let maskPath: String?
     let blend: String?
     let rotation: [Double]?
@@ -54,6 +56,16 @@ struct Wheels: Decodable {
     let lift: [Double]
     let gamma: [Double]
     let gain: [Double]
+}
+
+/// A clip's chroma key (key_constants in gpu_render.py): key colour in BT.709 limited-range chroma, and its despill.
+struct Key: Decodable {
+    let u: Double
+    let v: Double
+    let similarity: Double
+    let softness: Double
+    let spill: Double
+    let kind: Int  // 1 green screen, 2 blue
 }
 
 /// Old film stock (old_film_filters): a warm faded channel mix, then grain that changes every frame.
@@ -105,6 +117,20 @@ kernel vec4 soften(__sample sharp, __sample blurred, float amount, float lift, f
 
 // Same RGB order as picture_filters. Round at the 8-bit intermediate filter boundaries.
 /// A clip's crop: see-through outside the kept box (left, bottom, right, top in image pixels).
+// ffmpeg's chromakey in BT.709 limited-range chroma plus its despill, exactly as the preview shader draws them.
+let chromaKernel = CIColorKernel(source: """
+kernel vec4 chromaKey(__sample s, vec2 key, float similarity, float softness, float spill, float kind) {
+    vec3 c = s.a > 0.0 ? s.rgb / s.a : vec3(0.0);
+    float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    vec2 chroma = vec2((128.0 + 224.0 * (c.b - l) / 1.8556) / 255.0, (128.0 + 224.0 * (c.r - l) / 1.5748) / 255.0);
+    float a = s.a * clamp((length(chroma - key) / 1.41421356 - similarity) / softness, 0.0, 1.0);
+    if (kind < 1.5) c.g -= max(c.g - (c.r + c.b) * 0.5, 0.0) * spill;
+    else c.b -= max(c.b - (c.r + c.g) * 0.5, 0.0) * spill;
+    c = clamp(c, 0.0, 1.0);
+    return vec4(c * a, a);
+}
+""")!
+
 let cropKernel = CIColorKernel(source: """
 kernel vec4 cropTo(__sample s, vec4 box) {
     vec2 at = destCoord();
@@ -378,6 +404,92 @@ func finished(_ frame: CIImage, _ fin: Finish, _ f: Int) -> CIImage {
 
 /// Item `index` at its own frame `k`, placed on the frame: fitted inside it, sized, centred where the plan says (Core
 /// Image counts y from the bottom), and as see-through as the plan says. Nil when it shows nothing.
+struct TitleSurface: Decodable {
+    struct State: Decodable {
+        let corners: [[[Double]]]
+        let alpha, blur, sweep: Double
+        let reveal: [Double]
+        let glint: Double?  // The sparkle's pulse this frame (title_glint.glint_face); 0 or missing when the title has none.
+    }
+    let letters, bounds, colour, shades: [Double]
+    let material: Int
+    let bevel, shine: Double
+    let states: [State]
+}
+
+// Source coordinates stay attached to the glyphs while the finished surface is projected.
+let titleFaceKernel = CIKernel(source: """
+float maskAt(sampler s, vec2 p) { return sample(s, samplerTransform(s,p)).a; }
+kernel vec4 titleFace(sampler s, vec4 box, vec4 mat, vec2 anim, vec4 side, vec4 glint) {
+    vec2 p=destCoord();
+    vec2 uv=vec2((p.x-box.x)/box.z,(box.y-p.y)/box.w);
+    vec4 c=sample(s,samplerTransform(s,p));
+    float a=c.a;
+    if(side.w>=0.) c=vec4(side.rgb*a,a);
+    else if(mat.x>0.) {
+        float r=max(1.,box.w*.025*mat.y);
+        vec2 dx=vec2(r,0.), dy=vec2(0.,r);
+        float edge=clamp(a-.25*(maskAt(s,p+dx)+maskAt(s,p-dx)+maskAt(s,p+dy)+maskAt(s,p-dy)),0.,1.)*mat.y;
+        vec3 lo=vec3(.32,.12,.025), hi=vec3(1.,.83,.36);
+        if(mat.x==2.) { lo=vec3(.12,.18,.27);hi=vec3(.91,.97,1.); }
+        if(mat.x==3.) { lo=vec3(.27,.25,.23);hi=vec3(.68,.65,.59); }
+        if(mat.x==4.) { lo=vec3(.12,.5,.65);hi=vec3(.35,.95,1.); }
+        if(mat.x==5.) { lo=vec3(.38,.65,.76);hi=vec3(.87,.98,1.); }
+        float band=.5+.5*cos((uv.y*2.6-.35)*3.14159265);
+        float d=(uv.y-.3)/.055, m=(uv.x+(uv.y-.5)*.35-mat.w)/.045;
+        float shine=exp(-d*d)*mat.z*.55+(mat.w > -1. ? exp(-m*m)*.8 : 0.);
+        c.rgb=min(vec3(a),a*(mix(lo,hi,band)+shine)+edge*.8);
+        if(mat.x==5.) { c.a=a*.38+edge*.6;c.rgb=min(vec3(c.a),c.rgb*.38+edge*.6); }
+        if(mat.x==3. || mat.x==4.) {
+            r=max(1.,box.w*.045);dx=vec2(r,0.);dy=vec2(0.,r);
+            float halo=maskAt(s,p-dx+dy)+maskAt(s,p+dy)+maskAt(s,p+dx+dy);
+            if(mat.x==4.) halo=(halo+maskAt(s,p-dx)+maskAt(s,p+dx)+maskAt(s,p-dy)+maskAt(s,p-dx-dy)+maskAt(s,p+dx-dy))*.55/8.;
+            else halo=halo*.1;
+            c+=vec4(mat.x==4. ? vec3(.12,.7,1.) : vec3(0.),1.)*halo*(1.-a);
+        }
+    }
+    if(anim.x>0.) {
+        float wave=.06*sin(uv.y*17.+3.*sin(uv.x*9.))+.035*sin(uv.x*43.+uv.y*29.);
+        float field=uv.x+wave;
+        if(anim.x==2.) field=1.-uv.y+.12*sin(uv.x*19.+anim.y*4.)+.06*sin(uv.y*16.+uv.x*12.);
+        float softness=anim.x==2. ? .19 : .035;
+        float d=anim.y*1.65-.32-field;
+        float show=smoothstep(-softness,softness,d);
+        if(anim.x==3. && side.w<0.) c.rgb=mix(c.rgb,c.a*vec3(1.,.33,.035),1.-smoothstep(0.,.10,abs(d)));
+        c*=show;
+    }
+    if(glint.w>0. && side.w<0.) {
+        // The title's glint: three soft lobes at a fixed spot on the letters, pulsing; drawn over the front face only.
+        vec2 d=vec2((p.x-glint.x)/glint.z,(glint.y-p.y)/glint.z);
+        float spark=clamp((exp(-pow(d.x/.22,2.)-pow(d.y/.012,2.))+exp(-pow(d.x/.012,2.)-pow(d.y/.16,2.))+.4*exp(-pow(d.x/.07,2.)-pow(d.y/.07,2.)))*glint.w,0.,1.);
+        c.rgb=mix(c.rgb,vec3(1.,.92,.68),spark);
+        c.a=spark+c.a*(1.-spark);
+    }
+    return c;
+}
+""")
+
+func drawTitle(_ image: CIImage, _ surface: TitleSurface, _ k: Int) -> CIImage {
+    let state = surface.states[k], b = surface.bounds, l = surface.letters
+    let h = Double(plan.height)
+    let bounds = CGRect(x: b[0], y: h-b[3], width: b[2]-b[0], height: b[3]-b[1])
+    let letters = CIVector(x: l[0], y: h-l[1], z: max(1,l[2]-l[0]), w: max(1,l[3]-l[1]))
+    let material = CIVector(x: Double(surface.material), y: surface.bevel, z: surface.shine, w: state.sweep)
+    let reveal = CIVector(x: state.reveal[0], y: state.reveal[1])
+    var result = CIImage.empty()
+    for (i, corners) in state.corners.enumerated() {
+        let side = surface.shades[i], rgb = surface.colour
+        let tint = CIVector(x: rgb[0]*side, y: rgb[1]*side, z: rgb[2]*side, w: i == state.corners.count-1 ? -1 : 1)
+        let glintCentre = CIVector(x: l[2] - 0.12 * max(1, l[3] - l[1]), y: h - (l[1] + 0.2 * max(1, l[3] - l[1])), z: max(1, l[3] - l[1]), w: state.glint ?? 0)
+    guard let face = titleFaceKernel?.apply(extent: bounds, roiCallback: { _, rect in rect.insetBy(dx: -ceil(letters.w * 0.05)-2, dy: -ceil(letters.w * 0.05)-2) }, arguments: [image, letters, material, reveal, tint, glintCentre]) else { fail("GPU title shader failed") }
+        let pts = corners.map { CIVector(x: $0[0], y: h-$0[1]) }
+        let warped = face.applyingFilter("CIPerspectiveTransform", parameters: ["inputTopLeft": pts[0], "inputTopRight": pts[1], "inputBottomRight": pts[2], "inputBottomLeft": pts[3]])
+        result = weighted(warped, state.alpha).composited(over: result)
+    }
+    if state.blur > 0 { result = result.applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: state.blur]) }
+    return result.cropped(to: frameRect)
+}
+
 func posed(_ index: Int, _ k: Int) -> CIImage? {
     let item = plan.items[index]
     var picture: CIImage?
@@ -398,6 +510,7 @@ func posed(_ index: Int, _ k: Int) -> CIImage? {
         picture = videos[index]!.frame(at: sourceTime(item, k))
     }
     guard var shown = picture, item.opacity[k] > 0.001 else { return nil }
+    if let surface = item.titleSurface { return drawTitle(shown, surface, k) }
     if let c = item.crop, c != [0, 0, 1, 1] {
         // As the export's crop_filters: whole pixels of the picture, from its top left.
         let e = shown.extent, w = e.width, h = e.height
@@ -412,6 +525,10 @@ func posed(_ index: Int, _ k: Int) -> CIImage? {
         guard let mask = masks[index]!.frame(at: sourceTime(item, k)) else { fail("Mask has no frames") }
         let alpha = mask.transformed(by: CGAffineTransform(scaleX: shown.extent.width / mask.extent.width, y: shown.extent.height / mask.extent.height))
         shown = shown.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: CIImage.empty(), kCIInputMaskImageKey: alpha])
+    }
+    if let key = item.key {
+        // As clip_chain: the key comes off before any colour work, after a cut-out mask if there is one.
+        shown = chromaKernel.apply(extent: shown.extent, arguments: [shown, CIVector(x: key.u, y: key.v), key.similarity, key.softness, key.spill, Double(key.kind)])!
     }
     if let c = item.colour, c.tint != [1, 1, 1] || c.power != 1 || c.fade != 0 || c.contrast != 1 || c.saturation != 1 {
         shown = colourKernel.apply(extent: shown.extent, arguments: [shown, CIVector(x: c.tint[0], y: c.tint[1], z: c.tint[2]), c.power, c.fade, c.contrast, c.saturation])!

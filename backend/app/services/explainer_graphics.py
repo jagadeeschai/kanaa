@@ -24,6 +24,9 @@ def state_count(item: Text, fps: int) -> int:
     if item.graphic and item.graphic.kind == 'step-list':
         from app.services.step_graphics import step_states
         return len(step_states(item, fps))
+    if item.graphic and item.graphic.kind == 'visualizer':
+        from app.services.visualizer_graphics import visualizer_states
+        return visualizer_states(item, fps)
     if item.graphic and item.graphic.kind in ('count-up', 'bar-chart', 'line-chart', 'pie-chart', 'map') and item.enter and item.enter.preset == 'reveal':
         duration = max(1e-6, min(item.length, item.enter.duration))
         return min(MAX_STATES, max(2, round(duration * fps) + 1))
@@ -44,6 +47,10 @@ def state_at(item: Text, local: float, fps: int = 24) -> int:
         from bisect import bisect_right
         from app.services.step_graphics import step_states
         return max(0, bisect_right(step_states(item, fps), local) - 1)
+    if item.graphic and item.graphic.kind == 'visualizer':
+        from bisect import bisect_right
+        from app.services.visualizer_graphics import visualizer_states, visualizer_times
+        return max(0, min(visualizer_states(item, fps) - 1, bisect_right(visualizer_times(item, fps), local + 1e-9) - 1))
     if not item.graphic or not item.enter or item.enter.preset != 'reveal':
         return state_count(item, fps) - 1
     states = state_count(item, fps)
@@ -153,6 +160,9 @@ def render(item: Text, fmt: Format, target: Path, progress: float = 1) -> None:
     elif graphic.kind in ('bar-chart', 'line-chart', 'pie-chart'):
         from app.services.chart_graphics import render_bar_chart, render_line_chart, render_pie_chart
         image = render_bar_chart(item, fmt, progress) if graphic.kind == 'bar-chart' else render_line_chart(item, fmt, progress) if graphic.kind == 'line-chart' else render_pie_chart(item, fmt, progress)
+    elif graphic.kind == 'visualizer':
+        from app.services.visualizer_graphics import render_visualizer
+        image = render_visualizer(item, fmt, progress)
     elif graphic.kind == 'chapter-card':
         full = graphic.card_mode == 'full'; q = progress
         if full:

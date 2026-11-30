@@ -53,6 +53,10 @@ def _trim(item: dict, by: float, gone: float | None = None) -> dict[str, list[di
     """Item `item` from `by` seconds into its own clock on, as if it had started there; `gone` (default `by`) is how
     much of its length is cut off, so it still ends when it did. Returns _shift_keys's moves to put back."""
     gone = by if gone is None else gone
+    from app.services.gpu_title import REVEALS
+    if ((item.get('depth') or {}).get('sweep') or
+            any((item.get(side) or {}).get('preset') in REVEALS for side in ('enter', 'exit'))):
+        raise _Whole()  # Preserve the title clock, including an in-progress reveal or highlight.
     if any(item.get(key) for key in UNSAFE):
         raise _Whole()
     early = _shift_keys(item.get('transform'), by)

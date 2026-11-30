@@ -36,12 +36,8 @@ def material_face(crop, depth, origin, letters, sweep):
     shine = np.exp(-((y[:,None,None]-.3)/.055)**2) * depth.shine
     rgb = np.minimum(a, rgb + a * shine * .55 + edge * .8)
     if sweep > -1:
-        from app.services.title_sweep import metal_sweep
-        moved = metal_sweep(rgb, a, origin, letters, sweep)
-        if moved is None:
-            moving = np.exp(-((x[None,:,None] + (y[:,None,None]-.5)*.35 - sweep)/.045)**2)
-            moved = np.minimum(a, rgb + a * moving * .8)
-        rgb = moved
+        moving = np.exp(-((x[None,:,None] + (y[:,None,None]-.5)*.35 - sweep)/.045)**2)
+        rgb = np.minimum(a, rgb + a * moving * .8)
     if material == 'glass':
         alpha = a*.38 + edge*.6
         rgb = np.minimum(alpha, rgb*.38+edge*.6)

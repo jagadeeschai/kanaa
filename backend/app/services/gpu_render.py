@@ -24,10 +24,10 @@ from app.services.media_probe import MediaFacts
 from app.services.timeline_schema import Timeline, clip_frames, value_at
 
 SOURCE = Path(__file__).resolve().parents[2] / 'native' / 'gpu_render.swift'
-FADES = {'fade', 'slide-up', 'slide-down', 'slide-left', 'slide-right', 'zoom', 'pop', 'blur', 'bounce', 'ground-rise', 'blast', 'magic-form', 'magic-vanish', 'particle-form', 'fly-through', 'rapid-zoom'}
+FADES = {'fade', 'slide-up', 'slide-down', 'slide-left', 'slide-right', 'zoom', 'pop', 'blur', 'bounce', 'ground-rise', 'blast', 'magic-form', 'magic-vanish', 'particle-form', 'fly-through', 'rapid-zoom', 'write-on'}
 DEFAULT_ADJUST = {'rotation': 0, 'flip_horizontal': False, 'flip_vertical': False, 'brightness': 1, 'contrast': 1, 'saturation': 1, 'gamma': 1, 'temperature': 1, 'tint': 1, 'fade': 0}
 EFFECTS = ('old_film', 'signal_damage', 'lens_surface', 'colour_splash', 'beat_pulse', 'tone_grade', 'mirror', 'zoom_blur', 'tilt_shift', 'echo',
-           'chroma', 'freeze', 'reverse', 'ramp', 'cutout', 'shape', 'focus_pull')
+           'freeze', 'reverse', 'ramp', 'cutout', 'shape', 'focus_pull')
 TRANSITIONS = {'crossfade', 'cross-blur', 'dip', 'flash', 'light-wipe', 'split', 'split-screen', 'whip', 'cross-zoom'}  # Drawn so far: a mix of the two pictures and a fill colour, blurred for cross-blur.
 
 
@@ -45,8 +45,10 @@ def unsupported(timeline: Timeline, media: Callable[[int], MediaFacts]) -> list[
             if any(len(item.text)>500 for item in layer.items):found.add('captions longer than 500 characters')
             continue
         if layer.kind == 'text':
-            from app.services import title3d
+            from app.services import title3d, gpu_title, zoom_reveal
             for item in layer.items:
+                if gpu_title.uses_surface(item) and (not gpu_title.supported(item) or zoom_reveal.needs_frames(item)):
+                    found.add('this combination of title material or reveal and title animation')
                 if item.keep_clear or item.stay_with:
                     found.add('titles that move with people')
                 if title3d.is_3d(item):
@@ -102,6 +104,16 @@ def unsupported(timeline: Timeline, media: Callable[[int], MediaFacts]) -> list[
 
 
 from app.services.colour_wheels import vectors as wheel_vectors  # noqa: E402
+
+
+def key_constants(chroma) -> dict:
+    """A clip's chroma key for the engine: the key colour in BT.709 limited-range chroma (as chroma_yuv and the
+    preview shader measure it), its similarity and softness, and which channel the despill pulls (1 green, 2 blue)."""
+    from app.services.animation import chroma_yuv
+    _, u, v = chroma_yuv(chroma.color)
+    red, green, blue = (int(chroma.color[index:index + 2], 16) for index in (1, 3, 5))
+    return {'u': round(u / 255, 6), 'v': round(v / 255, 6), 'similarity': chroma.similarity, 'softness': chroma.softness,
+            'spill': chroma.spill, 'kind': 2 if blue > green else 1}
 
 
 def colour_constants(adjust, look: str) -> dict:
@@ -201,7 +213,7 @@ def _title(item, fmt, folder: Path, name: str, pin_at=None) -> dict:
     frames = max(1, round(item.length * fps))
     image = folder / f'{name}.png'
     render_text_image(item, fmt, image)
-    if item.graphic and (item.graphic.kind in ('step-list', 'timeline-bar', 'compare-divider') or item.enter and item.enter.preset == 'reveal'):
+    if item.graphic and (item.graphic.kind in ('step-list', 'timeline-bar', 'compare-divider', 'visualizer') or item.enter and item.enter.preset == 'reveal'):
         from app.services import explainer_graphics
         paths, shown = explainer_graphics.frames(item, fmt, fps, frames, folder, f'{name}-graphic')
         return {'kind': 'image', 'path': str(paths[0]), 'paths': [str(path) for path in paths], 'shown': shown, 'start': round(item.start * fps), 'frames': frames, 'source_in': 0, 'speed': 1,
@@ -211,7 +223,9 @@ def _title(item, fmt, folder: Path, name: str, pin_at=None) -> dict:
         paths, shown = zoom_reveal.frames(item, image, (fmt.width, fmt.height), fps, frames, folder, name)
         return {'kind': 'image', 'path': paths[0], 'paths': paths, 'shown': shown, 'start': round(item.start * fps), 'frames': frames, 'source_in': 0, 'speed': 1,
                 'x': [0.5] * frames, 'y': [0.5] * frames, 'scale': [1.0] * frames, 'opacity': [1.0] * frames}
-    if title3d.is_3d(item):
+    from app.services import gpu_title
+    native_title = title3d.is_3d(item) and gpu_title.supported(item)
+    if title3d.is_3d(item) and not native_title:
         # Depth, tilt and the letter tricks (pop-letters, reveal, line...): the export's own frames, already in place,
         # each different one drawn once (title3d_render.render_title_sequence).
         from app.services.title3d_render import render_title_sequence
@@ -239,6 +253,11 @@ def _title(item, fmt, folder: Path, name: str, pin_at=None) -> dict:
         # Each frame shows the state its moment falls in, as the concat reader and fps filter pick it.
         found['paths'] = paths
         found['shown'] = [max(n for n, (start, _, _) in enumerate(states) if start <= k / fps + 1e-6) for k in range(frames)]
+    if native_title:
+        found.update(title_surface=gpu_title.surface(item, image, fmt, frames, pin_at),
+                     x=[.5]*frames, y=[.5]*frames, scale=[1.]*frames, opacity=[1.]*frames,
+                     dx=None, dy=None, zoom=None, blur=None)
+        return found
     from app.services import particle_frames
     if particle_frames.has_particles(item):
         paths = found.get('paths', [str(image)])
@@ -354,7 +373,7 @@ def plan(timeline: Timeline, media: Callable[[int], MediaFacts], output: Path, b
             # exits give way to it.
             enter, exit_ = None if head else clip.enter, None if tail else clip.exit
             items.append({'kind': facts.media_type, 'path': str(facts.path), 'start': first - head, 'frames': base + head + tail,
-                          'source_in': clip.in_ - head * clip.speed / fps, 'speed': clip.speed, 'colour': colour_constants(clip.adjust, clip.look), 'wheels': wheel_vectors(clip.wheels), 'film': film_constants(clip.old_film), 'glow': glow_constants(clip.dreamy_glow, _canvas_fit(clip, enter, exit_, facts, timeline.format)),
+                          'source_in': clip.in_ - head * clip.speed / fps, 'speed': clip.speed, 'colour': colour_constants(clip.adjust, clip.look), 'wheels': wheel_vectors(clip.wheels), 'film': film_constants(clip.old_film), 'glow': glow_constants(clip.dreamy_glow, _canvas_fit(clip, enter, exit_, facts, timeline.format)), 'key': key_constants(clip.chroma) if clip.chroma else None,
                           **_frames(clip.transform, enter, exit_, base / fps, base + head + tail, fps, head)})
             if clip.ramp and clip.freeze is None and facts.media_type == 'video':
                 # As the export retimes the source by the ramp (ramp.py): each frame shows the source second the ramp

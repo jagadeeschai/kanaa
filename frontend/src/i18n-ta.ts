@@ -220,6 +220,17 @@ export const TAMIL: Record<string, string> = {
 
   'Through the letters': 'எழுத்துகளின் வழியே',
 
+  'Front and back title': 'முன் மற்றும் பின் தலைப்புகள்', 'Front title': 'முன் தலைப்பு', 'New front title': 'புதிய முன் தலைப்பு',
+  'Foreground words': 'முன்னால் வரும் சொற்கள்', 'Place titles around people': 'முன்னும் பின்னும் தலைப்புகளை வை',
+  'Preparing title pair…': 'தலைப்புகள் தயாராகின்றன…', 'Edit back title': 'பின் தலைப்பைத் திருத்து', 'Edit front title': 'முன் தலைப்பைத் திருத்து',
+  'Music visualizer': 'இசை அலைவரிசை',
+  'Write on': 'எழுத்து எழுத்தாக',
+  "The bars follow the song's loudness from when you added it. Delete and add again over another moment to re-sync.": 'பட்டைகள் நீங்கள் சேர்த்த தருணத்தின் இசை சப்தத்துடன் நடனமாடும். வேறு இடத்தில் ஒத்திசைவு செய்ய அழித்து மீண்டும் சேர்க்கவும்.',
+  'No music or clip sound under the playhead to visualise.': 'பிளேஹெட் கீழே இசை அல்லது ஒலி இல்லை.',
+  'Place the back title over a clip on the main track.': 'பின் தலைப்பை முக்கியப் பாதையில் உள்ள கிளிப்பின் மேல் வையுங்கள்.',
+  'The timeline changed. Apply the title pair again.': 'காலக்கோட்டு மாறிவிட்டது. தலைப்புகளை மீண்டும் பயன்படுத்துங்கள்.',
+  'Title spacing': 'தலைப்புகளின் இடைவெளி',
+  'Ink reveal': 'மை பரவல்', 'Smoke reveal': 'புகை விலகல்', 'Ember reveal': 'தணல் ஒளி',
   'Peak here': 'இங்கே ஒளிரட்டும்', 'After entrance': 'தோன்றிய பின்',
   'Material': 'பொருள்', 'Chrome / silver': 'குரோம் / வெள்ளி', 'Stone / carved': 'கல் / செதுக்கு', 'Neon glow': 'நியான் ஒளி', 'Glass': 'கண்ணாடி', 'Light sweep on letters': 'எழுத்துகளில் ஒளி வருடல்', 'Bevel': 'சாய்வான விளிம்பு',
 

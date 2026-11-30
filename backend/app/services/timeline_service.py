@@ -1337,7 +1337,7 @@ class Builder:
             render_text_image(item, self.fmt, image)
             frames = self.frames(item.length)
             label, output = f'text{position}_{number}', f't{position}_{number}'
-            if item.graphic and (item.graphic.kind in ('step-list', 'timeline-bar', 'compare-divider') or item.enter and item.enter.preset == 'reveal'):
+            if item.graphic and (item.graphic.kind in ('step-list', 'timeline-bar', 'compare-divider', 'visualizer') or item.enter and item.enter.preset == 'reveal'):
                 from app.services import explainer_graphics
                 paths, shown_states = explainer_graphics.frames(item, self.fmt, fps, frames, self.folder, f'text-{position}-{number}-graphic')
                 listing = self.folder / f'text-{position}-{number}-graphic.txt'
@@ -1751,16 +1751,16 @@ def _render_in_slices(timeline: Timeline, media, audio_asset, target: Path, on_p
 
 def render_timeline(timeline: Timeline, media: Callable[[int], MediaFacts], audio_asset: Callable[[str], Path], target: Path,
                     on_progress: Callable[[int], None], should_cancel: Callable[[], bool] = lambda: False, draft: bool = False, prepared: Prepared | None = None, masks: Callable[[MediaFacts, Any], Path] | None = None, voices: Callable[[Path], Path] | None = None, hardware: bool = True,
-                    window: tuple[float, float] | None = None) -> None:
+                    window: tuple[float, float] | None = None, require_gpu: bool = False) -> None:
     """Encode into a private folder, then publish a complete file. A draft is for watching in the editor, so speed comes first.
     window: only that stretch (timeline seconds), silent, for looking at one moment without encoding the whole video."""
     ffmpeg = shutil.which('ffmpeg')
     if not ffmpeg:
         raise ValueError('Exporting requires ffmpeg on the server.')
     target.parent.mkdir(parents=True, exist_ok=True)
-    if window is None and not draft:
+    if window is None:
         from app.services.gpu_export import try_render
-        if try_render(timeline, media, audio_asset, target, on_progress, should_cancel, prepared, masks, voices, hardware, ffmpeg):
+        if try_render(timeline, media, audio_asset, target, on_progress, should_cancel, prepared, masks, voices, hardware, ffmpeg, require_gpu=require_gpu):
             return
     if window is None and not draft and _render_in_slices(timeline, media, audio_asset, target, on_progress, should_cancel, prepared, masks, voices, hardware, ffmpeg):
         return
@@ -1772,7 +1772,7 @@ def render_timeline(timeline: Timeline, media: Callable[[int], MediaFacts], audi
         # On the GPU, as the export (AGENTS.md: every feature renders on the GPU); from the moment's own first frame
         # when the timeline could not be cut to it.
         from app.services.gpu_export import try_render
-        if try_render(timeline, media, audio_asset, target, on_progress, should_cancel, prepared, masks, voices, hardware, ffmpeg, until=window[1], since=window[0]):
+        if try_render(timeline, media, audio_asset, target, on_progress, should_cancel, prepared, masks, voices, hardware, ffmpeg, until=window[1], since=window[0], require_gpu=require_gpu):
             return
     logger.info('Exporting as one graph')
     with tempfile.TemporaryDirectory(prefix='.video-export-', dir=target.parent) as folder:

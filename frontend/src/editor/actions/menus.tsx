@@ -42,6 +42,7 @@ type FollowJob = { itemId: string; underId: string; jobId: string; progress: num
 type Input = {
   addBlurBox: (style: "blur" | "pixelate", at?: [number, number] | undefined) => void;
   addExplainerGraphic: (kind: GraphicKind, at: [number, number]) => void;
+  addVisualizer: (at: [number, number]) => Promise<void>;
   addGlowOutline: (at: [number, number]) => Promise<void>;
   addComparison: (clipId: string) => void;
   focusAllPictures: () => Promise<void>;
@@ -138,7 +139,7 @@ export function createEditorMenuActions(getInput: () => Input) {
   };
 
   const openPreviewMenu = (...args: Parameters<(event: React.MouseEvent) => void>) => {
-    const { playing, total, togglePlay, safeArea, setSafeArea, renderJob, isRendered, renderPreview, addBlurBox, addExplainerGraphic, addGlowOutline, faceJob, blurFaces, followTarget, ownBox, followJob, selectedBlur, followHere, setMenu } = getInput();
+    const { playing, total, togglePlay, safeArea, setSafeArea, renderJob, isRendered, renderPreview, addBlurBox, addExplainerGraphic, addVisualizer, addGlowOutline, faceJob, blurFaces, followTarget, ownBox, followJob, selectedBlur, followHere, setMenu } = getInput();
     const invoke = (event: React.MouseEvent) => {
     event.preventDefault(); event.stopPropagation();
     const items: MenuItem[] = [{ label: playing ? 'Pause' : 'Play', hint: 'Space', disabled: !total, onSelect: togglePlay }, { label: safeArea ? 'Hide safe area' : 'Show safe area', onSelect: () => setSafeArea((value) => !value) }, { label: 'Render smooth preview', disabled: !total || Boolean(renderJob) || isRendered, onSelect: () => { void renderPreview(); } }];
@@ -152,6 +153,7 @@ export function createEditorMenuActions(getInput: () => Input) {
       { label: 'Callout label', onSelect: () => addExplainerGraphic('callout', at) },
       { label: 'Lower third', onSelect: () => addExplainerGraphic('lower-third', at) },
       { label: 'Count-up number', onSelect: () => addExplainerGraphic('count-up', at) },
+      { label: 'Music visualizer', onSelect: () => { void addVisualizer(at); } },
       { label: 'Chapter card', onSelect: () => addExplainerGraphic('chapter-card', at) },
       { label: 'Bar chart', onSelect: () => addExplainerGraphic('bar-chart', at) },
       { label: 'Line chart', onSelect: () => addExplainerGraphic('line-chart', at) },

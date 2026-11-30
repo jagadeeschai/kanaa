@@ -52,6 +52,9 @@ def init_db():
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
         ''')
+        # Rows already on this Mac retain their reference-render fallback. New projects opt in at insert.
+        if 'gpu_required' not in {row['name'] for row in conn.execute('PRAGMA table_info(projects)')}:
+            conn.execute('ALTER TABLE projects ADD COLUMN gpu_required INTEGER NOT NULL DEFAULT 0')
         # Added for the timeline; older databases gain them here and fill in on next use.
         existing = {row['name'] for row in conn.execute('PRAGMA table_info(photos)')}
         for column, definition in (('fps', 'REAL'), ('rotation', 'INTEGER NOT NULL DEFAULT 0'), ('has_audio', 'INTEGER NOT NULL DEFAULT 0'), ('folder', 'TEXT')):

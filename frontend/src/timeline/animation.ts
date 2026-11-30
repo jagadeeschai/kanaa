@@ -1,6 +1,6 @@
 /** Enter and exit presets and looks. backend/app/services/animation.py holds the same math. */
 export type Preset = 'fade' | 'slide-up' | 'slide-down' | 'slide-left' | 'slide-right' | 'zoom' | 'pop' | 'blur' | 'bounce' | 'ground-rise' | 'blast' | 'magic-form' | 'magic-vanish' | 'particle-form' | 'rise-behind' | 'push-through'
-  | 'reveal' | 'soft-edge' | 'line' | 'chromatic' | 'prism' | 'echo' | 'pop-letters' | 'gravity' | 'split' | 'expand' | 'blur-sideways' | 'fly-through' | 'rapid-zoom' | 'fly-reveal' | 'fly-through-3d' | 'word-rise' | 'word-pop' | 'word-fade';
+  | 'ink-reveal' | 'smoke-reveal' | 'ember-reveal' | 'reveal' | 'soft-edge' | 'line' | 'chromatic' | 'prism' | 'echo' | 'pop-letters' | 'gravity' | 'split' | 'expand' | 'blur-sideways' | 'fly-through' | 'rapid-zoom' | 'fly-reveal' | 'fly-through-3d' | 'word-rise' | 'word-pop' | 'word-fade' | 'write-on';
 export type Animation = { preset: Preset; duration: number };
 export type TransitionKind = 'crossfade' | 'wipe' | 'slide' | 'zoom' | 'flash' | 'dip' | 'whip' | 'circle-open' | 'circle-close' | 'cross-blur'
   | 'spin-in' | 'spin-out' | 'doorway' | 'puzzle-left' | 'puzzle-right' | 'mosaic' | 'ripple' | 'cross-zoom' | 'cube' | 'swap' | 'page-curl-left' | 'page-curl-right' | 'light-wipe' | 'split' | 'split-screen';
@@ -71,7 +71,7 @@ export const PICTURE_REST: PictureLook = { reveal: 1, soft: 0, rise: 1, line: -1
 /** A sideways blur's taps either side of the middle, out to three of its widths. Matches STREAK_TAPS in animation.py. */
 export const STREAK_TAPS = 8;
 /** Presets drawn as picture tricks: such a title goes through the 3D path on both sides. Matches PICTURE_PRESETS in animation.py. */
-export const PICTURE_PRESETS = new Set<Preset>(['reveal', 'soft-edge', 'line', 'chromatic', 'prism', 'echo', 'pop-letters', 'gravity', 'split', 'expand', 'blur-sideways', 'word-rise', 'word-pop', 'word-fade']);
+export const PICTURE_PRESETS = new Set<Preset>(['ink-reveal', 'smoke-reveal', 'ember-reveal', 'reveal', 'soft-edge', 'line', 'chromatic', 'prism', 'echo', 'pop-letters', 'gravity', 'split', 'expand', 'blur-sideways', 'word-rise', 'word-pop', 'word-fade']);
 /**
  * Letter by letter: each letter (title_letters.py finds them) moves on its own. dx is in widths of the title's letters
  * box, dy in its heights; scale is about the letter's own middle. Pop-up letters and Gravity start one letter after

@@ -12,7 +12,7 @@ OPACITY_SPAN = {'fly-through': 0.55, 'fade': 1,  # Rapid zoom has none: a crash 
                 'zoom': 1, 'pop': 1 / 3, 'blur': 1, 'bounce': 1 / 3, 'blast': .22, 'magic-form': .7, 'magic-vanish': .8, 'particle-form': .9, 'rise-behind': .25, 'push-through': .35,
                 'chromatic': .4, 'prism': .4, 'echo': .5, 'blur-sideways': .6}
 # Title picture tricks (PictureLook in animation.ts), drawn in the title's own picture by title3d_render.py.
-PICTURE_PRESETS = {'reveal', 'soft-edge', 'line', 'chromatic', 'prism', 'echo', 'pop-letters', 'gravity', 'split', 'expand', 'blur-sideways', 'word-rise', 'word-pop', 'word-fade'}
+PICTURE_PRESETS = {'ink-reveal', 'smoke-reveal', 'ember-reveal', 'reveal', 'soft-edge', 'line', 'chromatic', 'prism', 'echo', 'pop-letters', 'gravity', 'split', 'expand', 'blur-sideways', 'word-rise', 'word-pop', 'word-fade'}
 # Letter by letter (letterLook in animation.ts): dx in widths of the title's letters box, dy in its heights, scale about
 # each letter's own middle. Pop-up letters and Gravity start one after another across LETTER_STAGGER of the animation.
 LETTER_PRESETS = {'pop-letters', 'gravity', 'split', 'expand', 'word-rise', 'word-pop', 'word-fade'}

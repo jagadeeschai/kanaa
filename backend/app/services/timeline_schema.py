@@ -85,7 +85,7 @@ class Adjust(Strict):
 
 class Animation(Strict):
     preset: Literal['fade', 'slide-up', 'slide-down', 'slide-left', 'slide-right', 'zoom', 'pop', 'blur', 'bounce', 'ground-rise', 'blast', 'magic-form', 'magic-vanish', 'particle-form', 'rise-behind', 'push-through',
-                    'reveal', 'soft-edge', 'line', 'chromatic', 'prism', 'echo', 'pop-letters', 'gravity', 'split', 'expand', 'blur-sideways', 'fly-through', 'rapid-zoom', 'fly-reveal', 'fly-through-3d', 'word-rise', 'word-pop', 'word-fade']
+                    'ink-reveal', 'smoke-reveal', 'ember-reveal', 'reveal', 'soft-edge', 'line', 'chromatic', 'prism', 'echo', 'pop-letters', 'gravity', 'split', 'expand', 'blur-sideways', 'fly-through', 'rapid-zoom', 'fly-reveal', 'fly-through-3d', 'word-rise', 'word-pop', 'word-fade', 'write-on']
     duration: float = Field(default=0.5, ge=0.1, le=3)
 
 
@@ -585,7 +585,7 @@ class MapPlace(Strict):
 
 class ExplainerGraphic(Strict):
     """Editable explainer artwork; every coordinate is a share of the output frame."""
-    kind: Literal['arrow-straight', 'arrow-curved', 'circle', 'box', 'callout', 'spotlight', 'outline', 'lower-third', 'count-up', 'chapter-card', 'bar-chart', 'line-chart', 'pie-chart', 'step-list', 'timeline-bar', 'icon', 'compare-divider', 'map', 'source']
+    kind: Literal['arrow-straight', 'arrow-curved', 'circle', 'box', 'callout', 'spotlight', 'outline', 'lower-third', 'count-up', 'chapter-card', 'bar-chart', 'line-chart', 'pie-chart', 'step-list', 'timeline-bar', 'icon', 'compare-divider', 'map', 'source', 'visualizer']
     style: Literal['clean', 'hand-drawn', 'neon', 'documentary', 'dark-band', 'bold-colour'] = 'clean'
     from_: Tuple[float, float] = Field(alias='from')
     to: Tuple[float, float]
@@ -620,6 +620,10 @@ class ExplainerGraphic(Strict):
     icon_badge: bool = False
     # Before / after split: the divider and labels are drawn here; `compare_clip` (an overlay clip) shows only to its right.
     compare_clip: Optional[str] = Field(default=None, min_length=1, max_length=64)
+    # Music visualizer: the song's loudness, baked when the graphic is added (one amplitude 0..1 per state).
+    values: Optional[List[Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]]] = Field(default=None, max_length=600)
+    viz_bars: int = Field(default=48, ge=8, le=96)
+    viz_mode: Literal['bars', 'mirror', 'wave'] = 'bars'
     split_from: float = Field(default=1.0, ge=0, le=1)   # Divider position across the frame when the clip starts.
     split_to: float = Field(default=.5, ge=0, le=1)      # Where it settles.
     split_delay: float = Field(default=.3, ge=0, le=60, allow_inf_nan=False)

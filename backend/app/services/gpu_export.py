@@ -1,4 +1,4 @@
-"""Private GPU export transaction; unsupported timelines retain the reference renderer."""
+"""Private GPU export transaction; explicit reference runs can opt out of the GPU."""
 from __future__ import annotations
 
 import logging
@@ -12,22 +12,27 @@ from app.services.job_service import JobCancelled
 logger = logging.getLogger(__name__)
 
 
-def try_render(timeline, media, audio_asset, target, on_progress, should_cancel, prepared, masks, voices, hardware, ffmpeg, until: float | None = None, since: float = 0.0):
+def try_render(timeline, media, audio_asset, target, on_progress, should_cancel, prepared, masks, voices, hardware, ffmpeg, until: float | None = None, since: float = 0.0, require_gpu: bool = False):
     """`until`: a look at one moment (the timeline already cut to it): silent, and only that long."""
     from app.services import gpu_render, timeline_service as reference
     from app.services.gpu_audio import compile_audio
     media = functools.cache(media)
     # On by default since the full-song comparison passed (docs/gpu-render-progress.md); KANAA_GPU_RENDER=0 turns it off.
     if not hardware or os.environ.get('KANAA_GPU_RENDER') == '0':
+        if require_gpu:
+            raise ValueError('This project requires GPU rendering. Enable the Mac GPU renderer.')
         return False
     try:
         if not reference._hardware_h264(ffmpeg):
-            return False
+            raise RuntimeError('The Mac hardware video encoder is unavailable.')
         timeline = reference.playing_timeline(timeline)
-        if gpu_render.unsupported(timeline, media):
-            return False
+        missing = gpu_render.unsupported(timeline, media)
+        if missing:
+            raise ValueError('GPU rendering does not yet support: ' + ', '.join(missing))
     except Exception:
-        logger.exception('GPU capability check failed; falling back to FFmpeg')
+        if require_gpu:
+            raise
+        logger.info('Using the reference renderer for a legacy project', exc_info=True)
         return False
     try:
         with tempfile.TemporaryDirectory(prefix='.gpu-export-', dir=target.parent) as directory:
@@ -65,5 +70,7 @@ def try_render(timeline, media, audio_asset, target, on_progress, should_cancel,
     except Exception:
         if should_cancel():
             raise JobCancelled()
-        logger.exception('GPU export failed; falling back to FFmpeg')
+        if require_gpu:
+            raise
+        logger.exception('GPU export failed on a legacy project; using the reference renderer')
         return False
