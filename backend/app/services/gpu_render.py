@@ -35,8 +35,6 @@ def unsupported(timeline: Timeline, media: Callable[[int], MediaFacts]) -> list[
     """What in `timeline` the engine cannot draw yet; empty when it can draw all of it."""
     found: set[str] = set()
     compared = {item.graphic.compare_clip for layer in timeline.layers if layer.kind == 'text' and not layer.hidden for item in layer.items if item.graphic and item.graphic.kind == 'compare-divider'}
-    if timeline.lut:
-        found.add('LUT')
     for layer in timeline.layers:
         if layer.hidden or layer.kind == 'audio':
             continue
@@ -212,6 +210,12 @@ def _title(item, fmt, folder: Path, name: str, pin_at=None) -> dict:
     fps = fmt.fps
     frames = max(1, round(item.length * fps))
     image = folder / f'{name}.png'
+    if item.graphic and item.graphic.kind == 'visualizer' and item.graphic.viz_mode in ('bars', 'mirror'):
+        from app.services.visualizer_graphics import gpu_bars
+        return {'kind': 'visualizer', 'path': '', 'start': round(item.start*fps), 'frames': frames,
+                'source_in': 0, 'speed': 1, 'bars': gpu_bars(item, fmt),
+                **_frames(item.transform, None if item.enter and item.enter.preset == 'reveal' else item.enter,
+                          item.exit, frames/fps, frames, fps)}
     render_text_image(item, fmt, image)
     if item.graphic and (item.graphic.kind in ('step-list', 'timeline-bar', 'compare-divider', 'visualizer') or item.enter and item.enter.preset == 'reveal'):
         from app.services import explainer_graphics
@@ -259,7 +263,9 @@ def _title(item, fmt, folder: Path, name: str, pin_at=None) -> dict:
                      dx=None, dy=None, zoom=None, blur=None)
         return found
     from app.services import particle_frames
-    if particle_frames.has_particles(item):
+    if item.enter and item.enter.preset == 'write-on' and not (item.exit and item.exit.preset in particle_frames.EXITS):
+        found['write_on'] = item.enter.duration
+    elif particle_frames.has_particles(item):
         paths = found.get('paths', [str(image)])
         shown = found.get('shown', [0] * frames)
         listing = particle_frames.listing(item, fps, frames, lambda t: Path(paths[shown[min(frames - 1, round(t * fps))]]), folder, name)
@@ -411,7 +417,21 @@ def plan(timeline: Timeline, media: Callable[[int], MediaFacts], output: Path, b
     items[finish_at:finish_at] = brand_items  # Right after the finish.
     return {'width': timeline.format.width, 'height': timeline.format.height, 'fps': fps, 'frames': round(min(timeline.duration, until if until is not None else timeline.duration) * fps),
             'first': round(since * fps), 'bitrate': bitrate, 'output': str(output), 'items': items,
+            'project_lut': project_lut_plan(timeline, folder or output.parent),
             'finish': finish_plan(timeline.finish, timeline.format.width, timeline.format.height), 'finish_at': finish_at}
+
+
+def project_lut_plan(timeline, folder: Path):
+    if not timeline.lut or timeline.lut_amount <= 0:
+        return None
+    from app.services.lut_service import read
+    import numpy as np
+    size, rgb = read(timeline.lut)
+    rgba = np.ones((size ** 3, 4), dtype='<f4')
+    rgba[:, :3] = rgb
+    path = folder / 'project-lut.rgba'
+    rgba.tofile(path)
+    return {'path': str(path.resolve()), 'size': size, 'amount': timeline.lut_amount}
 
 
 def finish_plan(finish, width: int, height: int) -> dict | None:

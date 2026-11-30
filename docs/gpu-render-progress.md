@@ -80,3 +80,20 @@ Full song, கற்கண்டு (8,665 frames): GPU 4:20–4:36, ffmpeg abou
 82.9–112 s slice) is now 3 frames at 29.0–29.8 dB. Of the rest under 30 dB, 81 frames are particle titles coming in or
 going and karaoke word changes; 10 single frames sit at 29.5–29.96 dB and one at 27.5 dB (107.17 s, the start of the
 crossfade the xfade fix moved). GPU export is now on by default; `KANAA_GPU_RENDER=0` keeps ffmpeg.
+
+## 30 November 2026 · Project LUTs and the real lyric review
+
+Project LUTs now go through the Metal-backed Core Image context. The renderer loads the red-fastest RGBA cube once per export, blends it at the project strength, then applies the cinematic finish. Brand and caption layers above the finish retain their own colours. Zero strength skips loading the cube. Full exports and preview windows share this path.
+
+The lyric trial exposed two additional costs. The bars and mirror visualizers previously prepared a PNG for every animation state. Their native path now draws rounded bars from the song levels. A flat title with a write-on entrance and a conventional exit now shades its glyph texture on the GPU. Wave mode and mixed particle entrances/exits still use the earlier animation-frame path. A preview window starting inside either animation must retain its original clock.
+
+The review cut uses the existing song, scenes, Tamil lyric timings and person mask from local editor project 46. It uses Warm 02 at 25%, a front/back opening, a write-on entrance, and bars derived from the opening audio. The original used a temporal smear on one shot. The review uses the clean shot because temporal echo/smear still requires the legacy renderer. The review recipe, movie and bought music belong on the owner's Mac.
+
+**Real-footage observations.** A foreground credit in pale plain lettering loses contrast over a pale dress. An outline improves separation. Alternating lead lyrics below the picture centre and answer lyrics above it can put the answer across a face. Keeping answers in the lower half with separate vertical space preserves both voices during overlapping lines. The back title can still lose several letters when a person occupies its centre. Inspect the name at the playhead when placing it.
+
+**Remaining work, in priority order**
+
+1. Port ordinary caption layers and verify Stay with people and Keep clear. Shared-image captions already have GPU coverage. Check the stored keyframes, mask clearance, karaoke timing and windows against real footage.
+2. Port temporal echo/smear, old-film scratches and weave, stabilised footage and rotated phone inputs. Preserve the owner’s policy on new and legacy projects.
+3. Creative backlog: radial visualizer, karaoke colour/glow presets, documentary quote cards with a source line, and chapter timestamps for descriptions or end cards.
+4. Measure 4K title-heavy playback before building background title-strip caching. Measure GPU utilisation and decoder memory before parallelising GPU export slices.

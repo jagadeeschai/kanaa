@@ -10,7 +10,16 @@ import CoreImage
 import Foundation
 import Metal
 
+struct MusicBars: Decodable {
+    let bounds, rgb: [Double]
+    let pad, gap, length: Double
+    let levels: [[Double]]
+    let mode, style: String
+}
+
 struct Item: Decodable {
+    let bars: MusicBars?
+    let writeOn: Double?
     let titleSurface: TitleSurface?
     let colour: Colour?
     let wheels: Wheels?
@@ -231,7 +240,14 @@ struct Finish: Decodable {
     let barColour: [Double]
 }
 
+struct ProjectLut: Decodable {
+    let path: String
+    let size: Int
+    let amount: Double
+}
+
 struct Plan: Decodable {
+    let projectLut: ProjectLut?
     let first: Int?  // The first frame drawn (a look at one moment); it is the clip's frame 0.
     let finish: Finish?
     let finishAt: Int?
@@ -301,6 +317,28 @@ let frameRect = CGRect(x: 0, y: 0, width: W, height: H)
 guard let device = MTLCreateSystemDefaultDevice() else { fail("No GPU found.") }
 // No colour management: pictures are combined on their stored values, as ffmpeg does, so the two match.
 let context = CIContext(mtlDevice: device, options: [.workingColorSpace: NSNull(), .outputColorSpace: NSNull(), .cacheIntermediates: false])
+
+// A project LUT is loaded once and applied below the brand and captions, ahead of the cinematic finish.
+let projectCube: CIFilter? = {
+    guard let lut = plan.projectLut else { return nil }
+    guard (2...128).contains(lut.size),
+          let data = try? Data(contentsOf: URL(fileURLWithPath: lut.path), options: .mappedIfSafe),
+          data.count == lut.size * lut.size * lut.size * 16,
+          let cube = CIFilter(name: "CIColorCube", parameters: ["inputCubeDimension": lut.size, "inputCubeData": data])
+    else { fail("Could not load the project LUT on the GPU.") }
+    return cube
+}()
+
+func projectFinish(_ frame: CIImage, _ f: Int) -> CIImage {
+    var image = frame
+    if let lut = plan.projectLut, let cube = projectCube {
+        cube.setValue(frame, forKey: kCIInputImageKey)
+        guard let graded = cube.outputImage else { fail("The GPU could not apply the project LUT.") }
+        image = lut.amount == 1 ? graded : graded.applyingFilter("CIDissolveTransition", parameters: [
+            kCIInputTargetImageKey: frame, kCIInputTimeKey: 1-lut.amount])
+    }
+    return plan.finish.map { finished(image, $0, f) } ?? image
+}
 
 let target = URL(fileURLWithPath: plan.output)
 try? FileManager.default.removeItem(at: target)
@@ -490,10 +528,57 @@ func drawTitle(_ image: CIImage, _ surface: TitleSurface, _ k: Int) -> CIImage {
     return result.cropped(to: frameRect)
 }
 
+let penKernel = CIColorKernel(source: """
+kernel vec4 writeOn(__sample s, vec2 size, float phase) {
+    vec2 uv=destCoord()/size;
+    float edge=phase*1.12+.03*sin(uv.y*17.+phase*9.);
+    float reveal=1.-smoothstep(edge-.10,edge,uv.x);
+    float d=(uv.x-edge+.05)/.04;
+    return vec4(min(vec3(s.a),s.rgb+exp(-d*d)*vec3(1.,.82,.38)*.9*s.a*s.a),s.a)*reveal;
+}
+""")
+
+func musicBars(_ bars: MusicBars, _ k: Int) -> CIImage {
+    let b = bars.bounds
+    let area = CGRect(x: b[0], y: b[1], width: b[2], height: b[3])
+    func rounded(_ rect: CGRect, _ radius: Double, _ colour: CIColor) -> CIImage {
+        CIFilter(name: "CIRoundedRectangleGenerator", parameters: ["inputExtent": CIVector(cgRect: rect),
+            "inputRadius": radius, "inputColor": colour])!.outputImage!.cropped(to: rect)
+    }
+    let rgb = bars.rgb
+    let main = CIColor(red: rgb[0], green: rgb[1], blue: rgb[2])
+    var accent = bars.style == "bold-colour" ? CIColor(red: 105/255, green: 170/255, blue: 235/255) : CIColor(red: 245/255, green: 193/255, blue: 27/255)
+    if accent == main { accent = .white }
+    let share = Double(k) / Double(plan.fps) / bars.length
+    let row = bars.levels[min(bars.levels.count-1,Int((share*Double(bars.levels.count-1)+1e-9).rounded(.down)))]
+    let peak = row.max().flatMap { $0 > 0 ? row.firstIndex(of: $0) : nil }
+    let w = max(1,(area.width-2*bars.pad-bars.gap*Double(row.count-1))/Double(row.count))
+    let h = area.height-2*bars.pad
+    var ink = CIImage.empty()
+    for (index, amplitude) in row.enumerated() {
+        let height = max(bars.mode == "mirror" ? 2 : 1, h*amplitude)
+        let y = bars.mode == "mirror" ? area.midY-height/2 : area.minY+bars.pad
+        let rect = CGRect(x: area.minX+bars.pad+Double(index)*(w+bars.gap), y: y, width: w, height: height)
+        ink = rounded(rect, min(w/4,height/2), index == peak ? accent : main).composited(over: ink)
+    }
+    if bars.style == "clean" {
+        let dark = ink.applyingFilter("CIColorMatrix", parameters: ["inputRVector": CIVector(x:0,y:0,z:0,w:0),
+            "inputGVector": CIVector(x:0,y:0,z:0,w:0), "inputBVector": CIVector(x:0,y:0,z:0,w:0)])
+        ink = ink.composited(over: dark.applyingGaussianBlur(sigma: max(1,Double(H)*0.002)))
+    } else if ["documentary", "dark-band", "bold-colour"].contains(bars.style) {
+        let c = bars.style == "bold-colour" ? [30.0,36,58,238] : bars.style == "dark-band" ? [12.0,15,21,235] : [28.0,27,24,238]
+        let panel = rounded(area,max(2.5,area.height/24),CIColor(red:c[0]/255,green:c[1]/255,blue:c[2]/255,alpha:c[3]/255))
+        ink = ink.composited(over: panel)
+    }
+    return ink.composited(over: CIImage(color: .clear).cropped(to: frameRect)).cropped(to: frameRect)
+}
+
 func posed(_ index: Int, _ k: Int) -> CIImage? {
     let item = plan.items[index]
     var picture: CIImage?
-    if item.kind == "image" {
+    if let bars = item.bars {
+        picture = musicBars(bars, k)
+    } else if item.kind == "image" {
         let path = item.paths.map { $0[item.shown![k]] } ?? item.path
         if item.paths != nil, let previous = changingPictures[index], previous != path {
             pictures.removeValue(forKey: previous)
@@ -510,6 +595,11 @@ func posed(_ index: Int, _ k: Int) -> CIImage? {
         picture = videos[index]!.frame(at: sourceTime(item, k))
     }
     guard var shown = picture, item.opacity[k] > 0.001 else { return nil }
+    if let duration = item.writeOn, Double(k)/Double(plan.fps) < duration*0.999 {
+        let phase = Double(k)/Double(plan.fps)/duration
+        guard let written = penKernel?.apply(extent: shown.extent, arguments: [shown, CIVector(x: shown.extent.width,y: shown.extent.height),phase]) else { fail("GPU write-on failed") }
+        shown = written
+    }
     if let surface = item.titleSurface { return drawTitle(shown, surface, k) }
     if let c = item.crop, c != [0, 0, 1, 1] {
         // As the export's crop_filters: whole pixels of the picture, from its top left.
@@ -621,10 +711,10 @@ kernel vec4 panelShadow(__sample image, vec4 rect, float height, float radius, f
 }
 """)!
 
-for f in (plan.first ?? 0)..<max(plan.first ?? 0, plan.frames) {
+func drawFrame(_ f: Int) {
     var frame = black
     for (index, item) in plan.items.enumerated() {
-        if let fin = plan.finish, index == (plan.finishAt ?? plan.items.count) { frame = finished(frame, fin, f) }
+        if index == (plan.finishAt ?? plan.items.count) { frame = projectFinish(frame, f) }
         let k = f - item.start
         if k >= item.frames {
             videos[index] = nil; masks[index] = nil
@@ -698,7 +788,7 @@ for f in (plan.first ?? 0)..<max(plan.first ?? 0, plan.frames) {
             frame = compositeLayer(shown, over: frame, mode: item.blend)
         }
     }
-    if let fin = plan.finish, (plan.finishAt ?? plan.items.count) >= plan.items.count { frame = finished(frame, fin, f) }
+    if (plan.finishAt ?? plan.items.count) >= plan.items.count { frame = projectFinish(frame, f) }
     while !input.isReadyForMoreMediaData {
         if writer.status == .failed || writer.status == .cancelled { fail("Encoder stopped: \(String(describing: writer.error))") }
         usleep(200)
@@ -712,6 +802,9 @@ for f in (plan.first ?? 0)..<max(plan.first ?? 0, plan.frames) {
         fail("The encoder stopped: \(String(describing: writer.error))")
     }
     if f % 30 == 0 { print("frame \(f)"); fflush(stdout) }
+}
+for f in (plan.first ?? 0)..<max(plan.first ?? 0, plan.frames) {
+    autoreleasepool { drawFrame(f) }
 }
 input.markAsFinished()
 let finished = DispatchSemaphore(value: 0)

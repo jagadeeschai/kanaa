@@ -74,3 +74,20 @@ def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
 
 def render_visualizer(item: Text, fmt: Format, progress: float) -> Image.Image:
     return _smooth(_draw, item, fmt, progress)
+
+
+def gpu_bars(item, fmt):
+    """Geometry and loudness for the Core Image compositor; the GPU draws the panel and rounded bars."""
+    g = item.graphic
+    width, height = round(g.width * fmt.width), round(g.height * fmt.height)
+    left = min(fmt.width-width-3, max(3, round(g.to[0]*fmt.width)-width//2))
+    top = min(fmt.height-height-3, max(3, round(g.to[1]*fmt.height)-height//2))
+    pad = max(2, min(width, height)*.06)
+    count = max(8, g.viz_bars)
+    times = visualizer_times(item, fmt.fps)
+    levels = [[level_at(g.values or [], (t-(count-1-i)/STATES_PER_SECOND)/item.length)
+               for i in range(count)] for t in times]
+    return {'bounds': [left, fmt.height-top-height, width, height], 'pad': pad,
+            'gap': max(1, (width-2*pad)/(count*6)), 'levels': levels, 'length': item.length,
+            'mode': g.viz_mode, 'style': g.style,
+            'rgb': [int(item.color[i:i+2],16)/255 for i in (1,3,5)]}
