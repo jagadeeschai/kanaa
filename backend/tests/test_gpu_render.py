@@ -145,6 +145,16 @@ class Accepts(unittest.TestCase):
         self.assertGreater(dip[2], dip[1])
         self.assertAlmostEqual(sum(dip), 1, places=5)
 
+    def test_titles_kept_clear_of_people_are_drawn(self):
+        from app.services.timeline_schema import KeepClear, StayWith, Keyframe
+        work = timeline(12)
+        a, b = work.layers[3].items[0], work.layers[4].items[0]
+        a.keep_clear = KeepClear()
+        a.transform.keyframes['x'] = [Keyframe(t=0, v=.5), Keyframe(t=1, v=.7)]
+        b.stay_with = StayWith(at=0)
+        b.transform.keyframes['scale'] = [Keyframe(t=0, v=1), Keyframe(t=2, v=1.4)]
+        self.assertEqual(gpu_render.unsupported(work, self.facts), [])
+
     def test_titles_that_need_more_stay_with_ffmpeg(self):
         data = timeline().model_dump(by_alias=True, mode='json')
         # Letter tricks and depth are drawn now (their frames, by the title renderer); a pinned title follows the camera.
@@ -457,6 +467,22 @@ class LyricParticles(WhipZoomAndFinish):
         print(f'\n3D titles PSNR: average {sum(values) / len(values):.1f} dB, worst {min(values):.1f} dB')
         self.assertGreater(sum(values) / len(values), 33)
         self.assertGreater(min(values), 25)
+
+
+    def test_caption_layers_match_ffmpeg(self):
+        """A captions layer (libass, karaoke highlight, one caption moved to the top) on the GPU as the export draws it."""
+        from app.services.timeline_schema import CaptionLayer
+        work = timeline(12)
+        words = lambda text: [{'s': i * .6, 'w': w} for i, w in enumerate(text.split())]
+        layer = CaptionLayer.model_validate({'id': 'cap', 'kind': 'captions', 'style': 'band', 'items': [
+            {'id': 'c1', 'start': 1, 'length': 4, 'words': words('வணக்கம் தமிழ் உலகம் இன்று')},
+            {'id': 'c2', 'start': 6, 'length': 4, 'position': 'top', 'words': words('Rise with the morning light')}]})
+        work.layers.append(layer)
+        self.assertEqual(gpu_render.unsupported(work, self.facts.__getitem__), [])
+        values, *_ = self.compare(work, 'captions')
+        print(f'\ncaptions PSNR: average {sum(values) / len(values):.1f} dB, worst {min(values):.1f} dB')
+        self.assertGreater(sum(values) / len(values), 35)
+        self.assertGreater(min(values), 28)
 
 
 class AStretch(MatchesFfmpeg):

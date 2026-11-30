@@ -39,7 +39,6 @@ def unsupported(timeline: Timeline, media: Callable[[int], MediaFacts]) -> list[
         if layer.hidden or layer.kind == 'audio':
             continue
         if layer.kind=='captions':
-            if not layer.shared_images:found.add('captions layers')
             if any(len(item.text)>500 for item in layer.items):found.add('captions longer than 500 characters')
             continue
         if layer.kind == 'text':
@@ -47,8 +46,7 @@ def unsupported(timeline: Timeline, media: Callable[[int], MediaFacts]) -> list[
             for item in layer.items:
                 if gpu_title.uses_surface(item) and (not gpu_title.supported(item) or zoom_reveal.needs_frames(item)):
                     found.add('this combination of title material or reveal and title animation')
-                if item.keep_clear or item.stay_with:
-                    found.add('titles that move with people')
+                # Keep-clear and stay-with titles move by ordinary x, y and size keys (keepClear.ts, stayWith.ts).
                 if title3d.is_3d(item):
                     # Drawn frame by frame by the export's own title renderer (title3d_render), then laid on as pictures;
                     # a pinned title follows the camera there too (timeline_service.pin_for).

@@ -885,6 +885,24 @@ def render_text_image(item: Text, fmt: Format, target: Path, layer: CaptionLayer
         else:
             write_lyrics(folder / 'lyrics.ass', edit, Path('/dev/null'), size=(fmt.width, fmt.height), marks=marks, mark_color=layer.highlight if layer else None)
         (folder / 'fonts').symlink_to(fonts_dir())
+        if layer is not None:
+            # A caption band is half-clear, and libass's alpha=1 output blends a half-clear box wrongly. Drawn on black
+            # and on white as the export draws it over a picture, the difference gives each pixel's exact cover.
+            drawn = []
+            for ground in ('black', 'white'):
+                done = subprocess.run([shutil.which('ffmpeg'), '-nostdin', '-v', 'error', '-f', 'lavfi', '-i', f'color=c={ground}:s={fmt.width}x{fmt.height}:r=30:d=0.5,format=rgb24',
+                                       '-vf', 'ass=filename=lyrics.ass:shaping=complex:fontsdir=fonts', '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
+                                      cwd=folder, capture_output=True)
+                if done.returncode:
+                    logger.error('Caption render failed: %s', done.stderr[-800:].decode(errors='replace'))
+                    raise RuntimeError('Could not render the captions on this timeline.')
+                drawn.append(np.frombuffer(done.stdout, np.uint8).reshape(fmt.height, fmt.width, 3).astype(np.float32))
+            on_black, on_white = drawn
+            alpha = np.clip(255 - (on_white - on_black).mean(axis=2), 0, 255)
+            colour = np.clip(on_black * 255 / np.maximum(alpha, 1)[..., None], 0, 255)
+            from PIL import Image
+            Image.fromarray(np.dstack([colour, alpha]).round().astype(np.uint8), 'RGBA').save(target)
+            return
         result = subprocess.run([shutil.which('ffmpeg'), '-nostdin', '-v', 'error', '-y', '-f', 'lavfi', '-i', f'color=c=black@0:s={fmt.width}x{fmt.height}:r=30:d=0.5,format=rgba',
                                  '-vf', 'ass=filename=lyrics.ass:shaping=complex:fontsdir=fonts:alpha=1', '-frames:v', '1', '-update', '1', str(target)],
                                 cwd=folder, capture_output=True, text=True)
