@@ -92,8 +92,13 @@ export function TextInspector() {
       </div>}
     </Group>
     <Group title="3D" tab="style" startOpen={Boolean(text.depth || text.transform?.tilt_x || text.transform?.tilt_y)} changed={Boolean(text.depth || text.transform?.tilt_x || text.transform?.tilt_y)} keywords="3d depth extrude tilt perspective lean turn cinema solid letters" tip="Lean the title back or turn it in true perspective, and give the letters solid sides." help="cinema-titles">
-      <Chips label="Material" options={MATERIAL_LOOKS} value={text.depth?.material ?? ''} onPick={(id) => onChange({ style: 'plain', depth: { ...MATERIAL_LOOKS.find((look) => look.id === id)!.depth, sweep: text.depth?.sweep ?? false } })}/>
+      <Chips label="Material" options={MATERIAL_LOOKS} value={text.depth?.material ?? ''} onPick={(id) => onChange({ style: 'plain', depth: { ...MATERIAL_LOOKS.find((look) => look.id === id)!.depth, sweep: text.depth?.sweep ?? false, sweep_peak: text.depth?.sweep_peak } })}/>
       {text.depth?.material && <label className="ed-check"><input type="checkbox" checked={Boolean(text.depth.sweep)} onChange={(event) => onChange({ depth: { ...text.depth!, sweep: event.target.checked } })}/><span>{t('Light sweep on letters')}</span></label>}
+      {!forLayer && text.depth?.material && text.depth.sweep && <div className="ed-chips">
+        <button onClick={() => { onPause(); onChange({ depth: { ...text.depth!, sweep_peak: local } }); }}>{t('Peak here')}</button>
+        <button disabled={text.depth.sweep_peak == null} onClick={() => onChange({ depth: { ...text.depth!, sweep_peak: null } })}>{t('After entrance')}</button>
+        {text.depth.sweep_peak != null && <span>{Math.min(text.length, text.depth.sweep_peak).toFixed(2)} s</span>}
+      </div>}
       <More>
       <ValueSlider label="Lean back" value={text.transform?.tilt_x ?? 0} min={-80} max={80} step={1} defaultValue={0} unit="°" onChange={(tilt_x, group) => onChange({ transform: { ...(text.transform ?? REST_TRANSFORM), tilt_x } }, group)}/>
       <ValueSlider label="Turn" value={text.transform?.tilt_y ?? 0} min={-80} max={80} step={1} defaultValue={0} unit="°" onChange={(tilt_y, group) => onChange({ transform: { ...(text.transform ?? REST_TRANSFORM), tilt_y } }, group)}/>

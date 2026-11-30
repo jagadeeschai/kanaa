@@ -165,13 +165,13 @@ def text_colour(text) -> tuple[float, float, float]:
 
 
 def still_from(text, length: float) -> tuple[float, float] | None:
-    """When every frame of the title looks the same (its own seconds, from, to): after its entrance and before its exit,
+    """When the pose and letter animations are still (its own seconds, from, to): after its entrance and before its exit,
     for a title with no keyframes and no pin. None when it can change on any frame."""
     if text.glint or text.pin or (text.transform and text.transform.keyframes):
         return None
     first, last = (text.enter.duration if text.enter else 0), (text.exit.duration if text.exit else 0)
     excess = max(1, (first + last) / length)  # As animated_look shares an overlong entrance and exit.
-    return max(first / excess, words_done(text)) + (.9 if text.depth and text.depth.sweep else 0), length - last / excess
+    return max(first / excess, words_done(text)), length - last / excess
 
 
 def _drawer(text, picture: Path, size: tuple[int, int], fps: int, frames: int, pin_at: PinAt | None, states):
@@ -198,6 +198,7 @@ def _drawer(text, picture: Path, size: tuple[int, int], fps: int, frames: int, p
         if boxes:
             lettered = (labels, boxes)
     colour = np.array([int(depth.color[at:at + 2], 16) / 255 for at in (1, 3, 5)], np.float32) if depth else None
+    from app.services.title_material import sweep_at
     still = None if pin_at else still_from(text, frames / fps)
     cache: dict = {}
 
@@ -205,7 +206,8 @@ def _drawer(text, picture: Path, size: tuple[int, int], fps: int, frames: int, p
         local = n / fps
         state = next((index for index, (start, end, _) in enumerate(loaded) if start <= local < end), None)
         showing = loaded[state][2] if state is not None else premultiplied
-        key = ('still', state) if still and still[0] + 1e-6 < local < still[1] - 1e-6 else None
+        resting = still and still[0] + 1e-6 < local < still[1] - 1e-6 and sweep_at(text, local) == -2
+        key = ('still', state) if resting else None
         if key is not None and key in cache:
             return key, cache[key]
         frame = frame_at(text, local, showing, box, shares, depth, colour, size, pin_at(text.start + local) if pin_at else None, lettered)

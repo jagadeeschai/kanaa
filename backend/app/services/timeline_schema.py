@@ -512,6 +512,7 @@ class TitleDepth(Strict):
     bevel: float = Field(default=0, ge=0, le=1)
     shine: float = Field(default=0, ge=0, le=1)
     sweep: bool = False
+    sweep_peak: Optional[float] = Field(default=None, ge=0)  # Seconds from the title start.
     angle: float = Field(default=24.44, ge=-180, le=180)  # Extrusion direction: degrees from straight-down towards the right.
 
 

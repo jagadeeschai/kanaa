@@ -10,7 +10,8 @@ export function sweepAt(text: TextItem, local: number) {
   if (!text.depth?.sweep) return -2;
   const first = text.enter?.duration ?? 0, last = text.exit?.duration ?? 0;
   const entrance = first / Math.max(1, (first + last) / text.length);
-  const q = (local - entrance) / .9;
+  const start = text.depth.sweep_peak == null ? entrance : Math.min(text.length, text.depth.sweep_peak) - .45;
+  const q = (local - start) / .9;
   return q >= 0 && q <= 1 ? -.3 + 1.6 * q : -2;
 }
 // Same material_face maths as title_material.py. raw sampling occurs before letter/picture tricks.

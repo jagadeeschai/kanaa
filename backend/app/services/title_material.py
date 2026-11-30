@@ -11,7 +11,8 @@ def sweep_at(text, local):
     first = text.enter.duration if text.enter else 0
     last = text.exit.duration if text.exit else 0
     entrance = first / max(1, (first + last) / text.length)
-    q = (local - entrance) / .9
+    start = entrance if text.depth.sweep_peak is None else min(text.length, text.depth.sweep_peak) - .45
+    q = (local - start) / .9
     return -.3 + 1.6 * q if 0 <= q <= 1 else -2.
 
 
@@ -33,8 +34,14 @@ def material_face(crop, depth, origin, letters, sweep):
     low,high=map(np.float32,palettes[material])
     rgb = (low + (high-low)*band) * a
     shine = np.exp(-((y[:,None,None]-.3)/.055)**2) * depth.shine
-    moving = np.exp(-((x[None,:,None]+(y[:,None,None]-.5)*.35-sweep)/.045)**2) if sweep > -1 else 0
-    rgb = np.minimum(a, rgb + a*(shine*.55+moving*.8) + edge*.8)
+    rgb = np.minimum(a, rgb + a * shine * .55 + edge * .8)
+    if sweep > -1:
+        from app.services.title_sweep import metal_sweep
+        moved = metal_sweep(rgb, a, origin, letters, sweep)
+        if moved is None:
+            moving = np.exp(-((x[None,:,None] + (y[:,None,None]-.5)*.35 - sweep)/.045)**2)
+            moved = np.minimum(a, rgb + a * moving * .8)
+        rgb = moved
     if material == 'glass':
         alpha = a*.38 + edge*.6
         rgb = np.minimum(alpha, rgb*.38+edge*.6)

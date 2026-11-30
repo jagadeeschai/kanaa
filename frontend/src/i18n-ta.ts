@@ -220,6 +220,7 @@ export const TAMIL: Record<string, string> = {
 
   'Through the letters': 'எழுத்துகளின் வழியே',
 
+  'Peak here': 'இங்கே ஒளிரட்டும்', 'After entrance': 'தோன்றிய பின்',
   'Material': 'பொருள்', 'Chrome / silver': 'குரோம் / வெள்ளி', 'Stone / carved': 'கல் / செதுக்கு', 'Neon glow': 'நியான் ஒளி', 'Glass': 'கண்ணாடி', 'Light sweep on letters': 'எழுத்துகளில் ஒளி வருடல்', 'Bevel': 'சாய்வான விளிம்பு',
 
   // Common

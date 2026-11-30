@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 import numpy as np
 from PIL import Image, ImageDraw
 from pydantic import ValidationError
@@ -10,6 +11,11 @@ from app.services.title3d_render import _drawer, frame_at, alpha_box
 from app.services import title3d
 
 class TitleMaterials(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        folder = cls.enterClassContext(tempfile.TemporaryDirectory())
+        cls.enterClassContext(patch('app.core.config.settings.data_dir', Path(folder)))
+
     def picture(self):
         image=Image.new('RGBA',(160,90)); ImageDraw.Draw(image).rectangle((40,30,120,60),fill='white')
         return np.asarray(image,dtype=np.float32)/255
@@ -46,6 +52,36 @@ class TitleMaterials(unittest.TestCase):
             draw=_drawer(text,path,(160,90),30,120,None,None)
             self.assertIsNone(draw(40)[0]); self.assertIsNone(draw(50)[0])
             self.assertEqual(draw(70)[0],draw(90)[0]); np.testing.assert_array_equal(draw(70)[1],draw(90)[1])
+
+    def test_timed_sweep_reaches_centre_at_playhead(self):
+        from app.services import gpu_render
+        from app.services.timeline_schema import Timeline
+        title = Text(id='timed', start=2, length=4, text='சென்னை',
+                     depth=TitleDepth(material='gold', sweep=True, sweep_peak=3))
+        self.assertAlmostEqual(sweep_at(title, 3), .5)
+        self.assertEqual(sweep_at(title, 1), -2)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'title.png'
+            Image.fromarray((self.picture() * 255).astype('uint8')).save(path)
+            draw = _drawer(title, path, (160, 90), 30, 120, None, None)
+            self.assertEqual(draw(30)[0], ('still', None))
+            self.assertIsNone(draw(90)[0])
+            self.assertEqual(draw(116)[0], ('still', None))
+        timeline = Timeline.model_validate({'format': {'width': 640, 'height': 360, 'fps': 30},
+                                            'layers': [{'id': 'titles', 'kind': 'text', 'items': [title]}]})
+        self.assertEqual(gpu_render.unsupported(timeline, lambda _: None), [])
+
+    def test_metal_sweep_matches_cpu_fallback(self):
+        from app.services.title_sweep import metal_sweep
+        crop = self.picture()
+        depth = TitleDepth(material='gold', bevel=.6)
+        args = (crop, depth, (0, 0), (40, 30, 121, 61), .5)
+        if metal_sweep(crop[..., :3], crop[..., 3:], args[2], args[3], .5) is None:
+            self.skipTest('Metal unavailable')
+        actual = material_face(*args)
+        with patch('app.services.title_sweep.metal_sweep', return_value=None):
+            expected = material_face(*args)
+        np.testing.assert_allclose(actual, expected, atol=2e-6)
 
     def test_face_material_keeps_the_3d_path_at_zero_depth(self):
         text=Text(id='z',start=0,length=2,text='A',depth=TitleDepth(amount=0,material='gold'))
