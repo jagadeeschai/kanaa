@@ -244,7 +244,10 @@ class MatchesFfmpeg(unittest.TestCase):
             t = (number - 1) / FPS
             moving_edges = value >= 28 and any(item.enter and item.enter.preset != 'fade' and
                 item.start <= t <= item.start + item.enter.duration for item in words)
-            if not moving_edges:
+            # Particle entrances scatter cells by a sin() hash that rounds differently on the GPU (see LyricParticles).
+            scattering = value >= 18 and any(has_particles(item) and item.enter and
+                item.start <= t <= item.start + item.enter.duration for item in words)
+            if not (moving_edges or scattering):
                 unexpected.append((number, round(t, 3), value))
         self.assertEqual(unexpected, [], f'Unexpected low-PSNR frames: {unexpected[:20]}')
         self.assertLess(gpu_seconds, ffmpeg_seconds)
@@ -404,6 +407,56 @@ class WhipZoomAndFinish(MatchesFfmpeg):
         self.assertGreater(gpu, cpu * .7); self.assertLess(gpu, cpu * 1.4)
 
     test_same_picture_and_faster = None  # Not again here.
+
+
+class LyricParticles(WhipZoomAndFinish):
+    """Particle-form, magic and write-on lyric entrances and exits drawn by the engine's own shaders (no per-frame
+    pictures from NumPy), against the ffmpeg export, which draws them with particle_frames."""
+    test_whip_and_cross_zoom_match_ffmpeg = test_finish_matches_ffmpeg = test_finish_grain_is_as_strong = None
+    test_add_blend_matches_ffmpeg = test_colour_wheels_match_ffmpeg = test_film_grain_and_grade_match_ffmpeg = None
+    test_a_title_placed_in_the_scene_follows_the_camera_as_ffmpeg_draws_it = test_scratches_dust_and_weave_stay_on_ffmpeg = None
+
+    def test_particle_entrances_and_exits_match_ffmpeg(self):
+        from app.services.timeline_schema import Animation
+        work = timeline(25)
+        moves = [('particle-form', 'magic-vanish'), ('magic-form', 'particle-form'), ('write-on', 'magic-vanish'), ('write-on', None)]
+        self.assertEqual(len(work.layers[3].items), 4)
+        for item, (enter, exit) in zip(work.layers[3].items, moves):
+            item.enter = Animation(preset=enter, duration=.8)
+            item.exit = Animation(preset=exit, duration=.6) if exit else None
+        self.assertEqual(gpu_render.unsupported(work, self.facts.__getitem__), [])
+        with tempfile.TemporaryDirectory() as folder:
+            made = gpu_render.plan(work, self.facts.__getitem__, Path(folder) / 'x.mp4', 8_000_000, folder=Path(folder))
+            self.assertFalse(list(Path(folder).glob('*particle*')))  # Nothing drawn on the CPU.
+            self.assertTrue(any(item.get('particles') for item in made['items']))
+        values, *_ = self.compare(work, 'particles')
+        print(f'\nparticle lyrics PSNR: average {sum(values) / len(values):.1f} dB, worst {min(values):.1f} dB')
+        self.assertGreater(sum(values) / len(values), 35)
+        # Mid-flight the GPU's sin() hash (as the preview's WebGL one) sends some cells from other places than NumPy's
+        # float hash; the same effect, scattered differently. At rest both are the same picture.
+        self.assertGreater(min(values), 18)
+        self.assertGreater(sorted(values)[len(values) // 2], 35)
+
+
+    def test_3d_titles_match_ffmpeg(self):
+        from app.services.timeline_schema import Animation, TitleDepth as Depth
+        from app.services import gpu_title, title3d
+        work = timeline(25)
+        items = work.layers[3].items
+        items[0].enter = Animation(preset='rise-behind', duration=1.2)
+        items[1].enter = Animation(preset='push-through', duration=1.0)
+        items[2].depth = Depth(amount=.5)
+        items[3].transform.tilt_x = 20
+        items[3].glint = True
+        for item in items[:4]:
+            self.assertTrue(title3d.is_3d(item) and gpu_title.supported(item))
+        with tempfile.TemporaryDirectory() as folder:
+            made = gpu_render.plan(work, self.facts.__getitem__, Path(folder) / 'x.mp4', 8_000_000, folder=Path(folder))
+            self.assertFalse(list(Path(folder).glob('*-frame*')))  # No title3d_render pictures.
+        values, *_ = self.compare(work, 'titles3d')
+        print(f'\n3D titles PSNR: average {sum(values) / len(values):.1f} dB, worst {min(values):.1f} dB')
+        self.assertGreater(sum(values) / len(values), 33)
+        self.assertGreater(min(values), 25)
 
 
 class AStretch(MatchesFfmpeg):

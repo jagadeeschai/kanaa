@@ -263,14 +263,11 @@ def _title(item, fmt, folder: Path, name: str, pin_at=None) -> dict:
                      dx=None, dy=None, zoom=None, blur=None)
         return found
     from app.services import particle_frames
-    if item.enter and item.enter.preset == 'write-on' and not (item.exit and item.exit.preset in particle_frames.EXITS):
-        found['write_on'] = item.enter.duration
-    elif particle_frames.has_particles(item):
-        paths = found.get('paths', [str(image)])
-        shown = found.get('shown', [0] * frames)
-        listing = particle_frames.listing(item, fps, frames, lambda t: Path(paths[shown[min(frames - 1, round(t * fps))]]), folder, name)
-        found['paths'] = [str(path) for path, _ in listing]
-        found['shown'] = [index for index, (_, count) in enumerate(listing) for _ in range(count)]
+    if particle_frames.has_particles(item):
+        # The engine draws particle-form, magic and write-on itself (particleKernel / penKernel); each frame gets
+        # [mode, progress] as particle_frames.moments decides it, [0, 1] where the title is at rest.
+        shown = particle_frames.moments(item, fps, frames)
+        found['particles'] = [list(shown.get(k, (0, 1.0))) for k in range(frames)]
     if item.graphic and item.graphic.kind=='source':
         # The source roll rounds its overlay offset. Keep it on those same scanlines rather than
         # interpolating the high-contrast panel between scanlines in Core Image.

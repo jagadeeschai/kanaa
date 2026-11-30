@@ -17,7 +17,9 @@ def uses_surface(text):
 
 
 def supported(text):
-    return (uses_surface(text) and not text.graphic and
+    """Whether the engine draws this 3D title itself: depth, tilt, pins, glints, the cinema moves (rise-behind,
+    push-through) and the material reveals. Letter tricks and fly-throughs still come as title3d_render's pictures."""
+    return (not text.graphic and
             all(not move or move.preset not in (PICTURE_PRESETS - set(REVEALS)) | {'fly-reveal', 'fly-through-3d'}
                 for move in (text.enter, text.exit)))
 

@@ -19,7 +19,7 @@ struct MusicBars: Decodable {
 
 struct Item: Decodable {
     let bars: MusicBars?
-    let writeOn: Double?
+    let particles: [[Double]]?  // Per frame [mode, progress]: 1 particle-form, 2 magic, 3 write-on (particle_frames).
     let titleSurface: TitleSurface?
     let colour: Colour?
     let wheels: Wheels?
@@ -538,6 +538,25 @@ kernel vec4 writeOn(__sample s, vec2 size, float phase) {
 }
 """)
 
+// particle_frames.particle_frame on the GPU: each cell of a 150 x 90 grid flies in from its own random offset (nearest
+// sample, clear outside), tinted magic colours on the way, and fades in at its own moment.
+let particleKernel = CIKernel(source: """
+float pHash(vec2 p) { return fract(sin(p.x*127.1+p.y*311.7)*43758.5453123); }
+kernel vec4 particles(sampler s, vec2 size, float progress, float mode) {
+    vec2 uv=destCoord()/size;
+    vec2 cell=floor(uv*vec2(150.,90.));
+    float rx=pHash(cell+13.), ry=pHash(cell.yx+71.), hue=pHash(cell+109.);
+    float travel=pow(1.-progress,1.7)*(mode==2. ? .20 : .34);
+    vec2 su=uv+(vec2(rx,ry)-.5)*travel;
+    vec2 px=floor(su*size);
+    if (px.x<0. || px.y<0. || px.x>=size.x || px.y>=size.y) return vec4(0.);
+    vec4 c=sample(s,samplerTransform(s,px+.5));
+    vec3 tint=hue<.33 ? vec3(.35,.85,1.) : hue<.66 ? vec3(.85,.35,1.) : vec3(1.,.68,.18);
+    float a=smoothstep(hue*.72,min(1.,hue*.72+.24),progress);
+    return clamp(vec4(c.rgb*(tint*(1.-progress)+progress)*a,c.a*a),0.,1.);
+}
+""")
+
 func musicBars(_ bars: MusicBars, _ k: Int) -> CIImage {
     let b = bars.bounds
     let area = CGRect(x: b[0], y: b[1], width: b[2], height: b[3])
@@ -595,10 +614,15 @@ func posed(_ index: Int, _ k: Int) -> CIImage? {
         picture = videos[index]!.frame(at: sourceTime(item, k))
     }
     guard var shown = picture, item.opacity[k] > 0.001 else { return nil }
-    if let duration = item.writeOn, Double(k)/Double(plan.fps) < duration*0.999 {
-        let phase = Double(k)/Double(plan.fps)/duration
-        guard let written = penKernel?.apply(extent: shown.extent, arguments: [shown, CIVector(x: shown.extent.width,y: shown.extent.height),phase]) else { fail("GPU write-on failed") }
-        shown = written
+    if let moment = item.particles?[min(k, item.particles!.count-1)], moment[0] > 0, moment[1] < 0.999 {
+        let size = CIVector(x: shown.extent.width, y: shown.extent.height)
+        if moment[0] == 3 {
+            guard let written = penKernel?.apply(extent: shown.extent, arguments: [shown, size, moment[1]]) else { fail("GPU write-on failed") }
+            shown = written
+        } else {
+            guard let formed = particleKernel?.apply(extent: shown.extent, roiCallback: { _, _ in shown.extent }, arguments: [shown, size, moment[1], moment[0]]) else { fail("GPU particles failed") }
+            shown = formed
+        }
     }
     if let surface = item.titleSurface { return drawTitle(shown, surface, k) }
     if let c = item.crop, c != [0, 0, 1, 1] {
