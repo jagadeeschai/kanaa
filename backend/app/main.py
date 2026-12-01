@@ -1,3 +1,4 @@
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
@@ -19,7 +20,11 @@ async def lifespan(app):
     init_db()
     recover_after_restart()
     recover_scene_jobs()
+    from app.services import agent_studio
+    if os.getenv('KANAA_AGENT_STUDIO', '1') == '1':
+        agent_studio.start()  # Kanaa Studio comes and goes with Kanaa.
     yield
+    agent_studio.stop()
 
 app = FastAPI(title='Kanaa', lifespan=lifespan)
 
@@ -84,7 +89,9 @@ def phone_login(body: PhoneLogin, request: Request):
     response.set_cookie(phone_service.COOKIE, token, max_age=phone_service.SESSION_SECONDS, httponly=True, samesite='strict', path='/')
     return response
 
+from app.api.agent_studio_routes import router as agent_studio_router
 app.include_router(router, prefix='/api')
+app.include_router(agent_studio_router, prefix='/api')
 
 app.include_router(ai_router, prefix="/api")
 app.include_router(timeline_router, prefix='/api')

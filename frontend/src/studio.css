@@ -45,3 +45,5 @@
 .project-start-card>span.project-step{flex:0 0 auto}
 .studio-language{font-weight:700;font-size:13px;min-width:32px}
 .ai-settings-heading{display:flex;align-items:center;gap:6px;margin:18px 0 4px;font-size:14px}
+
+.agent-studio{position:relative;height:calc(100dvh - 80px)}.agent-studio-frame{display:block;width:100%;height:100%;border:0;background:var(--sb-f8f8fb)}.agent-studio-out{position:absolute;right:14px;bottom:14px;display:grid;place-items:center;width:30px;height:30px;border-radius:8px;background:var(--sb-fff);border:1px solid var(--sl-e5e2ed);color:var(--st-5d586f);opacity:.75}.agent-studio-out:hover{opacity:1}.agent-studio-empty{margin-top:40px}
