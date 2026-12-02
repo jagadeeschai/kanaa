@@ -44,7 +44,8 @@ def start(wait: float = 0) -> dict:
         return found
     if _started is None or _started.poll() is not None:
         log = (settings.data_dir / 'agent-studio.log').open('ab')
-        _started = subprocess.Popen([str(ROOT / 'backend' / '.venv' / 'bin' / 'python'), '-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', str(PORT), '--timeout-graceful-shutdown', '3'],
+        _started = subprocess.Popen([str(ROOT / 'backend' / '.venv' / 'bin' / 'python'), '-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', str(PORT), '--timeout-graceful-shutdown', '3',
+                                     '--reload', '--reload-dir', 'app'],  # Studio updates apply without reopening Kanaa.
                                     cwd=ROOT / 'backend', stdout=log, stderr=log, stdin=subprocess.DEVNULL, start_new_session=True)
     deadline = time.monotonic() + wait
     while time.monotonic() < deadline and not _answers():

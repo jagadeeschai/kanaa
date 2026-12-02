@@ -48,6 +48,6 @@ class AgentStudio(unittest.TestCase):
             agent_studio.start()  # Not twice.
             self.assertEqual(popen.call_count, 1)
             command = popen.call_args.args[0]
-            self.assertEqual(command[-6:], ['--host', '127.0.0.1', '--port', str(agent_studio.PORT), '--timeout-graceful-shutdown', '3'])
+            self.assertEqual(command[-9:], ['--host', '127.0.0.1', '--port', str(agent_studio.PORT), '--timeout-graceful-shutdown', '3', '--reload', '--reload-dir', 'app'])
             agent_studio.stop()
             process.terminate.assert_called_once()
