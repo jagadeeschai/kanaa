@@ -15,6 +15,7 @@ GOLD, WHITE, SOFT = '#f2c46d', '#f5efe6', '#d9cfbf'
 LAYERS = ('credits-opening', 'credits-ticker', 'credits-end')
 PORTRAIT_LAYER = 'credits-portraits'
 fade = lambda seconds: {'preset': 'fade', 'duration': seconds}
+MIN_CARD = 2.5  # Seconds a credit card needs to be read; with less room (singing from the first second), it is left out.
 
 
 def _text(id_: str, start: float, length: float, text: str, y: float, size: int, color: str = WHITE, x: float = 0.5, subtitle: str | None = None, extra: dict | None = None) -> dict:
@@ -51,13 +52,16 @@ def add(timeline: dict, title: str, english: str, roles: list[tuple[str, str, st
     finish = min(first, title_card) - 0.8
     start, finish = opening or (max(intro + 0.8, finish - 7.0), finish)
     pictures = []
+    room = finish - start >= MIN_CARD
     # Opening card: centred, a gentle column.
     card = [_text('credit-open-title', start, finish - start, title, 0.34, 64, GOLD),
             _text('credit-open-english', start + 0.15, finish - start - 0.15, english.upper(), 0.43, 18, SOFT, extra={'spacing': 6})]
     shown = roles[:3]
     for n, (tamil, english_role, name) in enumerate(shown):
         card.append(_text(f'credit-open-{n + 1}', start + 0.3 + 0.15 * n, finish - start - 0.3 - 0.15 * n, name, 0.55 + 0.1 * n, 22, WHITE, subtitle=f'{tamil} · {english_role.upper()}'))
-    if portrait and portrait[1] < len(shown):
+    if not room:
+        card = []
+    if room and portrait and portrait[1] < len(shown):
         pictures.append((portrait[0], start + 0.3, finish - start - 0.3, 0.5 - 0.2, 0.55 + 0.1 * portrait[1] - 0.012))
     # Ticker: after the opening, at the longest break between lines, and in the last stretch of singing.
     gaps = sorted(((b['start'] - (a['start'] + a['length']), b['start']) for a, b in zip(sung, sung[1:])), reverse=True)
@@ -78,7 +82,9 @@ def add(timeline: dict, title: str, english: str, roles: list[tuple[str, str, st
                              subtitle=f'{tamil} · {english_role.upper()}'))
     if rights:
         closing.append(_text('credit-end-rights', begin + 0.8, end - begin - 0.8, '℗', 0.8, 20, SOFT, x=0.24, extra={'subtitle': rights.removeprefix('℗').strip(), 'subtitle_size': 10, 'subtitle_color': SOFT, 'subtitle_above': False}))
-    if portrait and portrait[1] < 4:
+    if end - begin < MIN_CARD:
+        closing = []
+    if closing and portrait and portrait[1] < 4:
         pictures.append((portrait[0], begin + 0.2, end - begin - 0.2, 0.24 - 0.16, 0.37 + 0.1 * portrait[1] - 0.01))
     # Lines shown together each need their own layer: a layer holds one item at a time.
     timeline['layers'] += [{'id': f'credits-opening-{n + 1}', 'kind': 'text', 'name': f'Opening credits {n + 1}', 'items': [item]} for n, item in enumerate(card)]

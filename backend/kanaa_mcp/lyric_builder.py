@@ -247,6 +247,12 @@ def build_lyric_video(api, media, list_media, timeline_of, save, look_up, intro_
                 return None
             return int(made['output_photo_id'] if made.get('status') == 'ready' else look_up(api.wait(made['job_id'], timeout=1800), 'output_photo_id'))
         made_skies = picture_lights.add(timeline, sky_video_for)
+    # A card squeezed to nothing (a song sung from its first second leaves no room before the lines) is left out
+    # rather than failing the whole build.
+    for layer in timeline['layers']:
+        if layer['kind'] == 'text':
+            layer['items'] = [item for item in layer['items'] if item.get('length', 1) >= 0.1]
+    timeline['layers'] = [layer for layer in timeline['layers'] if layer['kind'] != 'text' or layer['items']]
     validate(timeline)
     if project_id is None:
         project_id = api.post('/projects', {'name': name, 'kind': 'edit', 'media_ids': [int(scenes[0]['media_id'])]})['id']

@@ -45,3 +45,21 @@ class Package(unittest.TestCase):
         portraits = layers['credits-portraits']['items']
         self.assertEqual([p['media_id'] for p in portraits], [9, 9], 'the lyricist\'s portrait on the opening and end cards')
         self.assertLess(portraits[0]['transform']['scale'], 0.1, 'smaller than a passport photo')
+
+
+class SungFromTheStart(unittest.TestCase):
+    def test_no_room_before_the_singing_leaves_the_opening_card_out(self):
+        """A song sung from its third second with the title card at 0 and no brand intro (the owner's துன்ப உலகில்)."""
+        timeline = song()
+        timeline['layers'][0]['items'] = [{'id': 'lyric-scene-1', 'start': 0, 'in': 0, 'out': 212.3, 'speed': 1}]
+        for n, line in enumerate(timeline['layers'][1]['items']):
+            line['start'] = 2.86 + 20 * n
+        timeline['layers'][2]['items'][0].update(start=0, length=8)
+        credit_package.add(timeline, 'துன்ப உலகில்', 'Thunba Ulagil', ROLES, 'x')
+        ids = [layer['id'] for layer in timeline['layers']]
+        self.assertFalse(any(i.startswith('credits-opening') for i in ids), 'no opening card when there is no room')
+        self.assertTrue(any(i.startswith('credits-end') for i in ids), 'the end card still shows')
+        from app.services.timeline_schema import Text
+        for layer in timeline['layers']:
+            for item in layer['items'] if layer['kind'] == 'text' else []:
+                Text.model_validate(item)  # Kanaa's own rules, including a length above 0.
