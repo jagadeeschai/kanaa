@@ -55,3 +55,13 @@ class AddVoice(unittest.TestCase):
             self.add(1, '/no/such.wav')
         with self.assertRaises(ToolError):
             self.add(1, str(self.file), volume=3)
+
+
+class Loudness(AddVoice):
+    def test_exports_level_to_youtube_loudness(self):
+        server = Server()
+        voice_tools.register(server, Api(), lambda _: self.timeline, self.keep, None)
+        self.assertEqual(server.tools['set_loudness'](1), {'normalize_audio': True})
+        self.assertIs(self.timeline['normalize_audio'], True)
+        server.tools['set_loudness'](1, normalize=False)
+        self.assertIs(self.timeline['normalize_audio'], False)

@@ -1,5 +1,5 @@
-"""An MCP tool to lay a recorded or generated voice-over (a wav, mp3 or m4a on this Mac) on the timeline, for agents
-that make the narration themselves (Kanaa Studio's Gemini voice). Like every tool, the change goes through save(), so it
+"""MCP tools for sound: a recorded or generated voice-over (a wav, mp3 or m4a on this Mac) on the timeline, for agents
+that make the narration themselves (Kanaa Studio's Gemini voice), and the export's loudness. Like every tool, the change goes through save(), so it
 is checked against Kanaa's timeline rules and `undo` takes it back."""
 from __future__ import annotations
 
@@ -34,3 +34,13 @@ def register(server, api, timeline_of, save, CHANGES) -> None:
         layer['items'].append(sound)
         save(project_id, before, after, f'Added voice {name[:40]!r}')
         return {'id': sound['id'], 'start': sound['start'], 'length': round(length, 3)}
+
+    @server.tool(annotations=CHANGES)
+    def set_loudness(project_id: int, normalize: bool = True) -> dict:
+        """Exports level the whole mix to -14 LUFS (true peak -1 dB), as YouTube and the other platforms play it, in
+        two passes (measured, then applied), on the GPU export as on ffmpeg's. normalize=false exports the mix as it is."""
+        before = timeline_of(project_id)
+        after = copy.deepcopy(before)
+        after['normalize_audio'] = bool(normalize)
+        save(project_id, before, after, 'Loudness to -14 LUFS' if normalize else 'Loudness as mixed')
+        return {'normalize_audio': bool(normalize)}
