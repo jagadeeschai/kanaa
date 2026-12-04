@@ -95,3 +95,31 @@ def write_mask(layer: Image.Image, x0: float, x1: float, share: float, soft: flo
     ramp = np.clip((edge - xs) / max(1.0, soft), 0, 1)
     alpha = np.asarray(layer.getchannel('A'), np.float32) * ramp[None, :]
     layer.putalpha(Image.fromarray(alpha.astype(np.uint8)))
+
+
+def pen(image: Image.Image, style: str, tip: tuple[float, float], height: int) -> None:
+    """The chalk stick or marker at the point being written, leaning back to the right as a hand holds it."""
+    if style not in STYLES:
+        return
+    size = max(10, height * 0.055)
+    layer = Image.new('RGBA', image.size)
+    draw = ImageDraw.Draw(layer)
+    x, y = tip
+    lean = (size * 0.55, size * 0.95)  # From the tip back to the end held in the hand.
+    end = (x + lean[0], y - lean[1])
+    girth = size * (0.2 if style == 'chalkboard' else 0.26)
+    nx, ny = lean[1] / (lean[0] ** 2 + lean[1] ** 2) ** .5 * girth, lean[0] / (lean[0] ** 2 + lean[1] ** 2) ** .5 * girth
+    body = [(x + nx * .5, y + ny * .5), (end[0] + nx, end[1] + ny), (end[0] - nx, end[1] - ny), (x - nx * .5, y - ny * .5)]
+    if style == 'chalkboard':
+        draw.polygon(body, fill=(246, 244, 236, 255))
+        draw.line([body[1], body[2]], fill=(214, 210, 200, 255), width=max(1, round(girth * .4)))
+    else:
+        cap = (x + lean[0] * .28, y - lean[1] * .28)
+        draw.polygon(body, fill=(36, 40, 52, 255))
+        draw.polygon([(x, y), (cap[0] + nx * .7, cap[1] + ny * .7), (cap[0] - nx * .7, cap[1] - ny * .7)], fill=INK[style][0])
+    # A soft shadow below and to the right, so it reads as held above the board.
+    shadow = layer.getchannel('A').filter(ImageFilter.GaussianBlur(max(2, size * .08))).point(lambda v: v * 0.35)
+    dark = Image.new('RGBA', image.size, (0, 0, 0, 0))
+    dark.putalpha(shadow)
+    image.alpha_composite(dark, (round(size * .12), round(size * .18)))
+    image.alpha_composite(layer)

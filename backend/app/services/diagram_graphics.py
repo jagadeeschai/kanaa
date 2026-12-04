@@ -190,6 +190,18 @@ def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
             image.alpha_composite(layer)
             draw = ImageDraw.Draw(image)
 
+    # On a board, the pen draws the arrow being drawn.
+    if board:
+        for edge in graphic.diagram_edges or []:
+            amount = shown(edge.step)
+            if 0 < amount < 1:
+                a, b = rects[edge.source], rects[edge.target]
+                start = _edge_point(a, ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2))
+                end = _edge_point(b, ((a[0] + a[2]) / 2, (a[1] + a[3]) / 2))
+                pen_at = (start[0] + (end[0] - start[0]) * amount, start[1] + (end[1] - start[1]) * amount)
+                break
+        else:
+            pen_at = None
     # Boxes: fade in during their step, the current step's in the accent colour.
     for node in nodes.values():
         amount = shown(node.step)
@@ -226,6 +238,9 @@ def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
         if amount < 1:
             layer.putalpha(layer.getchannel('A').point(lambda v: round(v * amount)))
         image.alpha_composite(layer)
+    if board and pen_at:
+        from app.services.board_graphics import pen
+        pen(image, graphic.style, pen_at, fmt.height)
     return image
 
 

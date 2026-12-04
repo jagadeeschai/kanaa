@@ -1,6 +1,7 @@
 """Readable step lists and event-aligned cached states, shared by every renderer."""
 from __future__ import annotations
 
+import numpy as np
 from PIL import Image
 from app.services.chart_graphics import _fit, _font, _frame, _smooth, clusters, least, number
 
@@ -64,6 +65,7 @@ def wrapped(draw, text, size, width, height, smallest):
 def _draw_steps(item, fmt, local):
     graphic, image, draw, (left, top, right, bottom), _, main, accent = _frame(item, fmt)
     starts = step_starts(item); current = max((i for i, at in enumerate(starts) if local >= at), default=-1)
+    pending_pen = None
     small = max(18, least(fmt)); pad = max(6, round(fmt.height * .02))
     row_h = (bottom - top - 2 * pad) / len(starts); badge = max(small, min(round(row_h * .65), round(fmt.height * .046)))
     # Text grows with the room each step has (3 steps in a tall panel read large), but never past a title's size.
@@ -93,10 +95,21 @@ def _draw_steps(item, fmt, local):
         for (font, box, shown), height in zip(lines, heights):
             pen.text((x - box[0], ty - box[1]), shown, font=font, fill=ink); ty += height + gap
         if board:
-            write_mask(layer, left + pad, right - pad, min(1, (local - at) / build_seconds(item)), soft=max(4, fmt.height * .01))
+            share = min(1, (local - at) / build_seconds(item))
+            write_mask(layer, left + pad, right - pad, share, soft=max(4, fmt.height * .01))
+            if share < 1:  # The pen at the end of what is written so far.
+                written = np.asarray(layer.getchannel('A'))
+                columns = np.nonzero(written.max(axis=0) > 40)[0]
+                if len(columns):
+                    tip_x = float(columns[-1])
+                    column = np.nonzero(written[:, int(tip_x)] > 40)[0]
+                    pending_pen = (tip_x, float(column.mean()) if len(column) else y + row_h / 2)
         else:
             layer.putalpha(layer.getchannel('A').point(lambda a: round(a * opacity / 255)))
         image.alpha_composite(layer)
+    if pending_pen:
+        from app.services.board_graphics import pen
+        pen(image, graphic.style, pending_pen, fmt.height)
     return image
 
 

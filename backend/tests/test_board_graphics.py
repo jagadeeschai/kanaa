@@ -50,6 +50,14 @@ class Board(unittest.TestCase):
         self.assertLess(written(half, slice(420, 600)), 1, 'its end is not written yet')
         self.assertGreater(written(done, slice(90, 140)), 3)
 
+    def test_the_pen_writes_and_then_goes(self):
+        item = steps()
+        writing, written = self.picture(item, 4.45), self.picture(item, 6)
+        # The chalk stick: near-white pixels just past the written part of the third line, gone once it is written.
+        stick = lambda image: (image[220:300, 100:640][..., :3].min(axis=2) > 225).sum()
+        self.assertGreater(stick(writing), 20)
+        self.assertLess(stick(written), stick(writing) / 4)
+
     def test_board_lines_take_longer_to_appear(self):
         quick = steps('documentary')
         self.assertAlmostEqual(max(step_states(steps(), 30)) - 4, 0.9, places=6)
