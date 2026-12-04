@@ -11,3 +11,4 @@
 .ed-diagram-more { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 6px; padding-top: 4px; }
 .ed-diagram-step { grid-column: 1 / -1; }
 .ed-diagram-list > .ed-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.ed-code { font-family: Menlo, ui-monospace, monospace; font-size: 12px; line-height: 1.5; white-space: pre; }

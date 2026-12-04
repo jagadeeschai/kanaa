@@ -27,6 +27,9 @@ def state_count(item: Text, fps: int) -> int:
     if item.graphic and item.graphic.kind == 'diagram':
         from app.services.diagram_graphics import states
         return len(states(item))
+    if item.graphic and item.graphic.kind == 'code':
+        from app.services.code_graphics import states as code_states
+        return len(code_states(item))
     if item.graphic and item.graphic.kind == 'visualizer':
         from app.services.visualizer_graphics import visualizer_states
         return visualizer_states(item, fps)
@@ -53,6 +56,9 @@ def state_at(item: Text, local: float, fps: int = 24) -> int:
     if item.graphic and item.graphic.kind == 'diagram':
         from app.services.diagram_graphics import state_at as diagram_state
         return diagram_state(item, local)
+    if item.graphic and item.graphic.kind == 'code':
+        from app.services.code_graphics import state_at as code_state
+        return code_state(item, local)
     if item.graphic and item.graphic.kind == 'visualizer':
         from bisect import bisect_right
         from app.services.visualizer_graphics import visualizer_states, visualizer_times
@@ -166,6 +172,9 @@ def render(item: Text, fmt: Format, target: Path, progress: float = 1) -> None:
     elif graphic.kind == 'diagram':
         from app.services.diagram_graphics import render_diagram
         image = render_diagram(item, fmt, progress)
+    elif graphic.kind == 'code':
+        from app.services.code_graphics import render_code
+        image = render_code(item, fmt, progress)
     elif graphic.kind in ('bar-chart', 'line-chart', 'pie-chart'):
         from app.services.chart_graphics import render_bar_chart, render_line_chart, render_pie_chart
         image = render_bar_chart(item, fmt, progress) if graphic.kind == 'bar-chart' else render_line_chart(item, fmt, progress) if graphic.kind == 'line-chart' else render_pie_chart(item, fmt, progress)

@@ -64,6 +64,11 @@ export function createGraphicActions(getInput: () => Input) {
         points: [{date:'300 BCE',label:'சங்க காலம்'},{date:'1947',label:'விடுதலை'},{date:'இன்று',label:'புதிய தொடக்கம்'}] }, 'Timeline bar', '#ffffff', now());
       return;
     }
+    if (kind === 'code') {
+      place({ kind, style: 'clean', from: [.5, .5], to: [.5, .5], width: .78, height: .6, line_width: .006, code_language: 'sql', code_title: 'worksheet.sql',
+        code_lines: ['-- One line per step, or set the steps', 'SELECT city, COUNT(*) AS orders', 'FROM sales', 'GROUP BY city;'], code_steps: [1, 4] }, 'Code', '#ffffff', now());
+      return;
+    }
     if (kind === 'diagram') {
       place({ kind, style: 'documentary', from: [.5, .5], to: [.5, .5], width: .86, height: .72, line_width: .006,
         diagram_nodes: [{ id: 'a', label: 'தரவு', sub: 'Source', x: .18, y: .5, step: 0 }, { id: 'b', label: 'செயலாக்கம்', sub: 'Process', x: .5, y: .5, shape: 'round', step: 1 },
@@ -193,7 +198,7 @@ export function createGraphicActions(getInput: () => Input) {
 
 export function queueGraphicFrames(texts: TextItem[], format: Timeline['format'], keyOf: (text: TextItem, format: Timeline['format']) => string, images: Map<string, string | 'loading'>, ready: () => void) {
   for (const text of texts) {
-    if (!text.graphic || (text.enter?.preset !== 'reveal' && !['step-list','timeline-bar','visualizer','diagram'].includes(text.graphic.kind))) continue;
+    if (!text.graphic || (text.enter?.preset !== 'reveal' && !['step-list','timeline-bar','visualizer','diagram','code'].includes(text.graphic.kind))) continue;
     for (let frame = 0; frame < graphicStateCount(text, format.fps); frame += 1) {
       const key = `${keyOf(text, format)}|graphic${frame}`;
       if (images.has(key)) continue;

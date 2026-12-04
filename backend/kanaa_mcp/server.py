@@ -347,7 +347,7 @@ def build_server(api: KanaaApi) -> MCPServer:
 
     @server.tool(annotations=CHANGES)
     def add_graphic(project_id: int, kind: Literal['arrow-straight', 'arrow-curved', 'circle', 'box', 'callout', 'spotlight', 'lower-third', 'count-up', 'chapter-card',
-                                                 'bar-chart', 'line-chart', 'pie-chart', 'step-list', 'timeline-bar', 'icon', 'compare-divider', 'map', 'source', 'diagram'],
+                                                 'bar-chart', 'line-chart', 'pie-chart', 'step-list', 'timeline-bar', 'icon', 'compare-divider', 'map', 'source', 'diagram', 'code'],
                     start: float, length: float = 3, text: str | None = None, x: float = .5, y: float = .5, colour: str | None = None, settings: dict | None = None) -> dict:
         """An explainer graphic on the Graphics layer, made as the editor's Add graphic makes it (its animation, style and
         sample content), then `settings` changes any of its fields. x, y: what an arrow, highlight, callout, spotlight or
@@ -364,6 +364,9 @@ def build_server(api: KanaaApi) -> MCPServer:
           sub, x, y (shares of the graphic's own area), w, h, shape box|round|cylinder|cloud|person, step 0-7}] (1–12),
           diagram_edges [{source, target, label, step, flow (data moves along it), dashed, both}] (≤16),
           step_times [seconds from its start when each step begins] (else evenly over 70% of its length).
+          code (SQL or other code typed in step by step, syntax coloured): code_lines [≤24 lines], code_language
+          sql|python|bash|json|yaml|text, code_title (e.g. a file name), code_steps [lines shown after each step, increasing],
+          step_times as for diagrams.
           compare-divider (before / after): compare_clip (an overlay clip's id; it shows right of the line), split_from,
           split_to, split_delay, split_move, before_label, after_label; its start and length follow that clip.
         Numbers on screen must be real: only put figures you have a source for. Returns the item, with its id."""

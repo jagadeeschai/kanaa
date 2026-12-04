@@ -501,6 +501,22 @@ class LyricParticles(WhipZoomAndFinish):
         self.assertGreater(min(values), 28)
 
 
+    def test_code_matches_ffmpeg(self):
+        """Code typed in with syntax colours, on the GPU as the export draws it."""
+        import json
+        from app.services.timeline_schema import Text
+        from tests.test_code_graphics import SAMPLE
+        work = timeline(12)
+        code = json.loads(json.dumps(SAMPLE))
+        code.update(start=1, length=9)
+        work.layers[3].items = [Text.model_validate(code)]
+        self.assertEqual(gpu_render.unsupported(work, self.facts.__getitem__), [])
+        values, *_ = self.compare(work, 'code')
+        print(f'\ncode PSNR: average {sum(values) / len(values):.1f} dB, worst {min(values):.1f} dB')
+        self.assertGreater(sum(values) / len(values), 35)
+        self.assertGreater(min(values), 28)
+
+
 class AStretch(MatchesFfmpeg):
     """A look at one moment on the GPU starts at its own first frame (when the timeline cannot be cut to it), and shows
     exactly what the whole render shows there."""

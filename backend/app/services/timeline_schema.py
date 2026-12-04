@@ -610,7 +610,7 @@ class DiagramEdge(Strict):
 
 class ExplainerGraphic(Strict):
     """Editable explainer artwork; every coordinate is a share of the output frame."""
-    kind: Literal['arrow-straight', 'arrow-curved', 'circle', 'box', 'callout', 'spotlight', 'outline', 'lower-third', 'count-up', 'chapter-card', 'bar-chart', 'line-chart', 'pie-chart', 'step-list', 'timeline-bar', 'icon', 'compare-divider', 'map', 'source', 'visualizer', 'diagram']
+    kind: Literal['arrow-straight', 'arrow-curved', 'circle', 'box', 'callout', 'spotlight', 'outline', 'lower-third', 'count-up', 'chapter-card', 'bar-chart', 'line-chart', 'pie-chart', 'step-list', 'timeline-bar', 'icon', 'compare-divider', 'map', 'source', 'visualizer', 'diagram', 'code']
     style: Literal['clean', 'hand-drawn', 'neon', 'documentary', 'dark-band', 'bold-colour'] = 'clean'
     from_: Tuple[float, float] = Field(alias='from')
     to: Tuple[float, float]
@@ -658,6 +658,11 @@ class ExplainerGraphic(Strict):
     # Diagram: boxes and arrows that build up step by step (step_times give when each step starts).
     diagram_nodes: Optional[List[DiagramNode]] = Field(default=None, min_length=1, max_length=12)
     diagram_edges: Optional[List[DiagramEdge]] = Field(default=None, max_length=16)
+    # Code: lines typed in step by step in an editor window, with syntax colours; code_steps = lines shown after each step.
+    code_lines: Optional[List[Annotated[str, Field(max_length=100)]]] = Field(default=None, min_length=1, max_length=24)
+    code_language: Literal['sql', 'python', 'bash', 'json', 'yaml', 'text'] = 'sql'
+    code_steps: Optional[List[Annotated[int, Field(ge=1, le=24)]]] = Field(default=None, max_length=8)
+    code_title: Optional[str] = Field(default=None, max_length=60)
     map_places:Optional[List[MapPlace]]=Field(default=None,min_length=1,max_length=8)
     map_region:Literal['world','india','tamil-nadu']='india'
     map_route:bool=True
@@ -699,6 +704,11 @@ class ExplainerGraphic(Strict):
                     raise ValueError(f'An arrow must join two different boxes of the diagram ({edge.source} → {edge.target}).')
             if self.step_times and any(b <= a for a, b in zip(self.step_times, self.step_times[1:])):
                 raise ValueError('Step times must increase.')
+        if self.kind == 'code':
+            if not self.code_lines or not any(line.strip() for line in self.code_lines):
+                raise ValueError('Add the code, one line per line.')
+            if self.code_steps and (any(b <= a for a, b in zip(self.code_steps, self.code_steps[1:])) or self.code_steps[-1] > len(self.code_lines)):
+                raise ValueError('Each step must show more lines than the last, up to the last line.')
         if self.kind == 'compare-divider' and not self.compare_clip:
             raise ValueError('A before / after split needs the clip it reveals.')
         if self.kind == 'timeline-bar' and (not self.points or any(not point.date.strip() for point in self.points)):

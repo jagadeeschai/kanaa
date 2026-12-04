@@ -1,0 +1,60 @@
+"""Code on screen: lines typed in step by step with syntax colours; the same states in the preview and the exports."""
+import json
+import shutil
+import subprocess
+import unittest
+from pathlib import Path
+
+from pydantic import ValidationError
+
+from app.services import code_graphics as cg
+from app.services import explainer_graphics as eg
+from app.services.timeline_schema import Text
+
+SAMPLE = {'id': 'c', 'start': 0, 'length': 8, 'text': 'Code', 'color': '#ffffff',
+          'graphic': {'kind': 'code', 'style': 'clean', 'from': [.5, .5], 'to': [.5, .5], 'width': .78, 'height': .6, 'code_language': 'sql',
+                      'code_title': 'worksheet.sql', 'code_lines': ['-- Make a failover group', 'CREATE FAILOVER GROUP sales_fg', '  OBJECT_TYPES = DATABASES',
+                                                                     '  ALLOWED_DATABASES = sales_db', '  ALLOWED_ACCOUNTS = myorg.dr_account;'],
+                      'code_steps': [1, 5], 'step_times': [0, 2]}}
+
+
+def item(**graphic):
+    data = json.loads(json.dumps(SAMPLE))
+    data['graphic'].update(graphic)
+    return Text.model_validate(data)
+
+
+class Code(unittest.TestCase):
+    def test_steps_must_grow(self):
+        with self.assertRaises(ValidationError):
+            item(code_steps=[3, 2])
+        with self.assertRaises(ValidationError):
+            item(code_steps=[1, 9])
+        self.assertEqual(cg.code_steps(item(code_steps=None).graphic), [1, 2, 3, 4, 5])
+        self.assertEqual(cg.code_steps(item(code_steps=None, code_lines=[f'line {n}' for n in range(11)]).graphic), [1, 3, 4, 6, 7, 8, 10, 11])
+
+    def test_typing_then_resting(self):
+        code = item()
+        self.assertEqual(eg.state_count(code, 30), 24)
+        self.assertEqual(eg.state_at(code, 0.0, 30), 0)
+        self.assertEqual(eg.state_at(code, 2.45, 30), 12 + 5)   # 0.45 s into the second step's typing.
+        self.assertEqual(eg.state_at(code, 6.0, 30), 23)        # Typed.
+
+    def test_syntax_colours(self):
+        kinds = dict(cg.tokens("SELECT COUNT(*) FROM t WHERE x = 'a' -- note", 'sql'))
+        self.assertEqual((kinds['SELECT'], kinds['COUNT'], kinds["'a'"], kinds['-- note']), ('keyword', 'function', 'string', 'comment'))
+        self.assertEqual(dict(cg.tokens('def f(): return 3', 'python'))['3'], 'number')
+
+    @unittest.skipUnless(shutil.which('node'), 'node runs the preview code')
+    def test_the_preview_shows_the_same_state_at_every_moment(self):
+        for code in (item(), item(code_steps=None, step_times=None, code_lines=[f'line {n}' for n in range(11)])):
+            times = [k / 10 for k in range(80)]
+            expected = [eg.state_at(code, t, 30) for t in times]
+            root = Path(__file__).resolve().parents[2] / 'frontend' / 'src' / 'timeline' / 'code.ts'
+            script = f"""import {{ codeState, codeStateCount }} from {json.dumps(str(root))};
+const item = {code.model_dump_json(by_alias=True)};
+console.log(JSON.stringify([codeStateCount(item), {json.dumps(times)}.map((t) => codeState(item, t))]));"""
+            done = subprocess.run(['node', '--experimental-strip-types', '--input-type=module', '-e', script], capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stderr[-500:])
+            count, states = json.loads(done.stdout.strip().splitlines()[-1])
+            self.assertEqual((count, states), (eg.state_count(code, 30), expected))

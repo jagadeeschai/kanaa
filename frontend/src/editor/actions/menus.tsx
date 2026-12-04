@@ -159,6 +159,7 @@ export function createEditorMenuActions(getInput: () => Input) {
       { label: 'Line chart', onSelect: () => addExplainerGraphic('line-chart', at) },
       { label: 'Pie or donut chart', onSelect: () => addExplainerGraphic('pie-chart', at) },
       { label: 'Diagram', onSelect: () => addExplainerGraphic('diagram', at) },
+      { label: 'Code', onSelect: () => addExplainerGraphic('code', at) },
       { label: 'Step list', onSelect: () => addExplainerGraphic('step-list', at) },
       { label: 'Timeline bar', onSelect: () => addExplainerGraphic('timeline-bar', at) },
       { label: 'Icon', onSelect: () => addExplainerGraphic('icon', at) },
