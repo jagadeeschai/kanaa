@@ -33,9 +33,9 @@ def missing_sources(data):
     return found
 
 def decorate(timeline):
-    from app.services.timeline_schema import Timeline
+    from app.services.timeline_schema import with_added_layers
     if not timeline.sources_roll and not any(layer.kind=='text' and any(valid(item.source) for item in layer.items) for layer in timeline.layers) and not any(layer.id.startswith('__source_') for layer in timeline.layers):return timeline
-    data=timeline.model_dump(by_alias=True);data['layers']=[layer for layer in data['layers'] if not layer['id'].startswith('__source_')]
+    data=timeline.model_dump(by_alias=True);data['layers']=[layer for layer in data['layers'] if not layer['id'].startswith('__source_')];added=[]
     base=max((item.start+item.length for layer in timeline.layers if not layer.id.startswith('__source_') for item in layer.items),default=0)
     source_items=[item for layer in data['layers'] if layer['kind']=='text' and not layer.get('hidden') for item in layer['items'] if valid(item.get('source')) and (item.get('graphic') or {}).get('kind')!='source']
     active=[]
@@ -43,13 +43,13 @@ def decorate(timeline):
         active=[(end,slot) for end,slot in active if end>parent['start']];slot=next(n for n in range(len(active)+1) if n not in {s for _,s in active})
         active.append((parent['start']+parent['length'],slot))
         item=source_item(f'__source_note_{index}',parent['source'],parent['start'],parent['length'],max(.12,.95-slot*.07))
-        data['layers'].append({'id':f'__source_layer_{index}','kind':'text','name':'Sources','items':[item]})
+        added.append({'id':f'__source_layer_{index}','kind':'text','name':'Sources','items':[item]})
     if timeline.sources_roll:
         for index,line in enumerate(roll_lines(catalog(data))):
             item=source_item(f'__source_roll_{index}',line,base+index*.8,6,.5)
             item['transform']={'x':.5,'y':.5,'scale':1,'opacity':1,'rotation':0,'keyframes':{'y':[{'t':0,'v':1.1,'ease':'linear'},{'t':6,'v':-.1,'ease':'linear'}]}}
-            data['layers'].append({'id':f'__source_roll_layer_{index}','kind':'text','name':'Sources roll','items':[item]})
-    return Timeline.model_validate(data)
+            added.append({'id':f'__source_roll_layer_{index}','kind':'text','name':'Sources roll','items':[item]})
+    return with_added_layers(timeline,'__source_',added)
 
 def source_item(identifier,text,start,length,y=.95):
     return {'id':identifier,'start':start,'length':length,'text':text,'style':'plain','position':'center','size':30,'color':'#ddb168','graphic':{'kind':'source','style':'documentary','from':[.5,y],'to':[.5,y],'width':.92,'height':.075,'line_width':.003}}

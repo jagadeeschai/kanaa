@@ -1,17 +1,17 @@
 """Shared documentary whooshes and non-destructive edits of narration/picture timing."""
 import copy
 import uuid
-from app.services.timeline_schema import Timeline
+from app.services.timeline_schema import Timeline,with_added_layers
 
 def decorate(timeline):
     config=timeline.documentary_sound
     if not config or not config.enabled:return timeline
-    data=timeline.model_dump(by_alias=True);data['layers']=[layer for layer in data['layers'] if not layer['id'].startswith('__doc_sound_')]
+    added=[]
     times=sorted({item.start for layer in timeline.layers if layer.kind=='text' and not layer.hidden for item in layer.items if item.graphic and (item.graphic.kind=='chapter-card' or item.graphic.width*item.graphic.height>=.18)})
     for index,at in enumerate(times):
         begin=max(0,at-config.peak);cut=max(0,config.peak-at)
-        data['layers'].append({'id':f'__doc_sound_layer_{index}','kind':'audio','name':'Documentary sounds','items':[{'id':f'__doc_sound_item_{index}','asset_id':config.asset_id,'start':begin,'in':cut,'out':config.duration,'volume':.18,'duck':False,'name':'Soft documentary whoosh','fade_in':.03,'fade_out':.15}]})
-    return Timeline.model_validate(data)
+        added.append({'id':f'__doc_sound_layer_{index}','kind':'audio','name':'Documentary sounds','items':[{'id':f'__doc_sound_item_{index}','asset_id':config.asset_id,'start':begin,'in':cut,'out':config.duration,'volume':.18,'duck':False,'name':'Soft documentary whoosh','fade_in':.03,'fade_out':.15}]})
+    return with_added_layers(timeline,'__doc_sound_',added)
 
 def length(item):return item.get('length',(item.get('out',0)-item.get('in',0))/item.get('speed',1))
 

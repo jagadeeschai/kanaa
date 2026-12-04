@@ -1018,6 +1018,14 @@ class Timeline(Strict):
         return base+(6+max(0,len(lines)-1)*.8 if lines else 0)
 
 
+def with_added_layers(timeline: 'Timeline', drop_prefix: str, added: list) -> 'Timeline':
+    """The timeline as it is, minus layers whose id starts with drop_prefix, plus the added layers (dicts, checked on
+    their own). Leaves the rest unchecked again, so a cut window's deliberate keys before zero survive."""
+    from pydantic import TypeAdapter
+    new=[TypeAdapter(Layer).validate_python(layer) for layer in added]
+    return timeline.model_copy(update={'layers':[layer for layer in timeline.layers if not layer.id.startswith(drop_prefix)]+new})
+
+
 def frame_at(seconds: float, fps: int) -> int:
     """The frame a moment falls on, halves rounded up (as Math.round in the preview, not Python's round to even)."""
     return math.floor(seconds * fps + 0.5)
