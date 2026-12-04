@@ -18,12 +18,19 @@ def step_starts(item):
     return defaults
 
 
+def build_seconds(item) -> float:
+    """How long a step takes to appear: a quick slide, or on a board the time a line takes to be written."""
+    from app.services.board_graphics import STYLES, WRITE_SECONDS
+    return WRITE_SECONDS if item.graphic.style in STYLES else .18
+
+
 def step_states(item, fps):
     """At most 81 states, including every exact event. Never quantise an event to an earlier frame."""
     starts = step_starts(item)
     times = {0.0}
+    build = build_seconds(item)
     for index, at in enumerate(starts):
-        end = min(item.length - 1e-8, at + .18, starts[index + 1] if index + 1 < len(starts) else item.length)
+        end = min(item.length - 1e-8, at + build, starts[index + 1] if index + 1 < len(starts) else item.length)
         for n in range(10):
             times.add(at + (end - at) * n / 9)
     return sorted(times)
@@ -65,10 +72,13 @@ def _draw_steps(item, fmt, local):
     for index, (text, at) in enumerate(zip(graphic.steps, starts)):
         if local < at: continue
         # A visible first state at the exact event, then a short slide/fade. Previous states contain no pixels for it.
-        q = min(1, max(.08, (local - at) / .18)); opacity = round(255 * q)
+        # On a board the line is written instead: no slide, the pen reveals it from left to right.
+        from app.services.board_graphics import STYLES, write_mask
+        board = graphic.style in STYLES
+        q = min(1, max(.08, (local - at) / build_seconds(item))); opacity = 255 if board else round(255 * q)
         layer = Image.new('RGBA', image.size); from PIL import ImageDraw
         pen = ImageDraw.Draw(layer)
-        y = top + pad + row_h * index; slide = round((1 - q) * pad)
+        y = top + pad + row_h * index; slide = 0 if board else round((1 - q) * pad)
         ink = accent if graphic.highlight_current and index == current else main
         if graphic.step_bullets:
             r = max(2, badge // 7); pen.ellipse((left + pad + badge // 2 - r, y + row_h / 2 - r, left + pad + badge // 2 + r, y + row_h / 2 + r), fill=ink)
@@ -82,7 +92,10 @@ def _draw_steps(item, fmt, local):
         ty = y + (row_h - sum(heights) - gap * (len(lines) - 1)) / 2
         for (font, box, shown), height in zip(lines, heights):
             pen.text((x - box[0], ty - box[1]), shown, font=font, fill=ink); ty += height + gap
-        layer.putalpha(layer.getchannel('A').point(lambda a: round(a * opacity / 255)))
+        if board:
+            write_mask(layer, left + pad, right - pad, min(1, (local - at) / build_seconds(item)), soft=max(4, fmt.height * .01))
+        else:
+            layer.putalpha(layer.getchannel('A').point(lambda a: round(a * opacity / 255)))
         image.alpha_composite(layer)
     return image
 

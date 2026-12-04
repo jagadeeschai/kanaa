@@ -87,7 +87,8 @@ def _partial(points: list[tuple[int, int]], progress: float) -> list[tuple[int, 
 
 
 def _font(text: str, size: int):
-    name = 'Arima-Bold.ttf' if any('஀' <= char <= '௿' for char in text) else 'NotoSans-Bold.ttf'
+    from app.services.board_graphics import HANDWRITING, handwriting
+    name = HANDWRITING if handwriting() else 'Arima-Bold.ttf' if any('஀' <= char <= '௿' for char in text) else 'NotoSans-Bold.ttf'
     path = Path(__file__).parents[1] / 'assets' / 'fonts' / name
     return ImageFont.truetype(str(path), max(8, size), layout_engine=ImageFont.Layout.RAQM)
 
@@ -127,12 +128,25 @@ def number(value: float, graphic) -> str:
     return ('-' if value < 0 else '') + format_count(int(integer), graphic.indian_grouping, graphic.tamil_numerals) + '.' + fraction
 
 
+def panel_box(item: Text, fmt: Format) -> tuple[int, int, int, int]:
+    """Where a graphic's panel sits (left, top, right, bottom), as _frame places it."""
+    graphic = item.graphic
+    cx, cy = round(graphic.to[0] * fmt.width), round(graphic.to[1] * fmt.height)
+    width, height = round(graphic.width * fmt.width), round(graphic.height * fmt.height)
+    left = min(fmt.width - width - 3, max(3, cx - width // 2)); top = min(fmt.height - height - 3, max(3, cy - height // 2))
+    return left, top, left + width, top + height
+
+
 def _frame(item: Text, fmt: Format):
     graphic = item.graphic; assert graphic
     image = Image.new('RGBA', (fmt.width, fmt.height), (0, 0, 0, 0)); draw = ImageDraw.Draw(image)
     cx, cy = round(graphic.to[0] * fmt.width), round(graphic.to[1] * fmt.height)
     width, height = round(graphic.width * fmt.width), round(graphic.height * fmt.height)
     left = min(fmt.width - width - 3, max(3, cx - width // 2)); top = min(fmt.height - height - 3, max(3, cy - height // 2))
+    from app.services.board_graphics import INK
+    if graphic.style in INK:  # On a board: chalk or marker colours; the board itself is laid under the ink afterwards.
+        main, accent = INK[graphic.style]
+        return graphic, image, draw, (left, top, left + width, top + height), None, main, accent
     panel = {'documentary': (28, 27, 24, 238), 'dark-band': (12, 15, 21, 235), 'bold-colour': (30, 36, 58, 238)}.get(graphic.style)
     if panel: draw.rounded_rectangle((left, top, left + width, top + height), radius=max(5, height // 24), fill=panel)
     colour = item.color.lstrip('#'); main = tuple(int(colour[i:i + 2], 16) for i in (0, 2, 4)) + (255,)

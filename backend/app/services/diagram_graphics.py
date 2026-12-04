@@ -124,7 +124,11 @@ def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
     nodes = {n.id: n for n in graphic.diagram_nodes or []}
     rects = {n.id: (left + (n.x - n.w / 2) * width_px, top + (n.y - n.h / 2) * height_px,
                     left + (n.x + n.w / 2) * width_px, top + (n.y + n.h / 2) * height_px) for n in nodes.values()}
-    fill = (30, 34, 44, 240) if not panel else (min(255, panel[0] + 30), min(255, panel[1] + 30), min(255, panel[2] + 36), 248)
+    from app.services.board_graphics import STYLES
+    board = graphic.style in STYLES  # Drawn by hand: outlines only, the words in chalk or marker.
+    fill = (0, 0, 0, 0) if board else (30, 34, 44, 240) if not panel else (min(255, panel[0] + 30), min(255, panel[1] + 30), min(255, panel[2] + 36), 248)
+    words = main if board else (255, 255, 255, 255)
+    quiet = main[:3] + (190,) if board else (205, 210, 220, 255)
 
     def shown(part_step: int) -> float:
         return 1.0 if part_step < step else q if part_step == step else 0.0
@@ -147,6 +151,10 @@ def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
                 f0, f1 = k * dash * 2 / max(1, length), min(1.0, (k * dash * 2 + dash) / max(1, length))
                 draw.line((start[0] + (tip[0] - start[0]) * f0, start[1] + (tip[1] - start[1]) * f0,
                            start[0] + (tip[0] - start[0]) * f1, start[1] + (tip[1] - start[1]) * f1), fill=colour, width=line)
+        elif board:
+            from app.services.explainer_graphics import _wobble
+            points = [(start[0] + (tip[0] - start[0]) * k / 12, start[1] + (tip[1] - start[1]) * k / 12) for k in range(13)]
+            draw.line(_wobble([(round(x), round(y)) for x, y in points], max(1.2, line * .35)), fill=colour, width=line, joint='curve')
         else:
             draw.line((start, tip), fill=colour, width=line)
         head = max(8, line * 4.5)
@@ -173,8 +181,10 @@ def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
             pad = max(4, round(fmt.height * 0.006))
             layer = Image.new('RGBA', image.size)
             pen = ImageDraw.Draw(layer)
-            pen.rounded_rectangle((mid[0] - tw / 2 - pad, mid[1] - th / 2 - pad, mid[0] + tw / 2 + pad, mid[1] + th / 2 + pad), radius=pad, fill=(12, 14, 18, 225))
-            pen.text((mid[0] - tw / 2 - box[0], mid[1] - th / 2 - box[1]), text, font=font, fill=(255, 255, 255, 255))
+            if not board:
+                pen.rounded_rectangle((mid[0] - tw / 2 - pad, mid[1] - th / 2 - pad, mid[0] + tw / 2 + pad, mid[1] + th / 2 + pad), radius=pad, fill=(12, 14, 18, 225))
+            lift = th * .9 if board else 0  # On a board the words sit just above the line.
+            pen.text((mid[0] - tw / 2 - box[0], mid[1] - th / 2 - box[1] - lift), text, font=font, fill=words if board else (255, 255, 255, 255))
             if alpha < 1:
                 layer.putalpha(layer.getchannel('A').point(lambda v: round(v * alpha)))
             image.alpha_composite(layer)
@@ -192,6 +202,15 @@ def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
         rect = (rect[0], rect[1] + lift, rect[2], rect[3] + lift)
         outline = accent if node.step == step else main
         _shape(pen, node, rect, fill, outline, max(2, round(line * 0.9)))
+        if board and node.shape in ('box', 'round'):
+            # Redraw the outline by hand (a slight wobble), over the clean one drawn transparent.
+            from app.services.explainer_graphics import _wobble
+            x0, y0, x1, y1 = rect
+            ring = [(x0 + (x1 - x0) * k / 10, y0) for k in range(11)] + [(x1, y0 + (y1 - y0) * k / 6) for k in range(1, 7)] + \
+                   [(x1 - (x1 - x0) * k / 10, y1) for k in range(1, 11)] + [(x0, y1 - (y1 - y0) * k / 6) for k in range(1, 7)]
+            layer = Image.new('RGBA', image.size)
+            pen = ImageDraw.Draw(layer)
+            pen.line(_wobble([(round(x), round(y)) for x, y in ring], max(1.2, line * .4)), fill=outline, width=max(2, round(line * 0.9)), joint='curve')
         inner_w = (rect[2] - rect[0]) * (0.62 if node.shape == 'person' else 0.86)
         inner_x = rect[0] + (rect[2] - rect[0]) * (0.34 if node.shape == 'person' else 0.07)
         box_h = rect[3] - rect[1]
@@ -199,11 +218,11 @@ def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
         font, box, text = _fit(pen, node.label, max(small, round(box_h * 0.3)), inner_w, label_h, small)
         tw, th = box[2] - box[0], box[3] - box[1]
         cy = rect[1] + box_h * (0.38 if node.sub else 0.5)
-        pen.text((inner_x + (inner_w - tw) / 2 - box[0], cy - th / 2 - box[1]), text, font=font, fill=(255, 255, 255, 255))
+        pen.text((inner_x + (inner_w - tw) / 2 - box[0], cy - th / 2 - box[1]), text, font=font, fill=words)
         if node.sub:
             font, box, text = _fit(pen, node.sub, max(small, round(box_h * 0.2)), inner_w, box_h * 0.3, small)
             tw, th = box[2] - box[0], box[3] - box[1]
-            pen.text((inner_x + (inner_w - tw) / 2 - box[0], rect[1] + box_h * 0.72 - th / 2 - box[1]), text, font=font, fill=(205, 210, 220, 255))
+            pen.text((inner_x + (inner_w - tw) / 2 - box[0], rect[1] + box_h * 0.72 - th / 2 - box[1]), text, font=font, fill=quiet)
         if amount < 1:
             layer.putalpha(layer.getchannel('A').point(lambda v: round(v * amount)))
         image.alpha_composite(layer)

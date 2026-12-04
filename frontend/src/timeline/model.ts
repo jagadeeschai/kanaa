@@ -57,7 +57,7 @@ export const DEFAULT_TITLE_DEPTH: TitleDepth = { amount: 0.18, color: '#6b4a1f',
 export type TitleDesign = 'gradient' | 'formal' | 'overlap' | 'corners' | 'clouds' | 'paper' | 'torn' | 'organic';
 export type GraphicKind = 'arrow-straight' | 'arrow-curved' | 'circle' | 'box' | 'callout' | 'spotlight' | 'outline' | 'lower-third' | 'count-up' | 'chapter-card' | 'bar-chart' | 'line-chart' | 'pie-chart' | 'step-list' | 'timeline-bar' | 'icon' | 'compare-divider' | 'map' | 'source' | 'visualizer' | 'diagram' | 'code';
 export type GraphicIcon = 'pin' | 'warning' | 'tick' | 'cross' | 'question' | 'star' | 'heart' | 'trend-up' | 'trend-down';
-export type GraphicStyle = 'clean' | 'hand-drawn' | 'neon' | 'documentary' | 'dark-band' | 'bold-colour';
+export type GraphicStyle = 'clean' | 'hand-drawn' | 'neon' | 'documentary' | 'dark-band' | 'bold-colour' | 'chalkboard' | 'whiteboard';
 export type ChartRow = { label: string; value: number };
 /** Editable explainer artwork. Coordinates are frame shares, so preview and export use the same geometry. */
 export type DiagramNode = { id: string; label: string; sub?: string | null; x: number; y: number; w?: number; h?: number; shape?: 'box' | 'round' | 'cylinder' | 'cloud' | 'person'; step?: number };

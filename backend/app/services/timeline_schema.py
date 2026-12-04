@@ -611,7 +611,7 @@ class DiagramEdge(Strict):
 class ExplainerGraphic(Strict):
     """Editable explainer artwork; every coordinate is a share of the output frame."""
     kind: Literal['arrow-straight', 'arrow-curved', 'circle', 'box', 'callout', 'spotlight', 'outline', 'lower-third', 'count-up', 'chapter-card', 'bar-chart', 'line-chart', 'pie-chart', 'step-list', 'timeline-bar', 'icon', 'compare-divider', 'map', 'source', 'visualizer', 'diagram', 'code']
-    style: Literal['clean', 'hand-drawn', 'neon', 'documentary', 'dark-band', 'bold-colour'] = 'clean'
+    style: Literal['clean', 'hand-drawn', 'neon', 'documentary', 'dark-band', 'bold-colour', 'chalkboard', 'whiteboard'] = 'clean'
     from_: Tuple[float, float] = Field(alias='from')
     to: Tuple[float, float]
     width: float = Field(default=0.24, ge=0.03, le=1)

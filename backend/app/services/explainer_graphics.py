@@ -131,6 +131,25 @@ def count_value(graphic, progress: float) -> int:
 
 
 def render(item: Text, fmt: Format, target: Path, progress: float = 1) -> None:
+    from app.services.board_graphics import STYLES
+    if item.graphic and item.graphic.style in STYLES:
+        _on_board(item, fmt, target, progress)
+        return
+    _render(item, fmt, target, progress)
+
+
+def _on_board(item: Text, fmt: Format, target: Path, progress: float) -> None:
+    """Draw the ink in handwriting, then lay it on the board."""
+    from PIL import Image as PILImage
+    from app.services.board_graphics import drawing_on_board, lay
+    from app.services.chart_graphics import panel_box
+    with drawing_on_board(item.graphic.style):
+        _render(item, fmt, target, progress)
+    with PILImage.open(target) as ink:
+        lay(ink.convert('RGBA'), item.graphic.style, panel_box(item, fmt)).save(target)
+
+
+def _render(item: Text, fmt: Format, target: Path, progress: float = 1) -> None:
     graphic = item.graphic
     assert graphic is not None
     progress = min(1, max(0, progress))

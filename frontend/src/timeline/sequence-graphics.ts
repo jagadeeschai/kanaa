@@ -18,10 +18,13 @@ export function stepStarts(item: TextItem): number[] {
   return Array.from({ length: count }, (_, i) => i * Math.max(0, duration - .18) / Math.max(1, count - 1));
 }
 
+/** How long a step takes to appear: a quick slide, or on a board the time a line takes to be written (board_graphics.WRITE_SECONDS). */
+export const stepBuildSeconds = (item: TextItem) => (item.graphic?.style === 'chalkboard' || item.graphic?.style === 'whiteboard' ? 0.9 : .18);
+
 export function stepStates(item: TextItem): number[] {
-  const starts = stepStarts(item), times = new Set([0]);
+  const starts = stepStarts(item), times = new Set([0]), build = stepBuildSeconds(item);
   starts.forEach((at, i) => {
-    const end = Math.min(item.length - 1e-8, at + .18, starts[i + 1] ?? item.length);
+    const end = Math.min(item.length - 1e-8, at + build, starts[i + 1] ?? item.length);
     for (let n = 0; n < 10; n++) times.add(at + (end - at) * n / 9);
   });
   return [...times].sort((a, b) => a - b);

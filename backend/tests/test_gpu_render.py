@@ -517,6 +517,23 @@ class LyricParticles(WhipZoomAndFinish):
         self.assertGreater(min(values), 28)
 
 
+    def test_chalkboard_matches_ffmpeg(self):
+        """A step list written on a chalkboard and a diagram drawn on one, on the GPU as the export draws them."""
+        import json
+        from app.services.timeline_schema import Text
+        from tests.diagram_sample import SAMPLE
+        from tests.test_board_graphics import STEPS
+        work = timeline(14)
+        board_steps = json.loads(json.dumps(STEPS)); board_steps.update(start=0.5, length=6)
+        board_diagram = json.loads(json.dumps(SAMPLE)); board_diagram.update(start=7, length=6.5); board_diagram['graphic']['style'] = 'chalkboard'
+        work.layers[3].items = [Text.model_validate(board_steps), Text.model_validate(board_diagram)]
+        self.assertEqual(gpu_render.unsupported(work, self.facts.__getitem__), [])
+        values, *_ = self.compare(work, 'board')
+        print(f'\nchalkboard PSNR: average {sum(values) / len(values):.1f} dB, worst {min(values):.1f} dB')
+        self.assertGreater(sum(values) / len(values), 33)
+        self.assertGreater(min(values), 26)
+
+
 class AStretch(MatchesFfmpeg):
     """A look at one moment on the GPU starts at its own first frame (when the timeline cannot be cut to it), and shows
     exactly what the whole render shows there."""
