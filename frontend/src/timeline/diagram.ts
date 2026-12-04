@@ -1,0 +1,45 @@
+/**
+ * Diagram states, exactly as backend/app/services/diagram_graphics.py lists them: each step builds over BUILD_STATES
+ * pictures, then rests on one, or loops FLOW_PHASES pictures while a shown arrow flows. The preview asks for the same
+ * state the exports draw at each moment.
+ */
+import type { TextItem } from './model';
+
+export const BUILD_SECONDS = 0.6, BUILD_STATES = 10, FLOW_PHASES = 8, FLOW_PERIOD = 0.8, MAX_STEPS = 8;
+type State = [step: number, build: number, phase: number];
+
+export function diagramSteps(item: TextItem): number {
+  const g = item.graphic!;
+  const used = [...(g.diagram_nodes ?? []).map((n) => n.step ?? 0), ...(g.diagram_edges ?? []).map((e) => e.step ?? 0)];
+  return Math.min(MAX_STEPS, Math.max(0, ...used) + 1);
+}
+
+export function diagramStarts(item: TextItem): number[] {
+  const count = diagramSteps(item), spacing = (item.length * 0.7) / count;
+  const starts = (item.graphic!.step_times ?? []).filter((at) => at < item.length).slice(0, count);
+  while (starts.length < count) starts.push(starts.length ? starts[starts.length - 1] + spacing : 0);
+  return starts.map((at) => Math.min(at, Math.max(0, item.length - 1e-3)));
+}
+
+const flowsBy = (item: TextItem, step: number) => (item.graphic!.diagram_edges ?? []).some((e) => e.flow && (e.step ?? 0) <= step);
+
+export function diagramStates(item: TextItem): State[] {
+  const table: State[] = [];
+  for (let step = 0; step < diagramSteps(item); step += 1) {
+    for (let q = 0; q < BUILD_STATES - 1; q += 1) table.push([step, q, -1]);
+    if (flowsBy(item, step)) for (let phase = 0; phase < FLOW_PHASES; phase += 1) table.push([step, BUILD_STATES - 1, phase]);
+    else table.push([step, BUILD_STATES - 1, -1]);
+  }
+  return table;
+}
+
+export function diagramState(item: TextItem, local: number): number {
+  const starts = diagramStarts(item);
+  const step = Math.max(0, starts.filter((at) => at <= local + 1e-9).length - 1);
+  const since = Math.max(0, local - starts[step]);
+  let key: State;
+  if (since < BUILD_SECONDS) key = [step, Math.min(BUILD_STATES - 2, Math.floor(since / BUILD_SECONDS * (BUILD_STATES - 1) + 1e-9)), -1];
+  else if (flowsBy(item, step)) key = [step, BUILD_STATES - 1, Math.floor((since - BUILD_SECONDS) / FLOW_PERIOD * FLOW_PHASES + 1e-9) % FLOW_PHASES];
+  else key = [step, BUILD_STATES - 1, -1];
+  return diagramStates(item).findIndex((s) => s[0] === key[0] && s[1] === key[1] && s[2] === key[2]);
+}

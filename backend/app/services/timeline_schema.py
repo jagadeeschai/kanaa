@@ -583,9 +583,34 @@ class MapPlace(Strict):
     lon:float=Field(ge=-180,le=180,allow_inf_nan=False)
 
 
+class DiagramNode(Strict):
+    """A box in a diagram: its words, where its middle sits in the graphic (shares of the graphic's own area), its
+    size, its shape, and the step it appears in."""
+    id: str = Field(min_length=1, max_length=40)
+    label: str = Field(min_length=1, max_length=60)
+    sub: Optional[str] = Field(default=None, max_length=60)  # A smaller second line: a region, a role, a type.
+    x: float = Field(ge=0, le=1)
+    y: float = Field(ge=0, le=1)
+    w: float = Field(default=0.22, ge=0.06, le=1)
+    h: float = Field(default=0.14, ge=0.06, le=1)
+    shape: Literal['box', 'round', 'cylinder', 'cloud', 'person'] = 'box'
+    step: int = Field(default=0, ge=0, le=7)
+
+
+class DiagramEdge(Strict):
+    """An arrow between two boxes: drawn on in its step; `flow` sends data along it as moving dots."""
+    source: str = Field(min_length=1, max_length=40)
+    target: str = Field(min_length=1, max_length=40)
+    label: Optional[str] = Field(default=None, max_length=50)
+    step: int = Field(default=0, ge=0, le=7)
+    flow: bool = False
+    dashed: bool = False
+    both: bool = False  # Arrowheads at both ends.
+
+
 class ExplainerGraphic(Strict):
     """Editable explainer artwork; every coordinate is a share of the output frame."""
-    kind: Literal['arrow-straight', 'arrow-curved', 'circle', 'box', 'callout', 'spotlight', 'outline', 'lower-third', 'count-up', 'chapter-card', 'bar-chart', 'line-chart', 'pie-chart', 'step-list', 'timeline-bar', 'icon', 'compare-divider', 'map', 'source', 'visualizer']
+    kind: Literal['arrow-straight', 'arrow-curved', 'circle', 'box', 'callout', 'spotlight', 'outline', 'lower-third', 'count-up', 'chapter-card', 'bar-chart', 'line-chart', 'pie-chart', 'step-list', 'timeline-bar', 'icon', 'compare-divider', 'map', 'source', 'visualizer', 'diagram']
     style: Literal['clean', 'hand-drawn', 'neon', 'documentary', 'dark-band', 'bold-colour'] = 'clean'
     from_: Tuple[float, float] = Field(alias='from')
     to: Tuple[float, float]
@@ -630,6 +655,9 @@ class ExplainerGraphic(Strict):
     split_move: float = Field(default=1.2, gt=0, le=10, allow_inf_nan=False)
     before_label: str = Field(default='முன்', max_length=40)
     after_label: str = Field(default='பின்', max_length=40)
+    # Diagram: boxes and arrows that build up step by step (step_times give when each step starts).
+    diagram_nodes: Optional[List[DiagramNode]] = Field(default=None, min_length=1, max_length=12)
+    diagram_edges: Optional[List[DiagramEdge]] = Field(default=None, max_length=16)
     map_places:Optional[List[MapPlace]]=Field(default=None,min_length=1,max_length=8)
     map_region:Literal['world','india','tamil-nadu']='india'
     map_route:bool=True
@@ -660,6 +688,17 @@ class ExplainerGraphic(Strict):
                 raise ValueError('Add 2–8 steps, one per line.')
             if self.step_times and (len(self.step_times) > len(self.steps) or any(b <= a for a, b in zip(self.step_times, self.step_times[1:]))):
                 raise ValueError('Step times must increase, with one time per step.')
+        if self.kind == 'diagram':
+            if not self.diagram_nodes:
+                raise ValueError('A diagram needs at least one box.')
+            ids = [node.id for node in self.diagram_nodes]
+            if len(set(ids)) != len(ids):
+                raise ValueError('Each box in a diagram needs its own id.')
+            for edge in self.diagram_edges or []:
+                if edge.source not in ids or edge.target not in ids or edge.source == edge.target:
+                    raise ValueError(f'An arrow must join two different boxes of the diagram ({edge.source} → {edge.target}).')
+            if self.step_times and any(b <= a for a, b in zip(self.step_times, self.step_times[1:])):
+                raise ValueError('Step times must increase.')
         if self.kind == 'compare-divider' and not self.compare_clip:
             raise ValueError('A before / after split needs the clip it reveals.')
         if self.kind == 'timeline-bar' and (not self.points or any(not point.date.strip() for point in self.points)):

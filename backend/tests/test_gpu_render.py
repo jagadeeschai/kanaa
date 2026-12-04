@@ -485,6 +485,22 @@ class LyricParticles(WhipZoomAndFinish):
         self.assertGreater(min(values), 28)
 
 
+    def test_diagram_matches_ffmpeg(self):
+        """A diagram (boxes, arrows drawing on, data flowing) on the GPU as the export draws it."""
+        import json
+        from app.services.timeline_schema import Text
+        from tests.diagram_sample import SAMPLE
+        work = timeline(12)
+        diagram = json.loads(json.dumps(SAMPLE))
+        diagram.update(start=1, length=10)
+        work.layers[3].items = [Text.model_validate(diagram)]
+        self.assertEqual(gpu_render.unsupported(work, self.facts.__getitem__), [])
+        values, *_ = self.compare(work, 'diagram')
+        print(f'\ndiagram PSNR: average {sum(values) / len(values):.1f} dB, worst {min(values):.1f} dB')
+        self.assertGreater(sum(values) / len(values), 35)
+        self.assertGreater(min(values), 28)
+
+
 class AStretch(MatchesFfmpeg):
     """A look at one moment on the GPU starts at its own first frame (when the timeline cannot be cut to it), and shows
     exactly what the whole render shows there."""

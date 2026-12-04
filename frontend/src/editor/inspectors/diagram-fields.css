@@ -1,0 +1,13 @@
+/* The diagram inspector: each box and arrow is a small card, its words on a full-width line (the inspector is narrow). */
+.ed-diagram-list { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 12px; }
+.ed-subhead { font-size: 11px; font-weight: 650; color: var(--text-2); text-transform: uppercase; letter-spacing: .6px; }
+:lang(ta) .ed-subhead { text-transform: none; letter-spacing: 0; }
+.ed-diagram-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; align-items: center; padding: 6px; border: 1px solid var(--line, rgba(255,255,255,.1)); border-radius: 8px; }
+.ed-diagram-row > input { grid-column: 1 / -1; }
+.ed-diagram-row.arrow { grid-template-columns: minmax(0, 1fr) auto; }
+.ed-diagram-row.arrow > span[aria-hidden] { display: none; }
+.ed-diagram-row.arrow > :nth-child(1) { grid-column: 1 / -1; }
+.ed-diagram-row.arrow > label { grid-column: 1 / -1; }
+.ed-diagram-more { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 6px; padding-top: 4px; }
+.ed-diagram-step { grid-column: 1 / -1; }
+.ed-diagram-list > .ed-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }

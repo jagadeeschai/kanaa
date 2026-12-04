@@ -3,6 +3,7 @@
  * one sentence. Names (YouTube, VHS, LUT, font names) stay as they are. A label missing here simply shows in English.
  */
 export const TAMIL: Record<string, string> = {
+  'Diagram': 'வரைபடம் (பெட்டிகள்)', 'Boxes': 'பெட்டிகள்', 'Arrows': 'அம்புகள்', 'Box words': 'பெட்டியின் சொற்கள்', 'Appears in': 'தோன்றும் படி', 'Box settings': 'பெட்டி அமைப்பு', 'Remove box': 'பெட்டியை நீக்கு', 'Second line': 'இரண்டாம் வரி', 'Rounded': 'வளைந்த', 'Database': 'தரவுத்தளம்', 'Cloud': 'மேகம்', 'Across': 'கிடைமட்டம்', 'New box': 'புதிய பெட்டி', 'Add box': 'பெட்டி சேர்', 'Remove arrow': 'அம்பை நீக்கு', 'Arrow words': 'அம்புச் சொற்கள்', 'Data flows': 'தரவு ஓடும்', 'Dashed': 'புள்ளிக்கோடு', 'Add arrow': 'அம்பு சேர்', 'Step': 'படி',
   'Wider inspector':'அகலமான ஆய்வாளர்', 'Narrower inspector':'குறுகிய ஆய்வாளர்',
   'Split transition':'பிளவு மாற்றம்', 'Split transition…':'பிளவு மாற்றம்…', 'Apart sideways':'பக்கவாட்டில் பிரி', 'Apart up and down':'மேலும் கீழும் பிரி', 'Diagonal':'சாய்வாக', 'With a gap':'சிறு இடைவெளியுடன்', 'Soft edge shadow':'மென்மையான ஓர நிழல்', 'Looping transition preview':'தொடர் மாற்ற முன்னோட்டம்',
   'Inline keyframes':'உள்ளமைந்த முக்கியச் சட்டங்கள்', 'Speed ramp point':'வேக மாற்றப் புள்ளி', 'Delete keyframe':'முக்கியச் சட்டத்தை நீக்கு',

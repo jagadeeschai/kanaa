@@ -55,11 +55,13 @@ export const DEFAULT_TITLE_DEPTH: TitleDepth = { amount: 0.18, color: '#6b4a1f',
 /** A laid-out title, drawn by the backend (title_design.py): a bar fading to the right, a formal bar, the subtitle
  * overlapping the title, or title and subtitle in opposite corners. */
 export type TitleDesign = 'gradient' | 'formal' | 'overlap' | 'corners' | 'clouds' | 'paper' | 'torn' | 'organic';
-export type GraphicKind = 'arrow-straight' | 'arrow-curved' | 'circle' | 'box' | 'callout' | 'spotlight' | 'outline' | 'lower-third' | 'count-up' | 'chapter-card' | 'bar-chart' | 'line-chart' | 'pie-chart' | 'step-list' | 'timeline-bar' | 'icon' | 'compare-divider' | 'map' | 'source' | 'visualizer';
+export type GraphicKind = 'arrow-straight' | 'arrow-curved' | 'circle' | 'box' | 'callout' | 'spotlight' | 'outline' | 'lower-third' | 'count-up' | 'chapter-card' | 'bar-chart' | 'line-chart' | 'pie-chart' | 'step-list' | 'timeline-bar' | 'icon' | 'compare-divider' | 'map' | 'source' | 'visualizer' | 'diagram';
 export type GraphicIcon = 'pin' | 'warning' | 'tick' | 'cross' | 'question' | 'star' | 'heart' | 'trend-up' | 'trend-down';
 export type GraphicStyle = 'clean' | 'hand-drawn' | 'neon' | 'documentary' | 'dark-band' | 'bold-colour';
 export type ChartRow = { label: string; value: number };
 /** Editable explainer artwork. Coordinates are frame shares, so preview and export use the same geometry. */
+export type DiagramNode = { id: string; label: string; sub?: string | null; x: number; y: number; w?: number; h?: number; shape?: 'box' | 'round' | 'cylinder' | 'cloud' | 'person'; step?: number };
+export type DiagramEdge = { source: string; target: string; label?: string | null; step?: number; flow?: boolean; dashed?: boolean; both?: boolean };
 export type ExplainerGraphic = { kind: GraphicKind; style: GraphicStyle; from: [number, number]; to: [number, number]; width: number; height: number; line_width: number;
   /** Spotlight: how dark the rest goes. Glow outline: the object's edge as frame shares (from Click to choose). */
   dim?: number; shape?: [number, number][] | null; role?: string | null;
@@ -67,6 +69,7 @@ export type ExplainerGraphic = { kind: GraphicKind; style: GraphicStyle; from: [
   data?: ChartRow[] | null; chart_orientation?: 'horizontal' | 'vertical'; highlight_index?: number | null; show_values?: boolean; donut?: boolean;
   steps?: string[] | null; step_times?: number[] | null; step_bullets?: boolean; highlight_current?: boolean;
   points?: { date: string; label: string }[] | null; timeline_vertical?: boolean; icon?: GraphicIcon; icon_badge?: boolean;
+  diagram_nodes?: DiagramNode[] | null; diagram_edges?: DiagramEdge[] | null;
   map_places?:{name:string;lat:number;lon:number}[]|null;map_region?:'world'|'india'|'tamil-nadu';map_route?:boolean;map_zoom?:boolean;
   /** Before / after split: the overlay clip shown right of the divider, and how the divider slides. */
   compare_clip?: string | null; split_from?: number; split_to?: number; split_delay?: number; split_move?: number; before_label?: string; after_label?: string;

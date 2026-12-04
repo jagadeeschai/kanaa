@@ -1,0 +1,214 @@
+"""Diagrams for technical explanations: boxes and arrows that build up step by step, the current step in the accent
+colour, arrows drawing themselves on, and data flowing along "flow" arrows as moving dots.
+
+Like every explainer graphic it is drawn as a small set of states, shared by the preview, the ffmpeg export and the GPU
+engine (which composites them): a build of BUILD_STATES per step, then either one resting state or, while any shown
+arrow flows, FLOW_PHASES states looping every FLOW_PERIOD seconds. frontend/src/timeline/diagram.ts mirrors the states."""
+from __future__ import annotations
+
+import math
+from bisect import bisect_right
+
+from PIL import Image, ImageDraw
+
+from app.services.chart_graphics import _fit, _frame, _smooth, least
+from app.services.timeline_schema import Format, Text
+
+BUILD_SECONDS = 0.6   # How long a step takes to appear: boxes fade in, arrows draw on.
+BUILD_STATES = 10     # States across that build (the last is the step complete).
+FLOW_PHASES = 8       # Moving-dot positions in one loop...
+FLOW_PERIOD = 0.8     # ...which takes this long.
+MAX_STEPS = 8
+
+
+def step_count(graphic) -> int:
+    used = [n.step for n in graphic.diagram_nodes or []] + [e.step for e in graphic.diagram_edges or []]
+    return min(MAX_STEPS, max(used, default=0) + 1)
+
+
+def step_starts(item: Text) -> list[float]:
+    """When each step begins (item-local seconds): the tapped step_times, then the rest evenly over 70% of the item."""
+    count = step_count(item.graphic)
+    spacing = item.length * 0.7 / count
+    timed = [at for at in (item.graphic.step_times or []) if at < item.length][:count]
+    starts = list(timed)
+    while len(starts) < count:
+        starts.append(starts[-1] + spacing if starts else 0.0)
+    return [min(at, max(0.0, item.length - 1e-3)) for at in starts]
+
+
+def _flows_by(graphic, step: int) -> bool:
+    return any(edge.flow and edge.step <= step for edge in graphic.diagram_edges or [])
+
+
+def states(item: Text) -> list[tuple[int, int, int]]:
+    """Every distinct picture, in order: (step, build 0..BUILD_STATES-1, flow phase or -1)."""
+    table = []
+    for step in range(step_count(item.graphic)):
+        table += [(step, q, -1) for q in range(BUILD_STATES - 1)]
+        table += [(step, BUILD_STATES - 1, phase) for phase in range(FLOW_PHASES)] if _flows_by(item.graphic, step) else [(step, BUILD_STATES - 1, -1)]
+    return table
+
+
+def state_at(item: Text, local: float) -> int:
+    starts = step_starts(item)
+    step = max(0, bisect_right(starts, local + 1e-9) - 1)
+    since = max(0.0, local - starts[step])
+    if since < BUILD_SECONDS:
+        key = (step, min(BUILD_STATES - 2, int(since / BUILD_SECONDS * (BUILD_STATES - 1) + 1e-9)), -1)
+    elif _flows_by(item.graphic, step):
+        key = (step, BUILD_STATES - 1, int((since - BUILD_SECONDS) / FLOW_PERIOD * FLOW_PHASES + 1e-9) % FLOW_PHASES)
+    else:
+        key = (step, BUILD_STATES - 1, -1)
+    return states(item).index(key)
+
+
+def _ease(q: float) -> float:
+    return 1 - (1 - q) ** 3
+
+
+def _edge_point(rect, toward):
+    """Where the line from the box's middle towards `toward` leaves the box (plus a small gap)."""
+    x0, y0, x1, y1 = rect
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    dx, dy = toward[0] - cx, toward[1] - cy
+    if dx == 0 and dy == 0:
+        return cx, cy
+    half_w, half_h = (x1 - x0) / 2 + 6, (y1 - y0) / 2 + 6
+    scale = min(half_w / abs(dx) if dx else math.inf, half_h / abs(dy) if dy else math.inf)
+    return cx + dx * scale, cy + dy * scale
+
+
+def _arrowhead(draw, tip, back, size, fill):
+    angle = math.atan2(tip[1] - back[1], tip[0] - back[0])
+    left = (tip[0] - size * math.cos(angle - 0.45), tip[1] - size * math.sin(angle - 0.45))
+    right = (tip[0] - size * math.cos(angle + 0.45), tip[1] - size * math.sin(angle + 0.45))
+    draw.polygon([tip, left, right], fill=fill)
+
+
+def _shape(draw, node, rect, fill, outline, width):
+    x0, y0, x1, y1 = rect
+    h = y1 - y0
+    if node.shape == 'cylinder':
+        lip = h * 0.16
+        draw.rectangle((x0, y0 + lip / 2, x1, y1 - lip / 2), fill=fill)
+        draw.ellipse((x0, y1 - lip, x1, y1), fill=fill, outline=outline, width=width)
+        draw.line((x0, y0 + lip / 2, x0, y1 - lip / 2), fill=outline, width=width)
+        draw.line((x1, y0 + lip / 2, x1, y1 - lip / 2), fill=outline, width=width)
+        draw.ellipse((x0, y0, x1, y0 + lip), fill=fill, outline=outline, width=width)
+    elif node.shape == 'cloud':
+        draw.rounded_rectangle(rect, radius=h * 0.45, fill=fill, outline=outline, width=width)
+        for share in (0.3, 0.55):
+            r = h * 0.28
+            cx = x0 + (x1 - x0) * share
+            draw.pieslice((cx - r, y0 - r * 0.7, cx + r, y0 + r * 1.3), 180, 360, fill=fill, outline=outline, width=width)
+            draw.rectangle((cx - r + width, y0 + 1, cx + r - width, y0 + r * 0.3 + width), fill=fill)
+    elif node.shape == 'person':
+        draw.rounded_rectangle(rect, radius=h * 0.5, fill=fill, outline=outline, width=width)
+        r = h * 0.2
+        cx, cy = x0 + h * 0.5, (y0 + y1) / 2
+        draw.ellipse((cx - r, cy - r * 1.4, cx + r, cy + r * 0.6), outline=outline, width=width)
+        draw.arc((cx - r * 1.6, cy + r * 0.5, cx + r * 1.6, cy + r * 2.8), 200, 340, fill=outline, width=width)
+    else:
+        draw.rounded_rectangle(rect, radius=h * (0.5 if node.shape == 'round' else 0.14), fill=fill, outline=outline, width=width)
+
+
+def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
+    graphic, image, draw, (left, top, right, bottom), panel, main, accent = _frame(item, fmt)
+    table = states(item)
+    step, build, phase = table[min(len(table) - 1, max(0, round(progress * (len(table) - 1))))]
+    q = _ease(min(1.0, build / (BUILD_STATES - 1)))
+    width_px, height_px = right - left, bottom - top
+    line = max(2, round(fmt.height * 0.0035))
+    small = least(fmt)
+    nodes = {n.id: n for n in graphic.diagram_nodes or []}
+    rects = {n.id: (left + (n.x - n.w / 2) * width_px, top + (n.y - n.h / 2) * height_px,
+                    left + (n.x + n.w / 2) * width_px, top + (n.y + n.h / 2) * height_px) for n in nodes.values()}
+    fill = (30, 34, 44, 240) if not panel else (min(255, panel[0] + 30), min(255, panel[1] + 30), min(255, panel[2] + 36), 248)
+
+    def shown(part_step: int) -> float:
+        return 1.0 if part_step < step else q if part_step == step else 0.0
+
+    # Arrows first, under the boxes.
+    for edge in graphic.diagram_edges or []:
+        amount = shown(edge.step)
+        if amount <= 0:
+            continue
+        a, b = rects[edge.source], rects[edge.target]
+        start = _edge_point(a, ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2))
+        end = _edge_point(b, ((a[0] + a[2]) / 2, (a[1] + a[3]) / 2))
+        tip = (start[0] + (end[0] - start[0]) * amount, start[1] + (end[1] - start[1]) * amount)
+        colour = accent if edge.step == step else main[:3] + (215,)
+        if edge.dashed:
+            length = math.dist(start, tip)
+            dash = max(6, line * 4)
+            n = int(length // (dash * 2)) + 1
+            for k in range(n):
+                f0, f1 = k * dash * 2 / max(1, length), min(1.0, (k * dash * 2 + dash) / max(1, length))
+                draw.line((start[0] + (tip[0] - start[0]) * f0, start[1] + (tip[1] - start[1]) * f0,
+                           start[0] + (tip[0] - start[0]) * f1, start[1] + (tip[1] - start[1]) * f1), fill=colour, width=line)
+        else:
+            draw.line((start, tip), fill=colour, width=line)
+        head = max(8, line * 4.5)
+        if amount > 0.92:
+            _arrowhead(draw, end, start, head, colour)
+            if edge.both:
+                _arrowhead(draw, start, end, head, colour)
+        # Data flowing along a finished arrow: dots spaced evenly, moving one phase per state.
+        if edge.flow and amount >= 1 and phase >= 0:
+            length = math.dist(start, end)
+            spacing = max(24.0, fmt.height * 0.05)
+            radius = max(3, line * 1.5)
+            offset = spacing * phase / FLOW_PHASES
+            at = offset + head
+            while at < length - head * 1.2:
+                px, py = start[0] + (end[0] - start[0]) * at / length, start[1] + (end[1] - start[1]) * at / length
+                draw.ellipse((px - radius, py - radius, px + radius, py + radius), fill=accent)
+                at += spacing
+        if edge.label and amount > 0.6:
+            alpha = min(1.0, (amount - 0.6) / 0.4)
+            mid = ((start[0] + end[0]) / 2, (start[1] + end[1]) / 2)
+            font, box, text = _fit(draw, edge.label, max(small, round(fmt.height * 0.022)), width_px * 0.4, fmt.height * 0.05, small)
+            tw, th = box[2] - box[0], box[3] - box[1]
+            pad = max(4, round(fmt.height * 0.006))
+            layer = Image.new('RGBA', image.size)
+            pen = ImageDraw.Draw(layer)
+            pen.rounded_rectangle((mid[0] - tw / 2 - pad, mid[1] - th / 2 - pad, mid[0] + tw / 2 + pad, mid[1] + th / 2 + pad), radius=pad, fill=(12, 14, 18, 225))
+            pen.text((mid[0] - tw / 2 - box[0], mid[1] - th / 2 - box[1]), text, font=font, fill=(255, 255, 255, 255))
+            if alpha < 1:
+                layer.putalpha(layer.getchannel('A').point(lambda v: round(v * alpha)))
+            image.alpha_composite(layer)
+            draw = ImageDraw.Draw(image)
+
+    # Boxes: fade in during their step, the current step's in the accent colour.
+    for node in nodes.values():
+        amount = shown(node.step)
+        if amount <= 0:
+            continue
+        layer = Image.new('RGBA', image.size)
+        pen = ImageDraw.Draw(layer)
+        rect = rects[node.id]
+        lift = (1 - amount) * fmt.height * 0.01
+        rect = (rect[0], rect[1] + lift, rect[2], rect[3] + lift)
+        outline = accent if node.step == step else main
+        _shape(pen, node, rect, fill, outline, max(2, round(line * 0.9)))
+        inner_w = (rect[2] - rect[0]) * (0.62 if node.shape == 'person' else 0.86)
+        inner_x = rect[0] + (rect[2] - rect[0]) * (0.34 if node.shape == 'person' else 0.07)
+        box_h = rect[3] - rect[1]
+        label_h = box_h * (0.46 if node.sub else 0.62)
+        font, box, text = _fit(pen, node.label, max(small, round(box_h * 0.3)), inner_w, label_h, small)
+        tw, th = box[2] - box[0], box[3] - box[1]
+        cy = rect[1] + box_h * (0.38 if node.sub else 0.5)
+        pen.text((inner_x + (inner_w - tw) / 2 - box[0], cy - th / 2 - box[1]), text, font=font, fill=(255, 255, 255, 255))
+        if node.sub:
+            font, box, text = _fit(pen, node.sub, max(small, round(box_h * 0.2)), inner_w, box_h * 0.3, small)
+            tw, th = box[2] - box[0], box[3] - box[1]
+            pen.text((inner_x + (inner_w - tw) / 2 - box[0], rect[1] + box_h * 0.72 - th / 2 - box[1]), text, font=font, fill=(205, 210, 220, 255))
+        if amount < 1:
+            layer.putalpha(layer.getchannel('A').point(lambda v: round(v * amount)))
+        image.alpha_composite(layer)
+    return image
+
+
+def render_diagram(item: Text, fmt: Format, progress: float) -> Image.Image:
+    return _smooth(_draw, item, fmt, progress)

@@ -64,6 +64,13 @@ export function createGraphicActions(getInput: () => Input) {
         points: [{date:'300 BCE',label:'சங்க காலம்'},{date:'1947',label:'விடுதலை'},{date:'இன்று',label:'புதிய தொடக்கம்'}] }, 'Timeline bar', '#ffffff', now());
       return;
     }
+    if (kind === 'diagram') {
+      place({ kind, style: 'documentary', from: [.5, .5], to: [.5, .5], width: .86, height: .72, line_width: .006,
+        diagram_nodes: [{ id: 'a', label: 'தரவு', sub: 'Source', x: .18, y: .5, step: 0 }, { id: 'b', label: 'செயலாக்கம்', sub: 'Process', x: .5, y: .5, shape: 'round', step: 1 },
+          { id: 'c', label: 'அறிக்கை', sub: 'Report', x: .82, y: .5, shape: 'cylinder', step: 2 }],
+        diagram_edges: [{ source: 'a', target: 'b', step: 1, flow: true }, { source: 'b', target: 'c', step: 2, flow: true }] }, 'Diagram', '#ffffff', now());
+      return;
+    }
     if (kind === 'step-list') {
       place({ kind, style: 'documentary', from: [.5, .5], to: [.5, .5], width: .78, height: .78, line_width: .006,
         steps: ['திட்டமிடுங்கள்', 'உருவாக்குங்கள்', 'பகிருங்கள்'], highlight_current: true }, 'Step list', '#ffffff', now());
@@ -186,7 +193,7 @@ export function createGraphicActions(getInput: () => Input) {
 
 export function queueGraphicFrames(texts: TextItem[], format: Timeline['format'], keyOf: (text: TextItem, format: Timeline['format']) => string, images: Map<string, string | 'loading'>, ready: () => void) {
   for (const text of texts) {
-    if (!text.graphic || (text.enter?.preset !== 'reveal' && !['step-list','timeline-bar','visualizer'].includes(text.graphic.kind))) continue;
+    if (!text.graphic || (text.enter?.preset !== 'reveal' && !['step-list','timeline-bar','visualizer','diagram'].includes(text.graphic.kind))) continue;
     for (let frame = 0; frame < graphicStateCount(text, format.fps); frame += 1) {
       const key = `${keyOf(text, format)}|graphic${frame}`;
       if (images.has(key)) continue;

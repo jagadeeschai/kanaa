@@ -9,7 +9,7 @@ import copy
 import uuid
 
 KINDS = ('arrow-straight', 'arrow-curved', 'circle', 'box', 'callout', 'spotlight', 'lower-third', 'count-up', 'chapter-card',
-         'bar-chart', 'line-chart', 'pie-chart', 'step-list', 'timeline-bar', 'icon', 'compare-divider', 'map', 'source')
+         'bar-chart', 'line-chart', 'pie-chart', 'step-list', 'timeline-bar', 'icon', 'compare-divider', 'map', 'source', 'diagram')
 CHOKE, WRAP = .35, .5   # The editor's Blend in one click (timeline/composite.ts DEFAULT_COMPOSITE).
 DEFAULT_CHROMA = {'color': '#00b140', 'similarity': .08, 'softness': .06, 'spill': .5}
 REST = {'x': .5, 'y': .5, 'scale': 1, 'opacity': 1, 'rotation': 0}
@@ -30,6 +30,10 @@ DEFAULTS: dict[str, tuple[dict, str, str]] = {   # kind: (graphic, words, colour
     'step-list': ({'style': 'documentary', **_CENTRE, 'width': .78, 'height': .78, 'steps': ['திட்டமிடுங்கள்', 'உருவாக்குங்கள்', 'பகிருங்கள்'], 'highlight_current': True}, 'Step list', '#ffffff'),
     'timeline-bar': ({'style': 'documentary', **_CENTRE, 'width': .84, 'height': .64,
                       'points': [{'date': '300 BCE', 'label': 'சங்க காலம்'}, {'date': '1947', 'label': 'விடுதலை'}, {'date': 'இன்று', 'label': 'புதிய தொடக்கம்'}]}, 'Timeline bar', '#ffffff'),
+    'diagram': ({'style': 'documentary', **_CENTRE, 'width': .86, 'height': .72,
+                 'diagram_nodes': [{'id': 'a', 'label': 'தரவு', 'sub': 'Source', 'x': .18, 'y': .5, 'step': 0}, {'id': 'b', 'label': 'செயலாக்கம்', 'sub': 'Process', 'x': .5, 'y': .5, 'shape': 'round', 'step': 1},
+                                   {'id': 'c', 'label': 'அறிக்கை', 'sub': 'Report', 'x': .82, 'y': .5, 'shape': 'cylinder', 'step': 2}],
+                 'diagram_edges': [{'source': 'a', 'target': 'b', 'step': 1, 'flow': True}, {'source': 'b', 'target': 'c', 'step': 2, 'flow': True}]}, 'Diagram', '#ffffff'),
     'compare-divider': ({'style': 'clean', **_CENTRE, 'width': 1, 'height': 1, 'line_width': .004, 'split_from': 1, 'split_to': .5, 'split_delay': .3, 'split_move': 1.2,
                          'before_label': 'முன்', 'after_label': 'பின்'}, 'Before / after', '#ffffff'),
 }
