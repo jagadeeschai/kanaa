@@ -658,6 +658,8 @@ class ExplainerGraphic(Strict):
     # Diagram: boxes and arrows that build up step by step (step_times give when each step starts).
     diagram_nodes: Optional[List[DiagramNode]] = Field(default=None, min_length=1, max_length=12)
     diagram_edges: Optional[List[DiagramEdge]] = Field(default=None, max_length=16)
+    # Set only by a look at one moment (render_window): how far into its own clock the graphic begins.
+    clock_offset: float = Field(default=0, ge=0, le=86400, allow_inf_nan=False)
     # Code: lines typed in step by step in an editor window, with syntax colours; code_steps = lines shown after each step.
     code_lines: Optional[List[Annotated[str, Field(max_length=100)]]] = Field(default=None, min_length=1, max_length=24)
     code_language: Literal['sql', 'python', 'bash', 'json', 'yaml', 'text'] = 'sql'

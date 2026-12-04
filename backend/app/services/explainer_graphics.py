@@ -13,7 +13,17 @@ STATES = 24  # Stroke graphics keep their existing cache size. Mirrored by front
 MAX_STATES = 90
 
 
+def _clocked(item: Text) -> Text:
+    """A graphic cut into its own clock (render_window), seen whole again: as long as it was, so its steps, states and
+    even timings are the whole graphic's. state_at adds the offset to the moment."""
+    offset = item.graphic.clock_offset if item.graphic else 0
+    if not offset:
+        return item
+    return item.model_copy(update={'length_': item.length + offset, 'graphic': item.graphic.model_copy(update={'clock_offset': 0})})
+
+
 def state_count(item: Text, fps: int) -> int:
+    item = _clocked(item)
     """Count-up gets roughly one picture per entrance frame; strokes keep their proven 24 states."""
     if item.graphic and item.graphic.kind == 'compare-divider':
         from app.services.compare_graphics import compare_states
@@ -41,6 +51,9 @@ def state_count(item: Text, fps: int) -> int:
 
 def state_at(item: Text, local: float, fps: int = 24) -> int:
     """Quantised stroke state at an item-local time; the preview uses the same formula."""
+    if item.graphic and item.graphic.clock_offset:
+        local += item.graphic.clock_offset
+        item = _clocked(item)
     if item.graphic and item.graphic.kind == 'compare-divider':
         from bisect import bisect_right
         from app.services.compare_graphics import compare_states
@@ -150,6 +163,7 @@ def _on_board(item: Text, fmt: Format, target: Path, progress: float) -> None:
 
 
 def _render(item: Text, fmt: Format, target: Path, progress: float = 1) -> None:
+    item = _clocked(item)
     graphic = item.graphic
     assert graphic is not None
     progress = min(1, max(0, progress))

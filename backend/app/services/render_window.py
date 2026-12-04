@@ -49,6 +49,24 @@ def _shift_keys(transform: dict | None, by: float) -> dict[str, list[dict]]:
     return early
 
 
+def _keep_step_clock(item: dict, by: float) -> None:
+    """A step list, diagram or code graphic cut `by` seconds into its own clock keeps that clock: its steps are written
+    out where its renderer places them (tapped or even, from its whole length), and `clock_offset` tells the renderer
+    how far in it begins, so every moment shows what the whole timeline shows (explainer_graphics._clocked)."""
+    from app.services.timeline_schema import Text
+    text = Text.model_validate(item)
+    from app.services.explainer_graphics import _clocked
+    text = _clocked(text)
+    if text.graphic.kind == 'step-list':
+        from app.services.step_graphics import step_starts
+    elif text.graphic.kind == 'diagram':
+        from app.services.diagram_graphics import step_starts
+    else:
+        from app.services.code_graphics import step_starts
+    starts = [round(at, 6) for at in step_starts(text)]
+    item['graphic'] = {**item['graphic'], 'step_times': starts, 'clock_offset': round((item['graphic'].get('clock_offset') or 0) + by, 6)}
+
+
 def _trim(item: dict, by: float, gone: float | None = None) -> dict[str, list[dict]]:
     """Item `item` from `by` seconds into its own clock on, as if it had started there; `gone` (default `by`) is how
     much of its length is cut off, so it still ends when it did. Returns _shift_keys's moves to put back."""
@@ -60,6 +78,11 @@ def _trim(item: dict, by: float, gone: float | None = None) -> dict[str, list[di
         raise _Whole()  # Preserve the title clock, including an in-progress reveal or highlight.
     if any(item.get(key) for key in UNSAFE):
         raise _Whole()
+    graphic = item.get('graphic') or {}
+    if graphic.get('kind') in ('timeline-bar', 'compare-divider'):
+        raise _Whole()  # Their own clocks; rare enough to draw whole.
+    if graphic.get('kind') in ('step-list', 'diagram', 'code') and by > 0:
+        _keep_step_clock(item, by)
     early = _shift_keys(item.get('transform'), by)
     if 'enter' in item:
         item['enter'] = None  # It has already come in.
