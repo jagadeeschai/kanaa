@@ -196,14 +196,34 @@ export function createGraphicActions(getInput: () => Input) {
   return { addExplainerGraphic, addGlowOutline, addComparison, addVisualizer };
 }
 
+/** Graphic pictures still to fetch, and how many are being drawn now. A long lesson can hold hundreds (every state of
+ *  every step list), so they are fetched a few at a time, earliest in the video first: the server stays free for
+ *  everything else (opening a project, playback, exports) instead of drawing them all at once. */
+const MAX_DRAWING = 2;
+let waiting: { key: string; run: () => Promise<void> }[] = [];
+let drawing = 0;
+
+function pump() {
+  while (drawing < MAX_DRAWING && waiting.length) {
+    const next = waiting.shift()!;
+    drawing += 1;
+    void next.run().finally(() => { drawing -= 1; pump(); });
+  }
+}
+
 export function queueGraphicFrames(texts: TextItem[], format: Timeline['format'], keyOf: (text: TextItem, format: Timeline['format']) => string, images: Map<string, string | 'loading'>, ready: () => void) {
-  for (const text of texts) {
-    if (!text.graphic || (text.enter?.preset !== 'reveal' && !['step-list','timeline-bar','visualizer','diagram','code'].includes(text.graphic.kind))) continue;
+  // A new call (another project, an edit) replaces what was still waiting: those pictures may no longer be needed.
+  for (const old of waiting) if (images.get(old.key) === 'loading') images.delete(old.key);
+  waiting = [];
+  const graphics = texts.filter((text) => text.graphic && (text.enter?.preset === 'reveal' || ['step-list','timeline-bar','visualizer','diagram','code'].includes(text.graphic.kind)))
+    .sort((a, b) => a.start - b.start);
+  for (const text of graphics) {
     for (let frame = 0; frame < graphicStateCount(text, format.fps); frame += 1) {
       const key = `${keyOf(text, format)}|graphic${frame}`;
       if (images.has(key)) continue;
       images.set(key, 'loading');
-      void fetchTextImage(text, format, null, frame).then((url) => { images.set(key, url); ready(); }).catch(() => images.delete(key));
+      waiting.push({ key, run: () => fetchTextImage(text, format, null, frame).then((url) => { images.set(key, url); ready(); }).catch(() => { images.delete(key); }) });
     }
   }
+  pump();
 }
