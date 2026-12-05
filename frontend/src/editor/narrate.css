@@ -20,3 +20,11 @@
 .ed-narrate-busy{display:flex;align-items:center;gap:6px}
 .ed-narrate{container-type:inline-size}
 @container (max-width:200px){.ed-narrate-voice{flex-direction:column}.ed-narrate-actions{grid-template-columns:1fr}}
+
+.ed-pronounce { font-size: 12px; margin: 4px 0 8px; }
+.ed-pronounce summary { cursor: pointer; color: var(--muted, #a9a3b8); }
+.ed-pronounce ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
+.ed-pronounce li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ed-pronounce li b { font-family: ui-monospace, monospace; font-weight: 600; }
+.ed-pronounce li input { flex: 1; min-width: 120px; }
+.ed-pronounce .ed-link { background: none; border: 0; padding: 0; color: var(--accent, #c9b6ff); cursor: pointer; text-decoration: underline dotted; font: inherit; }

@@ -63,3 +63,29 @@ def generate(body:VoiceRequest):
             effect=use('kanaa-whoosh');timeline['documentary_sound']={'enabled':True,**{k:effect[k] for k in ('asset_id','duration','peak')}}
         return {'lines':lines,'timeline':timeline}
     return checked(run)
+
+
+class Pronounce(BaseModel):
+    term:str=Field(min_length=1,max_length=60)
+    say:str|None=Field(default=None,max_length=120)
+
+class Said(BaseModel):
+    script:str=Field(min_length=1,max_length=30000)
+
+@router.get('/voice/pronunciations')
+def pronunciations():
+    """The built-in ways to say technical words, and the owner's own (which win)."""
+    from app.services import pronunciation
+    return {'built_in':pronunciation.BUILT_IN,'own':pronunciation.own()}
+
+@router.put('/voice/pronunciations')
+def pronounce(body:Pronounce):
+    from app.services import pronunciation
+    return {'own':checked(lambda:pronunciation.set_own(body.term,body.say))}
+
+@router.post('/voice/spoken')
+def said(body:Said):
+    """Each line as the voice will say it, and the words said differently from how they are written. Free: no speech."""
+    from app.services.pronunciation import changes,spoken
+    lines=checked(lambda:voice_service.sentences(body.script))
+    return {'lines':[{'written':line,'said':spoken(line)} for line in lines],'changed':changes(body.script)}

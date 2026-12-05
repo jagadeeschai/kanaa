@@ -395,6 +395,19 @@ def build_server(api: KanaaApi) -> MCPServer:
         """Review Google's estimated charge before calling narrate. No speech is generated."""
         return api.post('/voice/estimate',{'script':script,'voice':voice,'speed':speed,'pitch':pitch})
 
+    @server.tool()
+    def narration_spoken(script:str)->dict:
+        """How the voice will say each line (free, no speech): capitalised words read as words, technical terms as
+        engineers say them (SQL "sequel", ACCOUNTADMIN "account admin"), names with underscores in parts. Check this
+        before narrate; fix a word with set_pronunciation."""
+        return api.post('/voice/spoken',{'script':script})
+
+    @server.tool(annotations=CHANGES)
+    def set_pronunciation(term:str,say:str|None=None)->dict:
+        """How the voice says `term` (exactly as written, e.g. "QAS" -> "query acceleration"), for every narration from
+        now on; say=null goes back to the built-in way. Lines already voiced are voiced again only if regenerated."""
+        return api.put('/voice/pronunciations',{'term':term,'say':say})
+
     @server.tool(annotations=CHANGES)
     def narrate(project_id:int,script:str,voice:str,start:float=0,speed:float=1,pitch:float=0,max_cost:float=0)->dict:
         """Add cached Google narration and timed captions. First call narration_estimate and obtain the owner's cost

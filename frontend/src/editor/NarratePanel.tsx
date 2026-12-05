@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import PronunciationList from './PronunciationList';
 import { AudioLines, LoaderCircle, Play, RefreshCw, Wand2 } from 'lucide-react';
 import KanaaSelect from '../components/KanaaSelect';
 import { t } from '../i18n';
@@ -55,6 +56,7 @@ export default function NarratePanel() {
     <fieldset disabled={busy}>
       <label className="ed-narrate-field"><span>{t('Narration script')}</span>
         <textarea className="ed-text" lang="ta" rows={6} maxLength={30000} placeholder={t('One sentence per line, or ordinary paragraphs.')} value={script} onChange={(event) => { setScript(event.target.value); stale(); }}/></label>
+      <PronunciationList script={script} onChange={stale}/>
 
       <div className="ed-narrate-field"><span>{t('Voice')}</span>
         <div className="ed-narrate-voice">

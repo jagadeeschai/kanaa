@@ -110,16 +110,24 @@ def parameters(voice,speed,pitch):
 
 
 def payload(text,voice,pitch):
+    # The voice gets the line as it should be said (pronunciation.py); captions keep the words as written.
+    from app.services.pronunciation import spoken
     words=text.split()
     if family(voice)=='Chirp3-HD':
-        if pitch: return {'ssml':f'<speak><prosody pitch="{pitch:+g}st">{html.escape(text)}</prosody></speak>'},[]
-        return {'text':text},[]
-    marked=' '.join(f'<mark name="w{i}"/>{html.escape(word)}' for i,word in enumerate(words))
+        said=spoken(text)
+        if pitch: return {'ssml':f'<speak><prosody pitch="{pitch:+g}st">{html.escape(said)}</prosody></speak>'},[]
+        return {'text':said},[]
+    def one(word):
+        said=spoken(word)
+        return html.escape(word) if said==word else f'<sub alias="{html.escape(said)}">{html.escape(word)}</sub>'
+    marked=' '.join(f'<mark name="w{i}"/>{one(word)}' for i,word in enumerate(words))
     return {'ssml':f'<speak>{marked}</speak>'},words
 
 
 def cache_id(text,voice,speed,pitch):
-    raw=json.dumps([1,text,voice,float(speed),float(pitch)],ensure_ascii=False)
+    # Keyed by what is said: a line whose pronunciation changes is voiced again, the rest stay as they were.
+    from app.services.pronunciation import spoken
+    raw=json.dumps([1,spoken(text),voice,float(speed),float(pitch)],ensure_ascii=False)
     return hashlib.sha256(raw.encode()).hexdigest()[:32]
 
 
@@ -148,7 +156,8 @@ def estimate(script,voice,speed=1,pitch=0):
         body,_=payload(text,voice,pitch); content=body.get('text') or re.sub(r'<mark\b[^>]*/>','',body['ssml'])
         if len(next(iter(body.values())).encode())>5000:raise ValueError('Split this sentence into shorter lines so its speech markup fits Google’s request limit.')
         costs.append(len(content)*rate/1_000_000)
-    quote=hashlib.sha256(json.dumps([script,voice,speed,pitch],ensure_ascii=False).encode()).hexdigest()
+    from app.services.pronunciation import spoken
+    quote=hashlib.sha256(json.dumps([script,spoken(script),voice,speed,pitch],ensure_ascii=False).encode()).hexdigest()
     return {'quote':quote,'usd':round(sum(costs),8),'preview_usd':round(costs[0],8),'characters':len(script),'sentences':len(lines),'cached_sentences':cached,'rate_per_million':rate,'pricing_url':'https://cloud.google.com/text-to-speech/pricing','pricing_checked':'2026-11-17','sentence_captions':family(voice)=='Chirp3-HD'}
 
 
