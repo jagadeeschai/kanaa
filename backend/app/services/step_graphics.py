@@ -1,6 +1,8 @@
 """Readable step lists and event-aligned cached states, shared by every renderer."""
 from __future__ import annotations
 
+import re
+
 import numpy as np
 from PIL import Image
 from app.services.chart_graphics import _fit, _font, _frame, _smooth, clusters, least, number
@@ -62,6 +64,16 @@ def wrapped(draw, text, size, width, height, smallest):
             _fit(draw, ''.join(letters[cut:]).strip(), size, width, height // 2, smallest)]
 
 
+OWN_NUMBER = re.compile(r'^\s*(\d{1,3})[.):]?\s+(?=\S)')
+
+
+def own_number(text: str) -> tuple[str | None, str]:
+    """A step written with its own number ("7 Dynamic tables…", "3. Fail-safe…"): the number, shown in the badge in place
+    of a dot or a count, and the words without it, so a step never reads as a bullet and then a number."""
+    found = OWN_NUMBER.match(text)
+    return (found.group(1), text[found.end():]) if found else (None, text)
+
+
 def _draw_steps(item, fmt, local):
     graphic, image, draw, (left, top, right, bottom), _, main, accent = _frame(item, fmt)
     starts = step_starts(item); current = max((i for i, at in enumerate(starts) if local >= at), default=-1)
@@ -82,11 +94,12 @@ def _draw_steps(item, fmt, local):
         pen = ImageDraw.Draw(layer)
         y = top + pad + row_h * index; slide = 0 if board else round((1 - q) * pad)
         ink = accent if graphic.highlight_current and index == current else main
-        if graphic.step_bullets:
+        own, text = own_number(text)
+        if graphic.step_bullets and own is None:
             r = max(2, badge // 7); pen.ellipse((left + pad + badge // 2 - r, y + row_h / 2 - r, left + pad + badge // 2 + r, y + row_h / 2 + r), fill=ink)
         else:
             cy = y + row_h / 2; pen.ellipse((left + pad, cy - badge / 2, left + pad + badge, cy + badge / 2), outline=ink, width=max(1, round(fmt.height * .002)))
-            f, box, label = _fit(pen, number(index + 1, graphic), max(small, round(badge * .55)), badge * .75, badge * .8, small)
+            f, box, label = _fit(pen, own or number(index + 1, graphic), max(small, round(badge * .55)), badge * .75, badge * .8, small)
             pen.text((left + pad + (badge - box[2] + box[0]) / 2 - box[0], cy - (box[3] - box[1]) / 2 - box[1]), label, font=f, fill=ink)
         x = left + pad * 2 + badge + slide
         lines = wrapped(pen, text, size, right - pad - x, row_h - 2, small)
