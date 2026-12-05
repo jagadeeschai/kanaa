@@ -404,6 +404,7 @@ export const TAMIL: Record<string, string> = {
   'Saved on this Mac': 'இந்த Mac-இல் சேமிக்கப்பட்டது',
   'New video': 'புதிய வீடியோ',
   'Recent projects': 'சமீபத்திய திட்டங்கள்',
+  'Project view': 'திட்டக் காட்சி', 'Grid view': 'கட்டக் காட்சி', 'List view': 'பட்டியல் காட்சி',
   'Lyric video': 'பாடல் வரி வீடியோ',
   'Trim and edit clips': 'கிளிப்களை வெட்டித் திருத்து',
   'New lyric video': 'புதிய பாடல் வரி வீடியோ',
