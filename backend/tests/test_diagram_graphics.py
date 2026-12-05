@@ -75,6 +75,15 @@ class Pictures(unittest.TestCase):
         font, lines = dg._wrap(draw, 'dedicated metastore', 34, 600, 70, 18)
         self.assertEqual([line for line, _ in lines], ['dedicated metastore'], 'one line when it fits')
 
+    def test_a_box_title_wraps_or_shrinks_but_is_never_cut(self):
+        from PIL import Image, ImageDraw
+        draw = ImageDraw.Draw(Image.new('RGBA', (10, 10)))
+        font, lines = dg._wrap(draw, 'Accounts & Security', 40, 230, 120, 14, 'semi')
+        self.assertEqual([line for line, _ in lines], ['Accounts', '& Security'])
+        font, lines = dg._wrap(draw, 'Architecture', 40, 200, 60, 14, 'semi')
+        self.assertEqual([line for line, _ in lines], ['Architecture'], 'one long word gets smaller, not cut')
+        self.assertLessEqual(lines[0][1][2] - lines[0][1][0], 200)
+
 
 class PreviewMatches(unittest.TestCase):
     @unittest.skipUnless(shutil.which('node'), 'node runs the preview code')

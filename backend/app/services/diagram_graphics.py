@@ -247,21 +247,25 @@ def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
             inner_w = rect[2] - gap - inner_x
         elif left_in:
             inner_x, inner_w = inner_x + left_in / 2, inner_w - left_in / 2
-        sub_font, sub_lines = _wrap(pen, node.sub, max(small, round(box_h * (0.17 if cards else 0.2))), inner_w, box_h * 0.42, small) if node.sub else (None, [])
-        two = len(sub_lines) > 1
-        label_h = box_h * (0.36 if two else 0.46 if node.sub else 0.62)
-        font, box, text = _fit(pen, node.label, max(small, round(box_h * (0.27 if cards else 0.3))), inner_w, label_h, small, 'semi')
+        # The words as one block, centred in the box: the title (wrapping to two lines before it is ever cut short),
+        # then the second line in a lighter weight (also up to two lines).
+        sub_font, sub_lines = _wrap(pen, node.sub, max(small, round(box_h * (0.17 if cards else 0.2))), inner_w, box_h * 0.4, small) if node.sub else (None, [])
+        room = box_h * (0.86 if not sub_lines else 0.78 - 0.17 * len(sub_lines))
+        font, label_lines = _wrap(pen, node.label, max(small, round(box_h * (0.27 if cards else 0.3))), inner_w, room, small, 'semi')
         left = cards and bool(node.icon)  # Beside an icon the words line up on its right, as in an app.
-        tw, th = box[2] - box[0], box[3] - box[1]
-        cy = rect[1] + box_h * (0.28 if two else 0.38 if node.sub else 0.5)
-        pen.text((inner_x + (0 if left else (inner_w - tw) / 2) - box[0], cy - th / 2 - box[1]), text, font=font, fill=words)
-        if sub_lines:
-            step_h = max(b[3] - b[1] for _, b in sub_lines) * 1.25
-            y = rect[1] + box_h * (0.68 if two else 0.72) - step_h * (len(sub_lines) - 1) / 2
-            for words_line, box in sub_lines:
-                tw, th = box[2] - box[0], box[3] - box[1]
-                pen.text((inner_x + (0 if left else (inner_w - tw) / 2) - box[0], y - th / 2 - box[1]), words_line, font=_font(words_line, sub_font.size, 'regular'), fill=(tint(hue[node.id], (255, 255, 255), .55) + (255,)) if cards else quiet)
-                y += step_h
+        rows = [(said, font.size, 'semi', words) for said, _ in label_lines]
+        sub_fill = (tint(hue[node.id], (255, 255, 255), .55) + (255,)) if cards else quiet
+        rows += [(said, sub_font.size, 'regular', sub_fill) for said, _ in sub_lines]
+        heights = [size * 1.18 for _, size, _, _ in rows]
+        gap = box_h * 0.05 if sub_lines else 0
+        y = (rect[1] + rect[3]) / 2 - (sum(heights) + gap) / 2
+        for index, ((said, size, weight, ink), height) in enumerate(zip(rows, heights)):
+            if index == len(label_lines):
+                y += gap
+            middle = y + height / 2
+            x = inner_x if left else inner_x + inner_w / 2
+            pen.text((x, middle), said, font=_font(said, size, weight), fill=ink, anchor='lm' if left else 'mm')
+            y += height
         if amount < 1:
             layer.putalpha(layer.getchannel('A').point(lambda v: round(v * amount)))
         image.alpha_composite(layer)
@@ -279,6 +283,8 @@ def _wrap(draw, text: str, size: int, width: float, height: float, smallest: int
     font, box, shown = _fit(draw, text, size, width, height, max(smallest, round(size * .75)), weight)
     joiner = ' · ' if ' · ' in text else ' '
     parts = text.split(joiner)
+    if shown != text and len(parts) < 2:  # One long word: smaller rather than cut, down to the smallest readable size.
+        font, box, shown = _fit(draw, text, size, width, height, smallest, weight)
     if shown == text or len(parts) < 2:
         return font, [(shown, box)]
     first, second = min(((joiner.join(parts[:k]), joiner.join(parts[k:])) for k in range(1, len(parts))),
