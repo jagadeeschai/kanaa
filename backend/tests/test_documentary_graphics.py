@@ -50,6 +50,19 @@ class DocumentaryGraphics(unittest.TestCase):
         self.assertEqual(timeline.duration,10.3);self.assertEqual(once.duration,twice.duration)
         self.assertEqual(len(once.layers),len(twice.layers));self.assertEqual(once.layers[1].items[0].start,item['start'])
 
+    def test_source_note_text_takes_the_items_colour(self):
+        from app.services.source_graphics import render_source
+        from app.services.timeline_schema import Format
+        fmt=Format(width=640,height=360,fps=24)
+        def inks(colour):
+            item=source_note().model_copy(update={'color':colour})
+            pixels=np.asarray(render_source(item,fmt,1.0)).reshape(-1,4)
+            bright=pixels[(pixels[:,3]>200)&(pixels[:,:3].max(axis=1)>120)][:,:3]
+            return bright.mean(axis=0)
+        grey,amber=inks('#94a3b8'),inks('#ddb168')
+        self.assertGreater(grey[2],grey[0])  # Slate grey is bluish, not amber.
+        self.assertGreater(amber[0],amber[2])
+
     def test_source_note_and_roll_stay_on_gpu_and_match_ffmpeg(self):
         for make in (source_note,source_roll):
             worst,average=compare_gpu(make,'documentary');print(make.__name__,'GPU dB:',round(worst,2),round(average,2));self.assertGreaterEqual(worst,35)

@@ -61,8 +61,9 @@ def _draw_source(item,fmt,progress):
     size=max(18,least(fmt),round(item.size*fmt.height/1080));lines=wrapped(draw,item.text,size,width-2*pad,height-pad,max(18,least(fmt)))
     heights=[box[3]-box[1] for _,box,_ in lines];gap=max(1,round(fmt.height*.003));total=sum(heights)+gap*(len(lines)-1);y=top+(height-total)/2
     draw.rounded_rectangle((left,top,left+width,top+height),radius=pad,fill=(17,20,25,220))
+    colour=(item.color or '#ddb168').lstrip('#');ink=(*(int(colour[i:i+2],16) for i in (0,2,4)),255)  # The item's own colour (default: the documentary amber).
     for (font,box,shown),h in zip(lines,heights):
-        draw.text((left+pad-box[0],y-box[1]),shown,font=font,fill=(221,177,104,255));y+=h+gap
+        draw.text((left+pad-box[0],y-box[1]),shown,font=font,fill=ink);y+=h+gap
     return image
 
 def render_source(item,fmt,progress):return _smooth(_draw_source,item,fmt,progress)
