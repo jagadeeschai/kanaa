@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Hourglass, MoveLeft, MoveRight } from 'lucide-react';
+import { Hourglass, MoveLeft, MoveRight, Sparkles } from 'lucide-react';
 import { t } from '../i18n';
 import type { Timeline } from '../timeline/model';
 import { mainLayer } from '../timeline/model';
@@ -22,9 +22,23 @@ export default function DocumentarySoundPanel() {
       change(result as Timeline);
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
+  const popped = timeline.layers.some((layer) => layer.id.startsWith('reveal-sounds'));
+  const pops = async (off: boolean) => {
+    setBusy(true); setError('');
+    try {
+      const response = await fetch('/api/documentary/reveal-sounds', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ timeline, off }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.detail);
+      change(result as Timeline);
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  };
   return <section className="ed-add ed-narrate" aria-label={t('Documentary sound')}><h3 className="ed-sub">{t('Documentary sound')}</h3>
     <fieldset disabled={busy}>
       <label className="ed-check"><input type="checkbox" checked={timeline.documentary_sound?.enabled ?? false} onChange={(event) => void run('sounds', event.target.checked)}/>{t('Soft whoosh on chapters and big graphics')}</label>
+      <div className="ed-narrate-actions">
+        <button className={`ed-button ${popped ? 'on' : ''}`} aria-pressed={popped} onClick={() => void pops(false)}><Sparkles size={14}/>{t(popped ? 'Place the pops again' : 'Soft pop as each step appears')}</button>
+        <button className="ed-button" disabled={!popped} onClick={() => void pops(true)}>{t('Remove the pops')}</button>
+      </div>
       <ValueSlider label="Lead, trail or pause" value={seconds} min={0.1} max={3} step={0.1} defaultValue={0.4} decimals={1} unit=" s" onChange={setSeconds}/>
       <p className="ed-tip">{t(picture ? 'Narration can start before this picture (J cut) or carry on after it (L cut).' : number ? 'A silent beat holds the picture before this number; the sound waits too.' : 'Select a main-track picture for a J or L cut, or a count-up number for a silent beat.')}</p>
       <div className="ed-narrate-actions">

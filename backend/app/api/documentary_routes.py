@@ -46,3 +46,18 @@ def light_explainer(body:Light):
         Timeline.model_validate(lit)
         return lit
     except ValueError as exc:raise HTTPException(400,str(exc)) from None
+
+class Reveal(BaseModel):
+    timeline:dict
+    off:bool=False
+
+@router.post('/documentary/reveal-sounds')
+def reveal_sounds(body:Reveal):
+    """A soft pop as each step, box or line of a graphic appears (reveal_sounds.py)."""
+    from app.services.reveal_sounds import place
+    try:
+        Timeline.model_validate(body.timeline)
+        placed=place(body.timeline,body.off)
+        Timeline.model_validate(placed)
+        return placed
+    except ValueError as exc:raise HTTPException(400,str(exc)) from None

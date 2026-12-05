@@ -63,3 +63,14 @@ def register(server, api, timeline_of, save, CHANGES) -> None:
         after = light(before, colour, strength, off)
         save(project_id, before, after, 'Lights off' if off else 'Lit the explainer')
         return {'backlights': sum(len(layer['items']) for layer in after['layers'] if layer['id'].startswith('backlights')), 'finish': after.get('finish')}
+
+    @server.tool(annotations=CHANGES)
+    def reveal_sounds(project_id: int, off: bool = False) -> dict:
+        """Places a soft pop as each step of a step list, each box of a diagram and each line of a code graphic appears,
+        on its own 'Reveal sounds' layer (ordinary clips: move, turn down or delete them). Again places them afresh;
+        off=true removes them. Steps that appear with their graphic are skipped when the documentary whoosh is on."""
+        from app.services.reveal_sounds import PREFIX, place
+        before = timeline_of(project_id)
+        after = place(before, off)
+        save(project_id, before, after, 'Reveal sounds off' if off else 'Added reveal sounds')
+        return {'pops': sum(len(layer['items']) for layer in after['layers'] if layer['id'].startswith(PREFIX))}

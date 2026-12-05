@@ -1236,4 +1236,8 @@ export const TAMIL: Record<string, string> = {
   'Hide pacing strip': 'வேகப் பட்டையை மறை',
   'Pacing': 'வேகம்',
   'Slow clip': 'மெதுவான கிளிப்',
+  'No icon': 'சின்னம் இல்லை', 'Server': 'சர்வர்', 'Lock': 'பூட்டு', 'Shield': 'கேடயம்', 'Key': 'சாவி', 'Clock': 'கடிகாரம்',
+  'Chart': 'விளக்கப்படம்', 'Share': 'பகிர்வு', 'Search': 'தேடல்', 'Snowflake': 'பனித்துகள்', 'Money': 'பணம்',
+  'Floating cards': 'மிதக்கும் அட்டைகள்', 'Modern (Inter)': 'நவீனம் (Inter)',
+  'Soft pop as each step appears': 'ஒவ்வொரு படியும் தோன்றும்போது மென்மையான ஒலி', 'Place the pops again': 'ஒலிகளை மீண்டும் வை', 'Remove the pops': 'ஒலிகளை நீக்கு',
 };

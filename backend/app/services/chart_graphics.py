@@ -86,9 +86,12 @@ def _partial(points: list[tuple[int, int]], progress: float) -> list[tuple[int, 
     return shown
 
 
-def _font(text: str, size: int):
+LATIN = {'bold': 'Inter-Bold.ttf', 'semi': 'Inter-SemiBold.ttf', 'regular': 'Inter-Regular.ttf'}  # Clean, Helvetica-like.
+
+
+def _font(text: str, size: int, weight: str = 'bold'):
     from app.services.board_graphics import HANDWRITING, handwriting
-    name = HANDWRITING if handwriting() else 'Arima-Bold.ttf' if any('஀' <= char <= '௿' for char in text) else 'NotoSans-Bold.ttf'
+    name = HANDWRITING if handwriting() else 'Arima-Bold.ttf' if any('஀' <= char <= '௿' for char in text) else LATIN[weight]
     path = Path(__file__).parents[1] / 'assets' / 'fonts' / name
     return ImageFont.truetype(str(path), max(8, size), layout_engine=ImageFont.Layout.RAQM)
 
@@ -108,14 +111,14 @@ def least(fmt: Format) -> int:
     return max(9, round(fmt.height * .028))
 
 
-def _fit(draw, text: str, size: int, width: int, height: int, smallest: int = 8):
+def _fit(draw, text: str, size: int, width: int, height: int, smallest: int = 8, weight: str = 'bold'):
     """Shrink to fit, but not below `smallest`; past that, end in an ellipsis on a whole letter."""
-    size = max(smallest, size); shown = text; font = _font(shown, size); box = draw.textbbox((0, 0), shown, font=font)
+    size = max(smallest, size); shown = text; font = _font(shown, size, weight); box = draw.textbbox((0, 0), shown, font=font)
     while size > smallest and (box[2] - box[0] > width or box[3] - box[1] > height):
-        size -= 1; font = _font(shown, size); box = draw.textbbox((0, 0), shown, font=font)
+        size -= 1; font = _font(shown, size, weight); box = draw.textbbox((0, 0), shown, font=font)
     letters = clusters(text)
     while len(letters) > 1 and box[2] - box[0] > width:
-        letters.pop(); shown = ''.join(letters).rstrip() + '…'; font = _font(shown, size); box = draw.textbbox((0, 0), shown, font=font)
+        letters.pop(); shown = ''.join(letters).rstrip() + '…'; font = _font(shown, size, weight); box = draw.textbbox((0, 0), shown, font=font)
     return font, box, shown
 
 

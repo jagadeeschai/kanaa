@@ -48,6 +48,16 @@ class CameraTools(unittest.TestCase):
         self.assertEqual(made['backlights'], 1)
         self.assertEqual(self.tools['light_explainer'](1, off=True)['backlights'], 0)
 
+    def test_reveal_sounds(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        self.timeline['layers'][1]['items'] = [{'id': 'g', 'start': 1, 'length': 6, 'text': 'Steps', 'graphic': {'kind': 'step-list', 'from': [.5, .5], 'to': [.5, .5], 'steps': ['A', 'B'], 'step_times': [0, 2]}}]
+        with tempfile.TemporaryDirectory() as folder, patch('app.services.sound_effect_service.settings') as settings:
+            settings.data_dir = Path(folder)
+            self.assertEqual(self.tools['reveal_sounds'](1)['pops'], 2)
+            self.assertEqual(self.tools['reveal_sounds'](1, off=True)['pops'], 0)
+
 
 if __name__ == '__main__':
     unittest.main()

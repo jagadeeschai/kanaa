@@ -598,6 +598,8 @@ class DiagramNode(Strict):
     h: float = Field(default=0.14, ge=0.06, le=1)
     shape: Literal['box', 'round', 'cylinder', 'cloud', 'person'] = 'box'
     step: int = Field(default=0, ge=0, le=7)
+    icon: Optional[Literal['database', 'lock', 'shield', 'cloud', 'key', 'user', 'clock', 'server', 'layers', 'bolt', 'gear', 'chart', 'share', 'search', 'snowflake', 'globe', 'money', 'code']] = None  # A line icon beside the words.
+    color: Optional[str] = Field(default=None, pattern=r'^#[0-9a-fA-F]{6}$')  # Floating cards: the box's own colour.
 
 
 class DiagramEdge(Strict):
@@ -614,7 +616,7 @@ class DiagramEdge(Strict):
 class ExplainerGraphic(Strict):
     """Editable explainer artwork; every coordinate is a share of the output frame."""
     kind: Literal['arrow-straight', 'arrow-curved', 'circle', 'box', 'callout', 'spotlight', 'backlight', 'outline', 'lower-third', 'count-up', 'chapter-card', 'bar-chart', 'line-chart', 'pie-chart', 'step-list', 'timeline-bar', 'icon', 'compare-divider', 'map', 'source', 'visualizer', 'diagram', 'code']
-    style: Literal['clean', 'hand-drawn', 'neon', 'documentary', 'dark-band', 'bold-colour', 'chalkboard', 'whiteboard'] = 'clean'
+    style: Literal['clean', 'hand-drawn', 'neon', 'documentary', 'dark-band', 'bold-colour', 'chalkboard', 'whiteboard', 'cards'] = 'clean'
     from_: Tuple[float, float] = Field(alias='from')
     to: Tuple[float, float]
     width: float = Field(default=0.24, ge=0.03, le=1)
@@ -644,7 +646,7 @@ class ExplainerGraphic(Strict):
     highlight_current: bool = True
     points: Optional[List[TimelinePoint]] = Field(default=None, min_length=2, max_length=8)
     timeline_vertical: bool = False
-    icon: Literal['pin', 'warning', 'tick', 'cross', 'question', 'star', 'heart', 'trend-up', 'trend-down'] = 'pin'
+    icon: Literal['pin', 'warning', 'tick', 'cross', 'question', 'star', 'heart', 'trend-up', 'trend-down', 'database', 'lock', 'shield', 'cloud', 'key', 'user', 'clock', 'server', 'layers', 'bolt', 'gear', 'chart', 'share', 'search', 'snowflake', 'globe', 'money', 'code'] = 'pin'
     icon_badge: bool = False
     # Before / after split: the divider and labels are drawn here; `compare_clip` (an overlay clip) shows only to its right.
     compare_clip: Optional[str] = Field(default=None, min_length=1, max_length=64)

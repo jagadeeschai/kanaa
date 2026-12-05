@@ -11,7 +11,9 @@ from bisect import bisect_right
 
 from PIL import Image, ImageDraw
 
+from app.services.card_graphics import STYLE as CARDS, card, colour_of, tint
 from app.services.chart_graphics import _fit, _font, _frame, _smooth, least
+from app.services.icon_graphics import draw_icon
 from app.services.timeline_schema import Format, Text
 
 BUILD_SECONDS = 0.6   # How long a step takes to appear: boxes fade in, arrows draw on.
@@ -122,6 +124,8 @@ def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
     line = max(2, round(fmt.height * 0.0035))
     small = least(fmt)
     nodes = {n.id: n for n in graphic.diagram_nodes or []}
+    cards = graphic.style == CARDS
+    hue = {n.id: colour_of(index, n.color) for index, n in enumerate(graphic.diagram_nodes or [])}
     rects = {n.id: (left + (n.x - n.w / 2) * width_px, top + (n.y - n.h / 2) * height_px,
                     left + (n.x + n.w / 2) * width_px, top + (n.y + n.h / 2) * height_px) for n in nodes.values()}
     from app.services.board_graphics import STYLES
@@ -143,7 +147,7 @@ def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
         start = _edge_point(a, ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2))
         end = _edge_point(b, ((a[0] + a[2]) / 2, (a[1] + a[3]) / 2))
         tip = (start[0] + (end[0] - start[0]) * amount, start[1] + (end[1] - start[1]) * amount)
-        colour = accent if edge.step == step else main[:3] + (215,)
+        colour = (hue[edge.target] + (235,)) if cards else accent if edge.step == step else main[:3] + (215,)
         if edge.dashed:
             length = math.dist(start, tip)
             dash = max(6, line * 4)
@@ -180,13 +184,13 @@ def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
     def label(edge, amount, start, end):  # An arrow's word, drawn after the boxes.
         alpha = min(1.0, (amount - 0.6) / 0.4)
         mid = ((start[0] + end[0]) / 2, (start[1] + end[1]) / 2)
-        font, box, text = _fit(draw, edge.label, max(small, round(fmt.height * 0.022)), width_px * 0.4, fmt.height * 0.05, small)
+        font, box, text = _fit(draw, edge.label, max(small, round(fmt.height * 0.022)), width_px * 0.4, fmt.height * 0.05, small, 'semi')
         tw, th = box[2] - box[0], box[3] - box[1]
         pad = max(4, round(fmt.height * 0.006))
         layer = Image.new('RGBA', image.size)
         pen = ImageDraw.Draw(layer)
         if not board:
-            pen.rounded_rectangle((mid[0] - tw / 2 - pad, mid[1] - th / 2 - pad, mid[0] + tw / 2 + pad, mid[1] + th / 2 + pad), radius=pad, fill=(12, 14, 18, 225))
+            pen.rounded_rectangle((mid[0] - tw / 2 - pad, mid[1] - th / 2 - pad, mid[0] + tw / 2 + pad, mid[1] + th / 2 + pad), radius=pad, fill=(12, 14, 18, 225), outline=(hue[edge.target] + (220,)) if cards else None, width=max(1, line // 2))
         lift = th * .9 if board else 0  # On a board the words sit just above the line.
         pen.text((mid[0] - tw / 2 - box[0], mid[1] - th / 2 - box[1] - lift), text, font=font, fill=words if board else (255, 255, 255, 255))
         if alpha < 1:
@@ -216,7 +220,12 @@ def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
         lift = (1 - amount) * fmt.height * 0.01
         rect = (rect[0], rect[1] + lift, rect[2], rect[3] + lift)
         outline = accent if node.step == step else main
-        _shape(pen, node, rect, fill, outline, max(2, round(line * 0.9)))
+        left_in = 0.0
+        if cards:  # A lit card in the box's own colour, glowing while it is the step being talked about.
+            left_in = card(layer, rect, hue[node.id], node.step == step, max(2, round(line * 0.9)), node.shape == 'round')
+            pen = ImageDraw.Draw(layer)
+        else:
+            _shape(pen, node, rect, fill, outline, max(2, round(line * 0.9)))
         if board and node.shape in ('box', 'round'):
             # Redraw the outline by hand (a slight wobble), over the clean one drawn transparent.
             from app.services.explainer_graphics import _wobble
@@ -226,22 +235,32 @@ def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
             layer = Image.new('RGBA', image.size)
             pen = ImageDraw.Draw(layer)
             pen.line(_wobble([(round(x), round(y)) for x, y in ring], max(1.2, line * .4)), fill=outline, width=max(2, round(line * 0.9)), joint='curve')
-        inner_w = (rect[2] - rect[0]) * (0.62 if node.shape == 'person' else 0.86)
-        inner_x = rect[0] + (rect[2] - rect[0]) * (0.34 if node.shape == 'person' else 0.07)
+        inner_w = (rect[2] - rect[0]) * (0.62 if node.shape == 'person' and not cards else 0.86)
+        inner_x = rect[0] + (rect[2] - rect[0]) * (0.34 if node.shape == 'person' and not cards else 0.07)
         box_h = rect[3] - rect[1]
-        sub_font, sub_lines = _wrap(pen, node.sub, max(small, round(box_h * 0.2)), inner_w, box_h * 0.42, small) if node.sub else (None, [])
+        if node.icon:  # The icon on the left, the words in the room to its right.
+            gap = (rect[2] - rect[0]) * .05
+            size = min(box_h * .46, (rect[2] - rect[0]) * .2)
+            icon_x = rect[0] + left_in + gap
+            draw_icon(pen, node.icon, icon_x, (rect[1] + rect[3]) / 2 - size / 2, size, (hue[node.id] + (255,)) if cards else outline)
+            inner_x = icon_x + size + gap * .8
+            inner_w = rect[2] - gap - inner_x
+        elif left_in:
+            inner_x, inner_w = inner_x + left_in / 2, inner_w - left_in / 2
+        sub_font, sub_lines = _wrap(pen, node.sub, max(small, round(box_h * (0.17 if cards else 0.2))), inner_w, box_h * 0.42, small) if node.sub else (None, [])
         two = len(sub_lines) > 1
         label_h = box_h * (0.36 if two else 0.46 if node.sub else 0.62)
-        font, box, text = _fit(pen, node.label, max(small, round(box_h * 0.3)), inner_w, label_h, small)
+        font, box, text = _fit(pen, node.label, max(small, round(box_h * (0.27 if cards else 0.3))), inner_w, label_h, small, 'semi')
+        left = cards and bool(node.icon)  # Beside an icon the words line up on its right, as in an app.
         tw, th = box[2] - box[0], box[3] - box[1]
         cy = rect[1] + box_h * (0.28 if two else 0.38 if node.sub else 0.5)
-        pen.text((inner_x + (inner_w - tw) / 2 - box[0], cy - th / 2 - box[1]), text, font=font, fill=words)
+        pen.text((inner_x + (0 if left else (inner_w - tw) / 2) - box[0], cy - th / 2 - box[1]), text, font=font, fill=words)
         if sub_lines:
             step_h = max(b[3] - b[1] for _, b in sub_lines) * 1.25
             y = rect[1] + box_h * (0.68 if two else 0.72) - step_h * (len(sub_lines) - 1) / 2
             for words_line, box in sub_lines:
                 tw, th = box[2] - box[0], box[3] - box[1]
-                pen.text((inner_x + (inner_w - tw) / 2 - box[0], y - th / 2 - box[1]), words_line, font=_font(words_line, sub_font.size), fill=quiet)
+                pen.text((inner_x + (0 if left else (inner_w - tw) / 2) - box[0], y - th / 2 - box[1]), words_line, font=_font(words_line, sub_font.size, 'regular'), fill=(tint(hue[node.id], (255, 255, 255), .55) + (255,)) if cards else quiet)
                 y += step_h
         if amount < 1:
             layer.putalpha(layer.getchannel('A').point(lambda v: round(v * amount)))
@@ -254,10 +273,10 @@ def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
     return image
 
 
-def _wrap(draw, text: str, size: int, width: float, height: float, smallest: int):
+def _wrap(draw, text: str, size: int, width: float, height: float, smallest: int, weight: str = 'regular'):
     """A box's second line, kept whole: on one line if it fits at a readable size, else broken in two (at a ' · ' if it
     has one, else at a space) as evenly as can be; only past that does it end in an ellipsis. (font, [(line, box)])."""
-    font, box, shown = _fit(draw, text, size, width, height, max(smallest, round(size * .85)))
+    font, box, shown = _fit(draw, text, size, width, height, max(smallest, round(size * .75)), weight)
     joiner = ' · ' if ' · ' in text else ' '
     parts = text.split(joiner)
     if shown == text or len(parts) < 2:
@@ -266,11 +285,11 @@ def _wrap(draw, text: str, size: int, width: float, height: float, smallest: int
                          key=lambda pair: abs(len(pair[0]) - len(pair[1])))
     size = max(smallest, size)
     while size > smallest:
-        boxes = [draw.textbbox((0, 0), line, font=_font(line, size)) for line in (first, second)]
+        boxes = [draw.textbbox((0, 0), line, font=_font(line, size, weight)) for line in (first, second)]
         if max(b[2] - b[0] for b in boxes) <= width and sum(b[3] - b[1] for b in boxes) * 1.25 <= height:
             break
         size -= 1
-    fitted = [_fit(draw, line, size, width, height / 2, size) for line in (first, second)]
+    fitted = [_fit(draw, line, size, width, height / 2, size, weight) for line in (first, second)]
     return fitted[0][0], [(line, box) for _, box, line in fitted]
 
 

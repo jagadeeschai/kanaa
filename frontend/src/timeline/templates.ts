@@ -18,7 +18,7 @@ const fade = (duration: number) => ({ preset: 'fade' as const, duration });
 /** English fonts are this Mac's own; Tamil ones are bundled with Kanaa (`file`), so the editor can show them too. */
 export type FontChoice = { family: string; label: string; file?: string };
 export const ENGLISH_FONTS: FontChoice[] = [
-  { family: 'Noto Sans', label: 'Standard' }, { family: 'Futura', label: 'Futura' }, { family: 'Gill Sans', label: 'Gill Sans' }, { family: 'Optima', label: 'Optima' },
+  { family: 'Noto Sans', label: 'Standard' }, { family: 'Inter', label: 'Modern (Inter)', file: 'Inter-Bold.ttf' }, { family: 'Futura', label: 'Futura' }, { family: 'Gill Sans', label: 'Gill Sans' }, { family: 'Optima', label: 'Optima' },
   { family: 'DIN Condensed', label: 'DIN Condensed' }, { family: 'Impact', label: 'Impact' }, { family: 'Didot', label: 'Didot' }, { family: 'Bodoni 72', label: 'Bodoni' },
   { family: 'Baskerville', label: 'Baskerville' }, { family: 'Georgia', label: 'Georgia' }, { family: 'Rockwell', label: 'Rockwell' }, { family: 'American Typewriter', label: 'Typewriter' },
   { family: 'Copperplate', label: 'Copperplate' }, { family: 'Snell Roundhand', label: 'Script' }, { family: 'SignPainter', label: 'Sign painter' },

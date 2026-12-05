@@ -235,7 +235,7 @@ def _render(item: Text, fmt: Format, target: Path, progress: float = 1) -> None:
             shown = min(1, (q-.25)/.75); opacity = round(255*shown); slide = round((1-shown)*panel_w*.1)
             # Full screen: a title, about a third of the panel tall (Text size scales it); a corner card uses Text size as is.
             # Either way it shrinks until it fits the panel, so a long chapter name never runs off.
-            face = 'Arima-Bold.ttf' if _tamil(item.text) else 'NotoSans-Bold.ttf'
+            face = 'Arima-Bold.ttf' if _tamil(item.text) else 'Inter-Bold.ttf'
             size = round(panel_h * .3 * item.size / 44) if full else round(item.size * fmt.height / 1080)
             size = max(12, size); font = _font(face, size)
             bounds = draw.textbbox((0, 0), item.text, font=font)
@@ -250,8 +250,8 @@ def _render(item: Text, fmt: Format, target: Path, progress: float = 1) -> None:
         number = f'{graphic.prefix}{format_count(value, graphic.indian_grouping, graphic.tamil_numerals)}{graphic.suffix}'
         label = graphic.label or ''
         number_size = max(22, round(item.size * 1.45 * fmt.height / 1080)); label_size = max(12, round(number_size * .42))
-        font_name = 'Arima-Bold.ttf' if graphic.tamil_numerals or _tamil(number + label) else 'NotoSans-Bold.ttf'
-        number_font, label_font = _font(font_name, number_size), _font('Arima-Bold.ttf' if _tamil(label) else 'NotoSans-Bold.ttf', label_size)
+        font_name = 'Arima-Bold.ttf' if graphic.tamil_numerals or _tamil(number + label) else 'Inter-Bold.ttf'
+        number_font, label_font = _font(font_name, number_size), _font('Arima-Bold.ttf' if _tamil(label) else 'Inter-Bold.ttf', label_size)
         number_box = draw.textbbox((0, 0), number, font=number_font); label_box = draw.textbbox((0, 0), label or ' ', font=label_font)
         pad = max(8, round(fmt.height * .018))
         room = fmt.width * .9 - 2 * pad
@@ -259,7 +259,7 @@ def _render(item: Text, fmt: Format, target: Path, progress: float = 1) -> None:
             # A long label (or a big number) shrinks with its number, so the whole panel stays inside the frame.
             factor = room / max(number_box[2], label_box[2])
             number_size = max(8, int(number_size * factor)); label_size = max(6, int(label_size * factor))
-            number_font, label_font = _font(font_name, number_size), _font('Arima-Bold.ttf' if _tamil(label) else 'NotoSans-Bold.ttf', label_size)
+            number_font, label_font = _font(font_name, number_size), _font('Arima-Bold.ttf' if _tamil(label) else 'Inter-Bold.ttf', label_size)
             number_box = draw.textbbox((0, 0), number, font=number_font); label_box = draw.textbbox((0, 0), label or ' ', font=label_font)
         tw = max(number_box[2], label_box[2]); th = number_box[3] - number_box[1] + (label_box[3] - label_box[1] if label else 0) + round(label_size * .35)
         x0 = round(min(fmt.width - tw - pad * 2, max(pad * 2, b[0] - tw / 2))); y0 = round(min(fmt.height - th - pad * 2, max(pad * 2, b[1] - th / 2)))
@@ -271,9 +271,9 @@ def _render(item: Text, fmt: Format, target: Path, progress: float = 1) -> None:
         if label: draw.text((x0 + (tw-label_box[2])/2, y0 + number_box[3]-number_box[1] + round(label_size*.35)-label_box[1]), label, font=label_font, fill=ink)
     elif graphic.kind == 'lower-third':
         name_size = max(16, round(item.size * fmt.height / 1080)); role_size = max(12, round(name_size * .58))
-        name_font = _font('Arima-Bold.ttf' if _tamil(item.text) else 'NotoSans-Bold.ttf', name_size)
+        name_font = _font('Arima-Bold.ttf' if _tamil(item.text) else 'Inter-Bold.ttf', name_size)
         role_text = graphic.role or ''
-        role_font = _font('Arima-Bold.ttf' if _tamil(role_text) else 'NotoSans-Bold.ttf', role_size)
+        role_font = _font('Arima-Bold.ttf' if _tamil(role_text) else 'Inter-Bold.ttf', role_size)
         name_box = draw.textbbox((0, 0), item.text or ' ', font=name_font)
         role_box = draw.textbbox((0, 0), role_text, font=role_font) if role_text else (0, 0, 0, 0)
         gap = round(name_size * .25) if role_text else 0
@@ -361,7 +361,7 @@ def _render(item: Text, fmt: Format, target: Path, progress: float = 1) -> None:
         stroke([a, b], line_progress)
         if progress > .58:
             opacity = round(255 * min(1, (progress - .58) / .42))
-            font = _font('Arima-Bold.ttf' if _tamil(item.text) else 'NotoSans-Bold.ttf', max(16, round(item.size * fmt.height / 1080)))
+            font = _font('Arima-Bold.ttf' if _tamil(item.text) else 'Inter-Bold.ttf', max(16, round(item.size * fmt.height / 1080)))
             padding = max(8, round(fmt.height * .012)); bounds = draw.textbbox((0, 0), item.text or ' ', font=font)
             tw, th = bounds[2] - bounds[0], bounds[3] - bounds[1]
             # Prefer the right of the pointer, flip to the left at the edge, and clamp vertically.

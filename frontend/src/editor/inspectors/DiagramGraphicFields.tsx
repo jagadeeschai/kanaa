@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { t } from '../../i18n';
 import KanaaSelect from '../../components/KanaaSelect';
-import type { DiagramEdge, DiagramNode, TextItem } from '../../timeline/model';
+import type { DiagramEdge, DiagramNode, TechIcon, TextItem } from '../../timeline/model';
 import { diagramSteps } from '../../timeline/diagram';
 import { useEditor } from '../state/EditorContext';
 import { ValueSlider } from '../controls';
@@ -13,6 +13,13 @@ const SHAPES: { id: NonNullable<DiagramNode['shape']>; label: string }[] = [
   { id: 'box', label: 'Box' }, { id: 'round', label: 'Rounded' }, { id: 'cylinder', label: 'Database' }, { id: 'cloud', label: 'Cloud' }, { id: 'person', label: 'Person' },
 ];
 const STEPS = Array.from({ length: 8 }, (_, n) => n);
+const ICONS: { id: TechIcon; label: string }[] = [
+  { id: 'database', label: 'Database' }, { id: 'server', label: 'Server' }, { id: 'cloud', label: 'Cloud' }, { id: 'layers', label: 'Layers' },
+  { id: 'lock', label: 'Lock' }, { id: 'shield', label: 'Shield' }, { id: 'key', label: 'Key' }, { id: 'user', label: 'Person' },
+  { id: 'clock', label: 'Clock' }, { id: 'bolt', label: 'Speed' }, { id: 'gear', label: 'Settings' }, { id: 'chart', label: 'Chart' },
+  { id: 'share', label: 'Share' }, { id: 'search', label: 'Search' }, { id: 'snowflake', label: 'Snowflake' }, { id: 'globe', label: 'World' },
+  { id: 'money', label: 'Money' }, { id: 'code', label: 'Code' },
+];
 
 /** Boxes and arrows of a diagram, each with the step it appears in; steps timed to the playhead like a step list. */
 export function DiagramGraphicFields({ text, onChange }: { text: TextItem; onChange: (changes: Partial<TextItem>, group?: string) => void }) {
@@ -39,6 +46,7 @@ export function DiagramGraphicFields({ text, onChange }: { text: TextItem; onCha
         <button className="ed-icon small" aria-label={t('Remove box')} disabled={nodes.length < 2} onClick={() => setNodes(nodes.filter((_, j) => j !== i))}><X size={14}/></button>
         {open === n.id && <div className="ed-diagram-more">
           <input className="ed-text" aria-label={t('Second line')} placeholder={t('Second line')} value={n.sub ?? ''} maxLength={60} onChange={(event) => node(i, { sub: event.target.value || null }, `diagram-sub-${n.id}`)}/>
+          <KanaaSelect aria-label={t('Icon')} value={n.icon ?? ''} onChange={(event) => node(i, { icon: (event.target.value || null) as TechIcon | null })}><option value="">{t('No icon')}</option>{ICONS.map((icon) => <option key={icon.id} value={icon.id}>{t(icon.label)}</option>)}</KanaaSelect>
           <KanaaSelect aria-label={t('Shape')} value={n.shape ?? 'box'} onChange={(event) => node(i, { shape: event.target.value as DiagramNode['shape'] })}>{SHAPES.map((s) => <option key={s.id} value={s.id}>{t(s.label)}</option>)}</KanaaSelect>
           <ValueSlider label={t('Across')} value={n.x} min={0} max={1} step={.01} defaultValue={.5} factor={100} unit="%" onChange={(x, group) => node(i, { x }, group)}/>
           <ValueSlider label={t('Down')} value={n.y} min={0} max={1} step={.01} defaultValue={.5} factor={100} unit="%" onChange={(y, group) => node(i, { y }, group)}/>
