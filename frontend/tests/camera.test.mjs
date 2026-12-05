@@ -39,7 +39,7 @@ test('the timeline as it plays has the camera made into moves', () => {
 test('one-click moves match camera.py', () => {
   assert.deepEqual(cameraPreset('drift', 20, [1, 6, 12.5]).keyframes.x.map((k) => [k.t, k.v > 0]), [[0, false], [6, true], [12.5, false], [20, true]]);
   assert.equal(cameraPreset('off', 20), null);
-  assert.equal(cameraPreset('push', 10).keyframes.zoom[1].v, 1.12);
+  assert.equal(cameraPreset('push', 10).keyframes.zoom[1].v, 1.08);
 });
 
 test('depth names', () => {

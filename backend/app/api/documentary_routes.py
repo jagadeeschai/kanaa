@@ -29,3 +29,20 @@ def edit(body:Edit):
         effect=use('kanaa-whoosh')
         return {**body.timeline,'documentary_sound':{'enabled':body.enabled,**{k:effect[k] for k in ('asset_id','duration','peak')}}}
     except ValueError as exc:raise HTTPException(400,str(exc)) from None
+
+class Light(BaseModel):
+    timeline:dict
+    colour:str=Field(default='#3aa3c9',pattern=r'^#[0-9a-fA-F]{6}$')
+    strength:float=Field(default=.55,ge=.1,le=.95,allow_inf_nan=False)
+    off:bool=False
+
+@router.post('/documentary/light')
+def light_explainer(body:Light):
+    """Light the explainer (lighting.py): a finish over it all and a backlight behind each big graphic, or off."""
+    from app.services.lighting import light
+    try:
+        Timeline.model_validate(body.timeline)
+        lit=light(body.timeline,body.colour,body.strength,body.off)
+        Timeline.model_validate(lit)
+        return lit
+    except ValueError as exc:raise HTTPException(400,str(exc)) from None

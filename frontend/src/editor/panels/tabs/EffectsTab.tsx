@@ -92,7 +92,7 @@ export function EffectsTabParts() {
     {!all && <SubTabs label="Effect tools" tabs={tabs} part={part} onChoose={choose}/>}
     {(all || part === 'overlays') && <EffectsTabSection3/>}
     {(all || part === 'looks') && <EffectsTabSection2/>}
-    {(all ? 'camera depth parallax'.includes(effectNeedle) : part === 'camera') && <CameraPanel/>}
+    {(all ? 'camera depth parallax light backlight vignette'.includes(effectNeedle) : part === 'camera') && <CameraPanel/>}
     {!all && part === 'music' && <VisualiserPanel/>}
     {(all || part === 'privacy') && <EffectsTabSection5/>}
     <EffectsTabSection4/>

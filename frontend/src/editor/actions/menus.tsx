@@ -167,6 +167,7 @@ export function createEditorMenuActions(getInput: () => Input) {
       { label: 'Source footnote', onSelect: () => addExplainerGraphic('source', at) },
       'divider',
       { label: 'Spotlight', onSelect: () => addExplainerGraphic('spotlight', at) },
+      { label: 'Backlight', onSelect: () => addExplainerGraphic('backlight', at) },
       { label: 'Glow outline around this', onSelect: () => { void addGlowOutline(at); } },
     ] }, { label: 'Blur this spot', onSelect: () => addBlurBox('blur', at) }, { label: 'Pixelate this spot', onSelect: () => addBlurBox('pixelate', at) }, { label: 'Blur all faces in this clip', disabled: Boolean(faceJob), onSelect: () => { void blurFaces(); } });
     if (followTarget && ownBox() && !followJob) items.push('divider', { label: selectedBlur ? 'Follow what is under this blur' : 'Follow what is under this', onSelect: () => { void followHere('start'); } });

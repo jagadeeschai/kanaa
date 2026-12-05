@@ -135,16 +135,16 @@ def preset(name: str, length: float, cuts: list[float] | None = None, depth_blur
         return None
     end = round(length, 6)
     if name == 'push':
-        keys = {'zoom': [{'t': 0, 'v': 1, 'ease': 'easeInOut'}, {'t': end, 'v': 1.12, 'ease': 'linear'}]}
+        keys = {'zoom': [{'t': 0, 'v': 1, 'ease': 'easeInOut'}, {'t': end, 'v': 1.08, 'ease': 'linear'}]}
     elif name in ('left', 'right'):
         sign = -1 if name == 'left' else 1
-        keys = {'x': [{'t': 0, 'v': -0.04 * sign, 'ease': 'easeInOut'}, {'t': end, 'v': 0.04 * sign, 'ease': 'linear'}],
-                'zoom': [{'t': 0, 'v': 1.04, 'ease': 'linear'}, {'t': end, 'v': 1.04, 'ease': 'linear'}]}
+        keys = {'x': [{'t': 0, 'v': -0.02 * sign, 'ease': 'easeInOut'}, {'t': end, 'v': 0.02 * sign, 'ease': 'linear'}],
+                'zoom': [{'t': 0, 'v': 1.03, 'ease': 'linear'}, {'t': end, 'v': 1.03, 'ease': 'linear'}]}
     elif name == 'drift':
         marks = sorted({0.0, *(round(c, 6) for c in (cuts or []) if 2 < c < end - 2), end})
         # Back and forth, turning at each cut where the change of direction is out of sight; gently in and out too.
-        x = [{'t': t, 'v': 0.035 * (-1 if n % 2 == 0 else 1), 'ease': 'easeInOut'} for n, t in enumerate(marks)]
-        zoom = [{'t': t, 'v': 1.03 if n % 2 == 0 else 1.09, 'ease': 'easeInOut'} for n, t in enumerate(marks)]
+        x = [{'t': t, 'v': 0.015 * (-1 if n % 2 == 0 else 1), 'ease': 'easeInOut'} for n, t in enumerate(marks)]
+        zoom = [{'t': t, 'v': 1.02 if n % 2 == 0 else 1.05, 'ease': 'easeInOut'} for n, t in enumerate(marks)]
         keys = {'x': x, 'zoom': zoom}
     else:
         raise ValueError('Choose push, left, right, drift or off.')

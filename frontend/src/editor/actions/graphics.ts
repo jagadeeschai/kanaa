@@ -41,7 +41,7 @@ export function createGraphicActions(getInput: () => Input) {
     if (!current) return;
     const id = newId();
     const text: TextItem = { id, start: at, length: 3, text: label, style: 'plain', position: 'center', color: colour, size: 44,
-      enter: { preset: graphic.kind === 'callout' || graphic.kind === 'icon' ? 'pop' : graphic.kind === 'visualizer' ? 'fade' : 'reveal', duration: graphic.kind === 'map' ? 1.6 : graphic.kind === 'spotlight' ? .8 : graphic.kind === 'visualizer' ? .4 : .65 },
+      enter: { preset: graphic.kind === 'callout' || graphic.kind === 'icon' ? 'pop' : graphic.kind === 'visualizer' ? 'fade' : 'reveal', duration: graphic.kind === 'map' ? 1.6 : graphic.kind === 'spotlight' || graphic.kind === 'backlight' ? .8 : graphic.kind === 'visualizer' ? .4 : .65 },
       ...(graphic.kind === 'lower-third' ? { exit: { preset: 'reveal' as const, duration: .45 } } : ['count-up', 'chapter-card', 'bar-chart', 'line-chart', 'pie-chart'].includes(graphic.kind) ? { exit: { preset: 'fade' as const, duration: .4 } } : {}), transform: REST_TRANSFORM, graphic };
     change(addGraphic(current, text, newId()));
     setSelectedId(id);
@@ -112,9 +112,9 @@ export function createGraphicActions(getInput: () => Input) {
     // Keep a useful arrow length at every edge instead of clamping a fixed top-left tail into a tiny line.
     const tailX = x < .28 ? Math.min(.96, x + .2) : x - .2;
     const tailY = y < .24 ? Math.min(.96, y + .16) : y - .16;
-    const spot = kind === 'spotlight';
-    place({ kind, style: HIGHLIGHTS.includes(kind) ? 'documentary' : 'clean', from: [tailX, tailY], to: [x, y], width: spot ? .3 : .25, height: spot ? .42 : .18, line_width: .006, ...(spot ? { dim: .6 } : {}) },
-      kind === 'callout' ? 'Type your label' : kind.replace('arrow-', '').replace('-', ' '), HIGHLIGHTS.includes(kind) ? '#f5c11b' : '#ffffff', now());
+    const spot = kind === 'spotlight' || kind === 'backlight';
+    place({ kind, style: HIGHLIGHTS.includes(kind) ? 'documentary' : 'clean', from: [tailX, tailY], to: [x, y], width: spot ? .3 : .25, height: spot ? .42 : .18, line_width: .006, ...(spot ? { dim: kind === 'backlight' ? .45 : .6 } : {}) },
+      kind === 'callout' ? 'Type your label' : kind.replace('arrow-', '').replace('-', ' '), kind === 'backlight' ? '#3aa3c9' : HIGHLIGHTS.includes(kind) ? '#f5c11b' : '#ffffff', now());
   };
 
   /** Glow outline: Click to choose finds the thing under the click in that moment's picture; its edge becomes the graphic. */

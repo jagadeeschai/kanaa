@@ -49,3 +49,15 @@ def register(server, api, timeline_of, save, CHANGES) -> None:
         layer['depth'] = value
         save(project_id, before, after, f'Depth of {layer.get("name") or layer_id}')
         return {'layer': layer_id, 'depth': value}
+
+
+    @server.tool(annotations=CHANGES)
+    def light_explainer(project_id: int, colour: str = '#3aa3c9', strength: float = 0.55, off: bool = False) -> dict:
+        """Lights a talk-over-graphics video like a modern documentary: a vignette, soft glow and grain over it all (never
+        weaker than set), and a soft backlight in `colour` behind each big graphic (step lists, diagrams, code, charts,
+        chapter cards), breathing gently while it stays. Again replaces the backlights; off=true removes them."""
+        from app.services.lighting import light
+        before = timeline_of(project_id)
+        after = light(before, colour, strength, off)
+        save(project_id, before, after, 'Lights off' if off else 'Lit the explainer')
+        return {'backlights': sum(len(layer['items']) for layer in after['layers'] if layer['id'].startswith('backlights')), 'finish': after.get('finish')}

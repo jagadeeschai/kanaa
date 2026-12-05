@@ -110,13 +110,13 @@ export function cameraPreset(name: CameraMove, length: number, cuts: number[] = 
   if (name === 'off' || length <= 0) return null;
   const end = round(length);
   let keyframes: Camera['keyframes'];
-  if (name === 'push') keyframes = { zoom: [{ t: 0, v: 1, ease: 'easeInOut' }, { t: end, v: 1.12, ease: 'linear' }] };
+  if (name === 'push') keyframes = { zoom: [{ t: 0, v: 1, ease: 'easeInOut' }, { t: end, v: 1.08, ease: 'linear' }] };
   else if (name === 'left' || name === 'right') {
     const sign = name === 'left' ? -1 : 1;
-    keyframes = { x: [{ t: 0, v: -0.04 * sign, ease: 'easeInOut' }, { t: end, v: 0.04 * sign, ease: 'linear' }], zoom: [{ t: 0, v: 1.04, ease: 'linear' }, { t: end, v: 1.04, ease: 'linear' }] };
+    keyframes = { x: [{ t: 0, v: -0.02 * sign, ease: 'easeInOut' }, { t: end, v: 0.02 * sign, ease: 'linear' }], zoom: [{ t: 0, v: 1.03, ease: 'linear' }, { t: end, v: 1.03, ease: 'linear' }] };
   } else {
     const marks = [...new Set([0, ...cuts.map(round).filter((c) => c > 2 && c < end - 2), end])].sort((a, b) => a - b);
-    keyframes = { x: marks.map((t, n) => ({ t, v: 0.035 * (n % 2 === 0 ? -1 : 1), ease: 'easeInOut' as Ease })), zoom: marks.map((t, n) => ({ t, v: n % 2 === 0 ? 1.03 : 1.09, ease: 'easeInOut' as Ease })) };
+    keyframes = { x: marks.map((t, n) => ({ t, v: 0.015 * (n % 2 === 0 ? -1 : 1), ease: 'easeInOut' as Ease })), zoom: marks.map((t, n) => ({ t, v: n % 2 === 0 ? 1.02 : 1.05, ease: 'easeInOut' as Ease })) };
   }
   return { move: name, zoom: 1, x: 0, y: 0, focus: 1, depth_blur: depthBlur, keyframes };
 }

@@ -341,6 +341,18 @@ def _render(item: Text, fmt: Format, target: Path, progress: float = 1) -> None:
         if graphic.style != 'clean':
             ring = [(round(b[0] + half_w * math.cos(-math.pi/2 + 2*math.pi*n/80)), round(b[1] + half_h * math.sin(-math.pi/2 + 2*math.pi*n/80))) for n in range(81)]
             stroke(ring)
+    elif graphic.kind == 'backlight':
+        # A soft light in the graphic's colour behind what is being explained, coming up as it enters; laid under the
+        # graphic, it lifts it off a dark background (light_explainer adds one behind each big graphic).
+        half_w, half_h = graphic.width * fmt.width / 2, graphic.height * fmt.height / 2
+        glow = Image.new('L', (fmt.width, fmt.height), 0)
+        ImageDraw.Draw(glow).ellipse((round(b[0]-half_w), round(b[1]-half_h), round(b[0]+half_w), round(b[1]+half_h)), fill=255)
+        glow = glow.filter(ImageFilter.GaussianBlur(max(4, min(half_w, half_h) * .4)))
+        alpha = (np.asarray(glow, np.float32) * graphic.dim * progress).round().astype(np.uint8)
+        light = Image.new('RGBA', (fmt.width, fmt.height), (*colour[:3], 0))
+        light.putalpha(Image.fromarray(alpha))
+        image = Image.alpha_composite(light, image)
+        draw = ImageDraw.Draw(image)
     elif graphic.kind == 'outline':
         points = [(round(x * fmt.width), round(y * fmt.height)) for x, y in graphic.shape or []]
         stroke(points + points[:1])

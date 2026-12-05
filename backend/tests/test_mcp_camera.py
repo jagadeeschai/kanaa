@@ -41,6 +41,12 @@ class CameraTools(unittest.TestCase):
         with self.assertRaises(ToolError):
             self.tools['set_layer_depth'](1, 'music', 'far')
 
+    def test_light_explainer(self):
+        self.timeline['layers'][1]['items'] = [{'id': 'g', 'start': 1, 'length': 6, 'text': 'Steps', 'graphic': {'kind': 'step-list', 'from': [.5, .5], 'to': [.5, .5], 'steps': ['A', 'B']}}]
+        made = self.tools['light_explainer'](1)
+        self.assertEqual(made['backlights'], 1)
+        self.assertEqual(self.tools['light_explainer'](1, off=True)['backlights'], 0)
+
 
 if __name__ == '__main__':
     unittest.main()
