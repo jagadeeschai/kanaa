@@ -596,7 +596,9 @@ def build_server(api: KanaaApi) -> MCPServer:
     def add_clips(project_id: int, clips: list[dict], at: int | None = None) -> list[dict]:
         """Adds videos or photos to the main track, in this order, after the last clip (or before position `at`).
         Each: {"media_id": id, "in": seconds into the file (default 0), "out": where it stops (default its end; for a
-        photo, in + 4), "name": what it is for, "transition": {"kind": ..., "duration": 0.6} into this clip}. Transition
+        photo, in + 4), "name": what it is for, "transition": {"kind": ..., "duration": 0.6} into this clip, and optionally
+        "speed" (0.25-4; 0.5 plays it at half speed, twice as long), "muted": true, "adjust": {"brightness", "contrast",
+        "saturation", "temperature", ...} (a grade, as set_adjust)}. Transition
         kinds: crossfade, cross-blur, dip, flash, wipe, slide, whip, zoom, cross-zoom, circle-open, circle-close, spin-in,
         spin-out, doorway, mosaic, puzzle-left, puzzle-right, ripple, swap, cube, page-curl-left, page-curl-right. Returns
         the clips added, with ids and start times."""
@@ -615,6 +617,12 @@ def build_server(api: KanaaApi) -> MCPServer:
                     'fade_in': 0, 'fade_out': 0, 'transform': {'x': 0.5, 'y': 0.5, 'scale': 1, 'opacity': 1, 'rotation': 0}, 'frame_locked': True}
             if entry.get('name'):
                 clip['name'] = str(entry['name'])[:80]
+            if entry.get('speed') is not None:
+                clip['speed'] = float(entry['speed'])
+            if entry.get('muted'):
+                clip['muted'] = True
+            if isinstance(entry.get('adjust'), dict):
+                clip['adjust'] = dict(entry['adjust'])
             if entry.get('transition'):
                 clip['transition_in'] = {'kind': entry['transition']['kind'], 'duration': float(entry['transition'].get('duration', 0.6))}
             made.append(clip)

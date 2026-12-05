@@ -149,6 +149,12 @@ class Building(Server):
         self.assertEqual(self.main()[2]['transition_in'], {'kind': 'crossfade', 'duration': 0.8})
         self.assertEqual(self.main()[1]['name'], 'Photo')
 
+    def test_a_clip_can_be_slowed_muted_and_graded(self):
+        self.call('add_clips', project_id=1, clips=[{'media_id': 1, 'in': 0, 'out': 4, 'speed': 0.5, 'muted': True, 'adjust': {'brightness': 0.6, 'saturation': 0.5}}])
+        clip = self.main()[-1]
+        self.assertEqual((clip['speed'], clip['muted'], clip['adjust']['brightness']), (0.5, True, 0.6))
+        self.assertEqual(clip['start'], 6, 'after the 6 s clip already there')
+
     def test_past_the_end_of_a_video_is_refused(self):
         with self.assertRaises(ToolError):
             self.call('add_clips', project_id=1, clips=[{'media_id': 1, 'in': 5, 'out': 12}])
