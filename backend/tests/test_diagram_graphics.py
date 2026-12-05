@@ -66,6 +66,15 @@ class Pictures(unittest.TestCase):
         self.assertGreater(abs(seen[1][right] - seen[0][right]).mean(), 5, 'the later step adds boxes and arrows')
         shutil.rmtree(folder)
 
+    def test_a_long_second_line_wraps_instead_of_being_cut(self):
+        from PIL import Image, ImageDraw
+        draw = ImageDraw.Draw(Image.new('RGBA', (10, 10)))
+        font, lines = dg._wrap(draw, 'Tri-Secret · PrivateLink · failover', 34, 330, 70, 18)
+        self.assertEqual([line for line, _ in lines], ['Tri-Secret', 'PrivateLink · failover'])
+        self.assertTrue(all(box[2] - box[0] <= 330 for _, box in lines))
+        font, lines = dg._wrap(draw, 'dedicated metastore', 34, 600, 70, 18)
+        self.assertEqual([line for line, _ in lines], ['dedicated metastore'], 'one line when it fits')
+
 
 class PreviewMatches(unittest.TestCase):
     @unittest.skipUnless(shutil.which('node'), 'node runs the preview code')

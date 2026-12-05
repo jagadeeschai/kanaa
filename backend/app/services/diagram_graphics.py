@@ -11,7 +11,7 @@ from bisect import bisect_right
 
 from PIL import Image, ImageDraw
 
-from app.services.chart_graphics import _fit, _frame, _smooth, least
+from app.services.chart_graphics import _fit, _font, _frame, _smooth, least
 from app.services.timeline_schema import Format, Text
 
 BUILD_SECONDS = 0.6   # How long a step takes to appear: boxes fade in, arrows draw on.
@@ -133,7 +133,8 @@ def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
     def shown(part_step: int) -> float:
         return 1.0 if part_step < step else q if part_step == step else 0.0
 
-    # Arrows first, under the boxes.
+    # Arrows first, under the boxes; their words last, over them, so a short arrow's word is never hidden.
+    labels = []
     for edge in graphic.diagram_edges or []:
         amount = shown(edge.step)
         if amount <= 0:
@@ -174,21 +175,23 @@ def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
                 draw.ellipse((px - radius, py - radius, px + radius, py + radius), fill=accent)
                 at += spacing
         if edge.label and amount > 0.6:
-            alpha = min(1.0, (amount - 0.6) / 0.4)
-            mid = ((start[0] + end[0]) / 2, (start[1] + end[1]) / 2)
-            font, box, text = _fit(draw, edge.label, max(small, round(fmt.height * 0.022)), width_px * 0.4, fmt.height * 0.05, small)
-            tw, th = box[2] - box[0], box[3] - box[1]
-            pad = max(4, round(fmt.height * 0.006))
-            layer = Image.new('RGBA', image.size)
-            pen = ImageDraw.Draw(layer)
-            if not board:
-                pen.rounded_rectangle((mid[0] - tw / 2 - pad, mid[1] - th / 2 - pad, mid[0] + tw / 2 + pad, mid[1] + th / 2 + pad), radius=pad, fill=(12, 14, 18, 225))
-            lift = th * .9 if board else 0  # On a board the words sit just above the line.
-            pen.text((mid[0] - tw / 2 - box[0], mid[1] - th / 2 - box[1] - lift), text, font=font, fill=words if board else (255, 255, 255, 255))
-            if alpha < 1:
-                layer.putalpha(layer.getchannel('A').point(lambda v: round(v * alpha)))
-            image.alpha_composite(layer)
-            draw = ImageDraw.Draw(image)
+            labels.append((edge, amount, start, end))
+
+    def label(edge, amount, start, end):  # An arrow's word, drawn after the boxes.
+        alpha = min(1.0, (amount - 0.6) / 0.4)
+        mid = ((start[0] + end[0]) / 2, (start[1] + end[1]) / 2)
+        font, box, text = _fit(draw, edge.label, max(small, round(fmt.height * 0.022)), width_px * 0.4, fmt.height * 0.05, small)
+        tw, th = box[2] - box[0], box[3] - box[1]
+        pad = max(4, round(fmt.height * 0.006))
+        layer = Image.new('RGBA', image.size)
+        pen = ImageDraw.Draw(layer)
+        if not board:
+            pen.rounded_rectangle((mid[0] - tw / 2 - pad, mid[1] - th / 2 - pad, mid[0] + tw / 2 + pad, mid[1] + th / 2 + pad), radius=pad, fill=(12, 14, 18, 225))
+        lift = th * .9 if board else 0  # On a board the words sit just above the line.
+        pen.text((mid[0] - tw / 2 - box[0], mid[1] - th / 2 - box[1] - lift), text, font=font, fill=words if board else (255, 255, 255, 255))
+        if alpha < 1:
+            layer.putalpha(layer.getchannel('A').point(lambda v: round(v * alpha)))
+        image.alpha_composite(layer)
 
     # On a board, the pen draws the arrow being drawn.
     if board:
@@ -226,22 +229,49 @@ def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
         inner_w = (rect[2] - rect[0]) * (0.62 if node.shape == 'person' else 0.86)
         inner_x = rect[0] + (rect[2] - rect[0]) * (0.34 if node.shape == 'person' else 0.07)
         box_h = rect[3] - rect[1]
-        label_h = box_h * (0.46 if node.sub else 0.62)
+        sub_font, sub_lines = _wrap(pen, node.sub, max(small, round(box_h * 0.2)), inner_w, box_h * 0.42, small) if node.sub else (None, [])
+        two = len(sub_lines) > 1
+        label_h = box_h * (0.36 if two else 0.46 if node.sub else 0.62)
         font, box, text = _fit(pen, node.label, max(small, round(box_h * 0.3)), inner_w, label_h, small)
         tw, th = box[2] - box[0], box[3] - box[1]
-        cy = rect[1] + box_h * (0.38 if node.sub else 0.5)
+        cy = rect[1] + box_h * (0.28 if two else 0.38 if node.sub else 0.5)
         pen.text((inner_x + (inner_w - tw) / 2 - box[0], cy - th / 2 - box[1]), text, font=font, fill=words)
-        if node.sub:
-            font, box, text = _fit(pen, node.sub, max(small, round(box_h * 0.2)), inner_w, box_h * 0.3, small)
-            tw, th = box[2] - box[0], box[3] - box[1]
-            pen.text((inner_x + (inner_w - tw) / 2 - box[0], rect[1] + box_h * 0.72 - th / 2 - box[1]), text, font=font, fill=quiet)
+        if sub_lines:
+            step_h = max(b[3] - b[1] for _, b in sub_lines) * 1.25
+            y = rect[1] + box_h * (0.68 if two else 0.72) - step_h * (len(sub_lines) - 1) / 2
+            for words_line, box in sub_lines:
+                tw, th = box[2] - box[0], box[3] - box[1]
+                pen.text((inner_x + (inner_w - tw) / 2 - box[0], y - th / 2 - box[1]), words_line, font=_font(words_line, sub_font.size), fill=quiet)
+                y += step_h
         if amount < 1:
             layer.putalpha(layer.getchannel('A').point(lambda v: round(v * amount)))
         image.alpha_composite(layer)
+    for entry in labels:
+        label(*entry)
     if board and pen_at:
         from app.services.board_graphics import pen
         pen(image, graphic.style, pen_at, fmt.height)
     return image
+
+
+def _wrap(draw, text: str, size: int, width: float, height: float, smallest: int):
+    """A box's second line, kept whole: on one line if it fits at a readable size, else broken in two (at a ' · ' if it
+    has one, else at a space) as evenly as can be; only past that does it end in an ellipsis. (font, [(line, box)])."""
+    font, box, shown = _fit(draw, text, size, width, height, max(smallest, round(size * .85)))
+    joiner = ' · ' if ' · ' in text else ' '
+    parts = text.split(joiner)
+    if shown == text or len(parts) < 2:
+        return font, [(shown, box)]
+    first, second = min(((joiner.join(parts[:k]), joiner.join(parts[k:])) for k in range(1, len(parts))),
+                         key=lambda pair: abs(len(pair[0]) - len(pair[1])))
+    size = max(smallest, size)
+    while size > smallest:
+        boxes = [draw.textbbox((0, 0), line, font=_font(line, size)) for line in (first, second)]
+        if max(b[2] - b[0] for b in boxes) <= width and sum(b[3] - b[1] for b in boxes) * 1.25 <= height:
+            break
+        size -= 1
+    fitted = [_fit(draw, line, size, width, height / 2, size) for line in (first, second)]
+    return fitted[0][0], [(line, box) for _, box, line in fitted]
 
 
 def render_diagram(item: Text, fmt: Format, progress: float) -> Image.Image:
