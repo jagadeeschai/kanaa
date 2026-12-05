@@ -12,6 +12,7 @@ class Spoken(unittest.TestCase):
     def test_capitalised_words_are_read_as_words(self):
         self.assertEqual(spoken('Grant it on the ACCOUNT, not NULL.', {}), 'Grant it on the account, not null.')
         self.assertEqual(spoken('CREATE SHARES and ALTER them', {}), 'create shares and alter them')
+        self.assertEqual(spoken('CREATE OR REPLACE with AI and ML', {}), 'create or replace with AI and ML')
 
     def test_acronyms_are_left_to_spell_and_terms_said_as_engineers_say_them(self):
         self.assertEqual(spoken('Use MFA and DML in SQL with JSON', {}), 'Use MFA and DML in sequel with jay-son')

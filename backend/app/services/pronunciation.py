@@ -35,6 +35,7 @@ BUILT_IN = {
     'Snowpipe': 'snow-pipe', 'Unistore': 'uni-store', 'Fail-safe': 'fail safe', 'INFO': 'info', 'MAX': 'max', 'MIN': 'min',
     'SYS': 'sys', 'ORG': 'org', 'UNDROP': 'un-drop', 'TTL': 'T T L', 'LAG': 'lag',
 }
+SHORT = frozenset('am an as at be by do go he if in is it me my no of on or so to up us we'.split())
 TOKEN = re.compile(r"(?<![\w-])([A-Za-z0-9][A-Za-z0-9_]*(?:-[A-Za-z][A-Za-z]*)?)(?![\w])")
 
 
@@ -83,6 +84,8 @@ def _word(word: str, lexicon: dict[str, str]) -> str:
     if not word.isupper() or len(word) < 2 or not word.isalpha():
         return word
     lower, english = word.lower(), _english()
+    if len(word) == 2:  # Two letters are an acronym (AI, ML) unless a common little word.
+        return lower if lower in SHORT else word
     if lower in english or (lower.endswith('s') and lower[:-1] in english) or (lower.endswith('es') and lower[:-2] in english):
         return lower
     return word  # An acronym: the voice spells it.
