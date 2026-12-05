@@ -7,7 +7,9 @@ from __future__ import annotations
 from PIL import Image, ImageDraw, ImageFilter
 
 STYLE = 'cards'
-PALETTE = ('#38bdf8', '#a78bfa', '#f59e0b', '#34d399', '#f472b6', '#60a5fa', '#fb7185', '#facc15')
+# Sky, cyan, blue and indigo: one cool family, so the cards read as a set rather than a rainbow. Neighbours differ by at
+# least 40 degrees of hue or 0.2 of lightness (OKLCH), and each colour is 6:1 or more against a card's dark fill.
+PALETTE = ('#38bdf8', '#a5b4fc', '#5eead4', '#60a5fa', '#a5f3fc', '#c4b5fd', '#22d3ee', '#93c5fd')
 BASE = (14, 18, 28)
 
 
