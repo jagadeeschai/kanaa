@@ -36,7 +36,7 @@ def register(server, api, timeline_of, save, CHANGES) -> None:
 
     @server.tool(annotations=CHANGES)
     def set_layer_depth(project_id: int, layer_id: str, depth: str | float = 'back') -> dict:
-        """How far back a picture or text layer sits from the camera: near (0.6), main (1), back (2), far (4), or a number
+        """How far back a picture or text layer sits from the camera (layer_id "main" is the main track): near (0.6), main (1), back (2), far (4), or a number
         0.25-10. Further layers move less with the camera, and soften with depth_blur."""
         value = camera.DEPTHS.get(depth) if isinstance(depth, str) else float(depth)
         if value is None:
@@ -44,6 +44,8 @@ def register(server, api, timeline_of, save, CHANGES) -> None:
         before = timeline_of(project_id)
         after = copy.deepcopy(before)
         layer = next((layer for layer in after['layers'] if layer['id'] == layer_id), None)
+        if layer is None and layer_id == 'main':  # The main track, whatever its id.
+            layer = next((layer for layer in after['layers'] if layer['kind'] == 'video'), None)
         if layer is None or layer['kind'] not in ('video', 'text'):
             raise ToolError('Choose a picture or text layer.')
         layer['depth'] = value

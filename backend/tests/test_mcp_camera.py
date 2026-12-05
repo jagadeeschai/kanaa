@@ -35,7 +35,8 @@ class CameraTools(unittest.TestCase):
             self.tools['set_camera'](1, 'spin')
 
     def test_depths(self):
-        self.tools['set_layer_depth'](1, 'main', 'back')
+        self.timeline['layers'][0]['id'] = 'track-1'
+        self.tools['set_layer_depth'](1, 'main', 'back')  # The main track by its alias.
         self.tools['set_layer_depth'](1, 'words', 0.6)
         self.assertEqual([l.get('depth') for l in self.timeline['layers'][:2]], [2.0, 0.6])
         with self.assertRaises(ToolError):
