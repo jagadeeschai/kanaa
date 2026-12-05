@@ -52,7 +52,8 @@ class Transform(Strict):
     # Titles only: leaning back (tilt_x, top away) and turning (tilt_y, right side away), in degrees, in true perspective.
     tilt_x: float = Field(default=0, ge=-80, le=80)
     tilt_y: float = Field(default=0, ge=-80, le=80)
-    keyframes: Dict[Literal['x', 'y', 'scale', 'rotation', 'opacity', 'tilt_x', 'tilt_y'], List[Keyframe]] = Field(default_factory=dict)
+    blur: float = Field(default=0, ge=0, le=0.1)  # Soft focus, a share of the frame height (pictures only; a camera's depth blur).
+    keyframes: Dict[Literal['x', 'y', 'scale', 'rotation', 'opacity', 'tilt_x', 'tilt_y', 'blur'], List[Keyframe]] = Field(default_factory=dict)
 
     @model_validator(mode='after')
     def ordered(self):
@@ -61,13 +62,15 @@ class Transform(Strict):
                 raise ValueError('Keyframes must be in time order.')
         if any(not 0 <= key.v <= 1 for key in self.keyframes.get('opacity', [])):
             raise ValueError('Opacity keyframes must be between 0 and 1.')
+        if any(not 0 <= key.v <= 0.1 for key in self.keyframes.get('blur', [])):
+            raise ValueError('Blur keyframes must be between 0 and 0.1.')
         if any(key.v <= 0 or key.v > FLIGHT_SCALE for key in self.keyframes.get('scale', [])):
             raise ValueError(f'Size keyframes must be above 0 and at most {FLIGHT_SCALE}.')
         return self
 
     @property
     def is_default(self) -> bool:
-        return (self.x, self.y, self.scale, self.opacity, self.rotation) == (0.5, 0.5, 1, 1, 0) and not self.keyframes
+        return (self.x, self.y, self.scale, self.opacity, self.rotation, self.blur) == (0.5, 0.5, 1, 1, 0, 0) and not self.keyframes
 
 
 class Adjust(Strict):
@@ -906,6 +909,7 @@ class LayerBase(Strict):
 
 class VideoLayer(LayerBase):
     kind: Literal['video'] = 'video'
+    depth: float = Field(default=1, ge=0.25, le=10)  # How far back from the camera: 1 the main plane, 2 twice as far (moves half as much).
     magnetic: bool = False
     blend: Literal['add', 'normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten'] = 'normal'
     # The layer's style: settings every item takes unless it sets its own (its `own`). Each item already holds the
@@ -916,6 +920,7 @@ class VideoLayer(LayerBase):
 
 class TextLayer(LayerBase):
     kind: Literal['text']
+    depth: float = Field(default=1, ge=0.25, le=10)
     # The layer's style: settings every item takes unless it sets its own (its `own`). Each item already holds the
     # result, so the export needs nothing from here; the editor keeps it to restyle the layer.
     style: Dict[Annotated[str, Field(max_length=40)], object] = Field(default_factory=dict, max_length=80)
@@ -984,12 +989,36 @@ class DocumentarySound(Strict):
     peak:float=Field(ge=0,le=10)
 
 
+class Camera(Strict):
+    """One camera over the whole picture (camera.py): it pans and pushes in, nearer layers moving more than far ones
+    (parallax), and picture layers away from its focus go soft. Keys are in timeline seconds."""
+    move: Optional[Literal['push', 'left', 'right', 'drift', 'custom']] = None  # The one-click move it came from, for the editor.
+    x: float = Field(default=0, ge=-0.3, le=0.3)  # Pan, a share of the frame width; right is positive.
+    y: float = Field(default=0, ge=-0.3, le=0.3)  # Down is positive.
+    zoom: float = Field(default=1, ge=1, le=2)
+    focus: float = Field(default=1, ge=0.25, le=10)  # The depth in focus.
+    depth_blur: float = Field(default=0, ge=0, le=1)  # How soft picture layers away from the focus go.
+    keyframes: Dict[Literal['x', 'y', 'zoom', 'focus'], List[Keyframe]] = Field(default_factory=dict)
+
+    @model_validator(mode='after')
+    def ordered(self):
+        limits = {'x': (-0.3, 0.3), 'y': (-0.3, 0.3), 'zoom': (1, 2), 'focus': (0.25, 10)}
+        for name, keys in self.keyframes.items():
+            if any(b.t <= a.t for a, b in zip(keys, keys[1:])):
+                raise ValueError('Camera keys must be in time order.')
+            low, high = limits[name]
+            if any(not low <= key.v <= high for key in keys):
+                raise ValueError(f'Camera {name} keys must be between {low} and {high}.')
+        return self
+
+
 class Timeline(Strict):
     version: Literal[2] = 2
     format: Format = Field(default_factory=Format)
     layers: List[Layer] = Field(default_factory=list)
     normalize_audio: bool = False
     documentary_sound: Optional[DocumentarySound] = None
+    camera: Optional[Camera] = None
     sources_roll:bool=False
     finish: Optional[Finish] = None
     lut: Optional[str] = Field(default=None, pattern=r'^[a-z0-9-]{1,64}$')

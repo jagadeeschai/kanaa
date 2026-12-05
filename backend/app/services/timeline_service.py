@@ -1029,7 +1029,7 @@ class Builder:
                 filters.append(f'fade=t=out:st={lead + length - last * span:.6f}:d={last * span:.6f}:alpha=1')
         # Particles are drawn into a title's own frames (particle_frames.py), as the preview does; a picture's magic
         # entrance or exit is its zoom, blur and fade only, as in the preview.
-        if blur := self.blur_commands(enter, exit_, first, last, length, frames, lead, name):
+        if blur := self.blur_commands(enter, exit_, first, last, length, frames, lead, name, transform):
             filters.append(blur)
         x, y, scale = property_expression(transform, 'x', clock), property_expression(transform, 'y', clock), property_expression(transform, 'scale', clock)
         if beat_pulse:
@@ -1073,14 +1073,16 @@ class Builder:
         (self.folder / f'{name}-o.cmd').write_text('\n'.join(lines), encoding='utf-8')
         return f"sendcmd=f={name}-o.cmd,colorchannelmixer@{name}o=aa={value_at(transform, 'opacity', 0):.5f}"
 
-    def blur_commands(self, enter: Animation | None, exit_: Animation | None, first: float, last: float, length: float, frames: int, lead: float, name: str) -> str | None:
-        if not any(item and look_at(item.preset, 0)['blur'] > 0 for item in (enter, exit_)):
+    def blur_commands(self, enter: Animation | None, exit_: Animation | None, first: float, last: float, length: float, frames: int, lead: float, name: str, transform: Transform | None = None) -> str | None:
+        """Each frame's blur: an entrance's or exit's, or the item's own soft focus (a camera's depth blur), the larger."""
+        soft = transform is not None and (transform.blur > 0 or 'blur' in transform.keyframes)
+        if not soft and not any(item and look_at(item.preset, 0)['blur'] > 0 for item in (enter, exit_)):
             return None
         fps = self.fmt.fps
         lines = []
         for frame in range(frames):
             local = frame / fps - lead
-            amount = 0.0
+            amount = value_at(transform, 'blur', local) if soft else 0.0
             if enter:
                 amount = max(amount, look_at(enter.preset, local / first)['blur'])
             if exit_:
@@ -1646,8 +1648,14 @@ def playing_timeline(timeline: Timeline) -> Timeline:
     """The timeline with every clip's switched-off effects left out."""
     from app.services.documentary_audio import decorate
     from app.services.source_graphics import decorate as sources
+    from app.services.camera import bake
     timeline=sources(timeline)
     timeline=decorate(timeline)
+    return bake(without_bypassed(timeline))
+
+
+def without_bypassed(timeline: Timeline) -> Timeline:
+    """Every clip's switched-off effects left out."""
     if not any(layer.kind == 'video' and any(clip.bypass for clip in layer.items) for layer in timeline.layers):
         return timeline
     layers = [layer.model_copy(update={'items': [apply_bypass(clip) for clip in layer.items]}) if layer.kind == 'video' else layer for layer in timeline.layers]

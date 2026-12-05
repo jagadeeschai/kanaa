@@ -1,3 +1,4 @@
+import { bakeCamera } from './camera.ts';
 import type { Clip, Timeline } from './model.ts';
 import { RAMPS } from './ramp.ts';
 import { documentarySounds } from './documentary.ts';
@@ -72,12 +73,14 @@ export function applyBypass(clip: Clip): Clip {
   return next;
 }
 
-/** The whole timeline as it plays. */
+/** The whole timeline as it plays: sources and documentary sounds added, switched-off effects left out, the camera
+ * made into each item's moves (camera.ts). Matches playing_timeline in timeline_service.py. */
 export function playingTimeline(timeline: Timeline): Timeline {
   timeline=decorateSources(timeline);
   timeline=documentarySounds(timeline);
-  if (!timeline.layers.some((layer) => layer.kind === 'video' && layer.items.some((clip) => clip.bypass?.length))) return timeline;
-  return { ...timeline, layers: timeline.layers.map((layer) => (layer.kind === 'video' ? { ...layer, items: layer.items.map(applyBypass) } : layer)) };
+  if (timeline.layers.some((layer) => layer.kind === 'video' && layer.items.some((clip) => clip.bypass?.length)))
+    timeline = { ...timeline, layers: timeline.layers.map((layer) => (layer.kind === 'video' ? { ...layer, items: layer.items.map(applyBypass) } : layer)) };
+  return bakeCamera(timeline);
 }
 
 /** Switches one effect on or off, keeping its settings. */

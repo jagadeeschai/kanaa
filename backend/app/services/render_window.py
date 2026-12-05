@@ -129,6 +129,10 @@ def _trim(item: dict, by: float, gone: float | None = None) -> dict[str, list[di
 
 def _slice(timeline: Timeline, start: float, end: float) -> Timeline:
     """The part from `start` to `end` moved to start at zero; raises _Whole when something cannot be trimmed exactly."""
+    if timeline.camera is not None:  # The camera, made into each item's own moves first, is cut along with them.
+        from app.services.camera import bake
+        from app.services.timeline_service import without_bypassed
+        timeline = bake(without_bypassed(timeline))
     data = timeline.model_dump(by_alias=True, mode='json')
     put_back = []  # (layer, item, property, keys): moves whose first key is before zero.
     fps = timeline.format.fps

@@ -84,7 +84,7 @@ def unsupported(timeline: Timeline, media: Callable[[int], MediaFacts]) -> list[
                 found.add(f'{clip.transition_in.kind} transition')
             if clip.adjust.rotation or clip.adjust.flip_horizontal or clip.adjust.flip_vertical:
                 found.add('turn adjustments')
-            if clip.transform.tilt_x or clip.transform.tilt_y or set(clip.transform.keyframes) - {'x', 'y', 'scale', 'opacity', 'rotation'}:
+            if clip.transform.tilt_x or clip.transform.tilt_y or set(clip.transform.keyframes) - {'x', 'y', 'scale', 'opacity', 'rotation', 'blur'}:
                 found.add('rotation and tilt')
             for move in (clip.enter, clip.exit):
                 if move and move.preset not in FADES:
@@ -189,7 +189,7 @@ def _frames(transform, enter, exit_, length: float, frames: int, fps: int, lead:
         dy.append(sum(m['dy'] for m in moves))
         zoom.append(math.prod(m['scale'] for m in moves))
         # CI's Gaussian radius differs from ffmpeg's one-step recursive sigma; calibrated on animated glyph edges.
-        blur.append(.5 * max([m['blur'] for m in moves] or [0]))
+        blur.append(.5 * max([m['blur'] for m in moves] + [value_at(transform, 'blur', t)]))
     return {'x': xs, 'y': ys, 'scale': sizes, 'opacity': seen, 'dx': dx, 'dy': dy, 'zoom': zoom, 'blur': blur}
 
 

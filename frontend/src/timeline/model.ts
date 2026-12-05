@@ -4,7 +4,7 @@ import type { AudioPresetId } from './audioPresets';
 import { karaokeWords } from './karaoke.ts';
 import { sourceDuration } from './sources.ts';
 import type { Chroma } from './chroma';
-import type { Transform } from './evaluate';
+import type { Keyframe, Transform } from './evaluate';
 import { scaleKeys, shiftKeys, splitKeys } from './keyframes.ts';
 import { valueAt } from './evaluate.ts';
 import { localAt, rampShare, sourceAt, splitRamp, type RampPoint } from './ramp.ts';
@@ -37,7 +37,7 @@ export type Clip = { id: string; /** What it is for, shown on it in the timeline
 /** Only the frame inside `points` shows (0 to 1 across and down), with a soft edge `feather` of the frame height. */
 export type ShapeMask = { points: [number, number][]; feather: number };
 export type BlendMode = 'add' | 'normal' | 'multiply' | 'screen' | 'overlay' | 'darken' | 'lighten';
-export type VideoLayer = { id: string; kind: 'video'; name?: string; /** false: stays put when the main track is edited. */ ripple?: boolean; style?: Record<string, unknown>; magnetic?: boolean; hidden?: boolean; muted?: boolean; locked?: boolean; blend?: BlendMode; items: Clip[] };
+export type VideoLayer = { id: string; kind: 'video'; /** How far back from the camera: 1 the main plane, 2 twice as far. */ depth?: number; name?: string; /** false: stays put when the main track is edited. */ ripple?: boolean; style?: Record<string, unknown>; magnetic?: boolean; hidden?: boolean; muted?: boolean; locked?: boolean; blend?: BlendMode; items: Clip[] };
 export type DuckPresetId = 'light' | 'medium' | 'strong';
 export type Sound = { id: string; asset_id?: string; media_id?: number; start: number; in: number; out: number; speed: number; volume: number; muted: boolean; fade_in: number; fade_out: number; duck: boolean; duck_preset?: DuckPresetId; duck_threshold?: number; duck_depth?: number; duck_fade?: number; name: string; source_length?: number; clean_voice?: boolean; audio_presets?: AudioPresetId[] };
 export type AudioLayer = { id: string; kind: 'audio'; name?: string; /** false: stays put when the main track is edited. */ ripple?: boolean; muted?: boolean; hidden?: boolean; locked?: boolean; volume?: number; items: Sound[] };
@@ -81,7 +81,7 @@ export type TextItem = { id: string; own?: string[]; /** Video inside the words:
   source?:string|null;
   subtitle?: string | null; subtitle_size?: number | null; subtitle_color?: string | null; subtitle_above?: boolean; subtitle_spacing?: number; spacing?: number; align?: 'left' | 'center' | 'right'; band_color?: string | null; font?: string | null; tamil_font?: string | null ; /** Words light up as they are sung: when each word starts, in the title's own seconds. */ /** A lyric line's own place and look before a one-click lyric layout, so Original can put it back. */ layout_original?: { position: 'top' | 'center' | 'bottom'; align: 'left' | 'center' | 'right'; style: TextItem['style']; size: number; transform: Transform; own: string[] } | null; karaoke?: { color: string; words: number[]; /** The sung word glows, as strongly as `levels` (0..2, GLOW_RATE a second) says. */ glow?: boolean; levels?: number[] } | null; /** credits: one title holds a credit block, each line styled by what it is. */ layout?: 'credits' | null };
 export const REST_TRANSFORM: Transform = { x: 0.5, y: 0.5, scale: 1, opacity: 1, rotation: 0 };
-export type TextLayer = { id: string; kind: 'text'; name?: string; /** false: stays put when the main track is edited. */ ripple?: boolean; style?: Record<string, unknown>; hidden?: boolean; muted?: boolean; locked?: boolean; items: TextItem[] };
+export type TextLayer = { id: string; kind: 'text'; depth?: number; name?: string; /** false: stays put when the main track is edited. */ ripple?: boolean; style?: Record<string, unknown>; hidden?: boolean; muted?: boolean; locked?: boolean; items: TextItem[] };
 /** Hides part of the picture under it. `width` and `height` are of the frame, before the transform's scale. */
 export type BlurBox = { id: string; start: number; length: number; style: 'blur' | 'pixelate'; shape: 'oval' | 'box'; amount: number; width: number; height: number; transform: Transform };
 export type BlurLayer = { id: string; kind: 'blur'; name?: string; /** false: stays put when the main track is edited. */ ripple?: boolean; hidden?: boolean; muted?: boolean; locked?: boolean; items: BlurBox[] };
@@ -101,7 +101,9 @@ export type Format = { width: number; height: number; fps: number };
 /** A cinematic look over the whole video, under the captions. Each amount 0 (off) to 1. */
 export type Finish = { letterbox: boolean; /** The shape between the bars; none is 2.39 on wide frames. */ bars_ratio?: number | null; bars_colour?: string; grade: number; glow: number; vignette: number; grain: number };
 export const CINEMATIC: Finish = { letterbox: false, grade: 0.7, glow: 0.35, vignette: 0.55, grain: 0.3 };
-export type Timeline = { version: 2; format: Format; layers: (VideoLayer | AudioLayer | TextLayer | CaptionLayer | BlurLayer | AdjustLayer)[]; normalize_audio?: boolean; sources_roll?:boolean; documentary_sound?: {enabled:boolean;asset_id:string;duration:number;peak:number}|null; finish?: Finish | null; lut?: string | null; lut_amount?: number };
+/** One camera over the whole picture (camera.ts): pan, push in and focus; keys in timeline seconds. */
+export type Camera = { move?: 'push' | 'left' | 'right' | 'drift' | 'custom' | null; x?: number; y?: number; zoom?: number; focus?: number; depth_blur?: number; keyframes?: Partial<Record<'x' | 'y' | 'zoom' | 'focus', Keyframe[]>> };
+export type Timeline = { version: 2; format: Format; layers: (VideoLayer | AudioLayer | TextLayer | CaptionLayer | BlurLayer | AdjustLayer)[]; normalize_audio?: boolean; sources_roll?:boolean; documentary_sound?: {enabled:boolean;asset_id:string;duration:number;peak:number}|null; camera?: Camera | null; finish?: Finish | null; lut?: string | null; lut_amount?: number };
 
 /** Each letterbox bar's height as a share of the frame: bars to 2.39:1, only on a landscape or square frame. Matches bar_share in finish_service.py. */
 export function barShare(format: { width: number; height: number }): number {

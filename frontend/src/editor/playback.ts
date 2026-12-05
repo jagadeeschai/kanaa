@@ -1001,7 +1001,7 @@ export class PlaybackEngine {
     gl.uniform3f(uniforms.toneShadow, ...hex(tone?.shadow ?? '#000000'));
     gl.uniform3f(uniforms.toneHigh, ...hex(tone?.highlight ?? '#ffffff'));
     gl.uniform3f(uniforms.tint, red * clip.adjust.temperature, green * clip.adjust.tint, blue * (2 - clip.adjust.temperature));
-    gl.uniform1f(uniforms.blur, look.blur * (format.height / height));
+    gl.uniform1f(uniforms.blur, Math.max(look.blur, valueAt(clip.transform, 'blur', local)) * (format.height / height));  // An entrance's blur or the clip's own soft focus (a camera's depth blur), as the export.
     gl.uniform2f(uniforms.blurAspect, height / (fitted.width * scale), sideways ? 0 : 1);
     gl.uniform1i(uniforms.rotation, clip.adjust.rotation);
     gl.uniform2f(uniforms.flip, clip.adjust.flip_horizontal ? 1 : 0, clip.adjust.flip_vertical ? 1 : 0);
