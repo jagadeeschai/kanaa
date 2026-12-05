@@ -45,7 +45,8 @@ export default function NarratePanel() {
     if (latest.current !== base) throw new Error('The timeline changed while the voice was prepared. Add it again; the recorded lines are cached.');
     change(result.timeline); setReplaceId(null); setNote(t('Narration added at the playhead')); setQuote(await voiceRequest<VoiceQuote>('estimate', params));
   });
-  const voiceLabel = (v: Voice) => `${v.name.replace(/^(ta|en)-IN-/, '')} · ${v.language === 'ta-IN' ? t('Tamil') : t('Indian English')}`;
+  const LANGUAGE_NAMES: Record<string, string> = { 'ta-IN': 'Tamil', 'en-IN': 'Indian English', 'en-US': 'US English', 'en-GB': 'UK English' };
+  const voiceLabel = (v: Voice) => `${v.name.replace(/^(ta|en)-(IN|US|GB)-/, '')} · ${t(LANGUAGE_NAMES[v.language] ?? v.language)}`;
 
   return <section className="ed-add ed-narrate" aria-label={t('Narrate')}>
     <h3 className="ed-sub">{t('Narrate')}</h3>

@@ -71,7 +71,7 @@ export const TAMIL: Record<string, string> = {
   'Shorts look: big lyrics, a slow push on each picture': 'Shorts தோற்றம்: பெரிய வரிகள், ஒவ்வொரு படத்திலும் மெதுவான நெருக்கம்',
   'Lyrics': 'வரிகள்', 'Sounds': 'ஒலிகள்', 'Sound tools': 'ஒலிக் கருவிகள்',
   'Load the voices first': 'முதலில் குரல்களை ஏற்றுங்கள்', 'Speed, pitch and gaps': 'வேகம், சுருதி, இடைவெளி', 'One sentence per line, or ordinary paragraphs.': 'ஒரு வரிக்கு ஒரு வாக்கியம், அல்லது சாதாரணப் பத்திகள்.',
-  'Load': 'ஏற்று', 'Indian English': 'இந்திய ஆங்கிலம்',
+  'Load': 'ஏற்று', 'Indian English': 'இந்திய ஆங்கிலம்', 'US English': 'அமெரிக்க ஆங்கிலம்', 'UK English': 'பிரிட்டிஷ் ஆங்கிலம்',
   'Lead, trail or pause': 'முன், பின் அல்லது இடைநிறுத்தம்', 'J cut': 'J வெட்டு', 'L cut': 'L வெட்டு', 'Pause before this number': 'இந்த எண்ணுக்கு முன் இடைநிறுத்து',
   'Narration can start before this picture (J cut) or carry on after it (L cut).': 'குரல் இந்தப் படத்துக்கு முன்பே தொடங்கலாம் (J வெட்டு) அல்லது பின்னும் தொடரலாம் (L வெட்டு).',
   'A silent beat holds the picture before this number; the sound waits too.': 'இந்த எண்ணுக்கு முன் ஒரு அமைதியான இடைவெளி; படமும் ஒலியும் காத்திருக்கும்.',

@@ -80,6 +80,9 @@ def provider_error(exc):
     return ValueError('Google could not generate this voice. Check the voice and its supported speed/pitch settings, then try again. No other voice was used.')
 
 
+LANGUAGES = ('ta-IN', 'en-IN', 'en-US', 'en-GB')  # Tamil, Indian English, and neutral US and UK English.
+
+
 def family(voice): return next((name for name in PRICES if f'-{name}-' in voice),None)
 
 
@@ -87,7 +90,7 @@ def voices():
     found={}
     try:
         api=client()
-        for language in ('ta-IN','en-IN'):
+        for language in LANGUAGES:
             for voice in api.list_voices(request={'language_code':language},retry=None).voices:
                 if language in voice.language_codes:
                     found[voice.name]={'name':voice.name,'language':language,'family':family(voice.name),'price_per_million':PRICES.get(family(voice.name)),'sentence_captions':family(voice.name)=='Chirp3-HD'}
@@ -105,7 +108,7 @@ def sentences(script):
 
 
 def parameters(voice,speed,pitch):
-    if not re.fullmatch(r'(ta|en)-IN-[A-Za-z0-9-]{1,100}',voice) or not family(voice): raise ValueError('Choose a supported Tamil or Indian English voice from the live list.')
+    if not re.fullmatch(r'(ta-IN|en-IN|en-US|en-GB)-[A-Za-z0-9-]{1,100}',voice) or not family(voice): raise ValueError('Choose a supported Tamil or English voice from the live list.')
     if not .25<=speed<=2 or not -20<=pitch<=20: raise ValueError('Use speed 0.25–2 and pitch −20–20.')
 
 

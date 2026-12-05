@@ -79,8 +79,11 @@ class Narration(unittest.TestCase):
         self.api.synthesize_speech.assert_not_called()
 
     def test_live_catalog_sorted_without_hardcoded_voice_names(self):
-        self.api.list_voices.side_effect=[SimpleNamespace(voices=[SimpleNamespace(name='ta-IN-Wavenet-Z',language_codes=['ta-IN']),SimpleNamespace(name='ta-IN-Chirp3-HD-Future',language_codes=['ta-IN'])]),SimpleNamespace(voices=[SimpleNamespace(name='en-IN-Neural2-X',language_codes=['en-IN'])])]
-        found=voice.voices();self.assertEqual(found[0]['name'],'ta-IN-Chirp3-HD-Future');self.assertEqual(found[-1]['language'],'en-IN')
+        self.api.list_voices.side_effect=[SimpleNamespace(voices=[SimpleNamespace(name='ta-IN-Wavenet-Z',language_codes=['ta-IN']),SimpleNamespace(name='ta-IN-Chirp3-HD-Future',language_codes=['ta-IN'])]),SimpleNamespace(voices=[SimpleNamespace(name='en-IN-Neural2-X',language_codes=['en-IN'])]),SimpleNamespace(voices=[SimpleNamespace(name='en-US-Chirp3-HD-Charon',language_codes=['en-US'])]),SimpleNamespace(voices=[])]
+        found=voice.voices();self.assertEqual(found[0]['name'],'ta-IN-Chirp3-HD-Future');self.assertIn('en-IN',[v['language'] for v in found])
+        self.assertIn('en-US-Chirp3-HD-Charon',[v['name'] for v in found])  # Neutral US English too.
+        voice.parameters('en-US-Chirp3-HD-Charon',1,0)  # Accepted.
+        with self.assertRaises(ValueError): voice.parameters('fr-FR-Chirp3-HD-Charon',1,0)
 
     def test_key_is_private_and_rejects_other_auth_endpoints(self):
         key={'type':'service_account','client_email':'kanaa@example.iam.gserviceaccount.com','private_key':'-----BEGIN PRIVATE KEY-----\nTEST\n','token_uri':'https://oauth2.googleapis.com/token'}
