@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { t } from '../../i18n';
 import KanaaSelect from '../../components/KanaaSelect';
+import { cloudIconUrl, findCloudIcons, type CloudIcon } from '../../api/client';
 import type { DiagramEdge, DiagramNode, TechIcon, TextItem } from '../../timeline/model';
 import { diagramSteps } from '../../timeline/diagram';
 import { useEditor } from '../state/EditorContext';
@@ -13,6 +14,39 @@ const SHAPES: { id: NonNullable<DiagramNode['shape']>; label: string }[] = [
   { id: 'box', label: 'Box' }, { id: 'round', label: 'Rounded' }, { id: 'cylinder', label: 'Database' }, { id: 'cloud', label: 'Cloud' }, { id: 'person', label: 'Person' },
   { id: 'tile', label: 'Icon tile' },
 ];
+/** An official AWS, Google Cloud or Azure icon for a box, searched by name among the packs on this Mac. */
+function CloudIconPick({ value, onPick }: { value?: string | null; onPick: (id: string | null) => void }) {
+  const [query, setQuery] = useState('');
+  const [found, setFound] = useState<CloudIcon[]>([]);
+  const [missing, setMissing] = useState(false);
+  useEffect(() => {
+    if (!query.trim()) { setFound([]); return; }
+    let live = true;
+    const wait = window.setTimeout(() => {
+      findCloudIcons(query).then((answer) => {
+        if (!live) return;
+        setFound(answer.icons.slice(0, 8));
+        setMissing(!Object.values(answer.installed).some(Boolean));
+      }).catch(() => live && setFound([]));
+    }, 250);
+    return () => { live = false; window.clearTimeout(wait); };
+  }, [query]);
+  return <div className="ed-cloud-icon">
+    {value ? <div className="ed-cloud-icon-chosen">
+      <img src={cloudIconUrl(value)} alt="" width={28} height={28}/>
+      <span>{value}</span>
+      <button className="ed-icon small" aria-label={t('Remove cloud icon')} onClick={() => onPick(null)}><X size={14}/></button>
+    </div> : null}
+    <input className="ed-text" aria-label={t('Cloud icon')} placeholder={t('Cloud icon: S3, Lambda, BigQuery, Azure OpenAI…')} value={query} onChange={(event) => setQuery(event.target.value)}/>
+    {missing && <span className="ed-tip">{t('The AWS, Google Cloud and Azure icon packs are not on this Mac.')}</span>}
+    {found.length > 0 && <div className="ed-cloud-icon-results" role="listbox" aria-label={t('Cloud icons')}>
+      {found.map((icon) => <button key={icon.id} role="option" aria-selected={icon.id === value} title={`${icon.vendor} · ${icon.name}`} onClick={() => { onPick(icon.id); setQuery(''); }}>
+        <img src={cloudIconUrl(icon.id)} alt="" width={28} height={28} loading="lazy"/><span>{icon.name}</span>
+      </button>)}
+    </div>}
+  </div>;
+}
+
 const STEPS = Array.from({ length: 8 }, (_, n) => n);
 const ICONS: { id: TechIcon; label: string }[] = [
   { id: 'database', label: 'Database' }, { id: 'server', label: 'Server' }, { id: 'cloud', label: 'Cloud' }, { id: 'layers', label: 'Layers' },
@@ -25,6 +59,10 @@ const ICONS: { id: TechIcon; label: string }[] = [
   { id: 'api', label: 'API' }, { id: 'function', label: 'Function' }, { id: 'container', label: 'Container' }, { id: 'ai', label: 'AI' },
   { id: 'dashboard', label: 'Dashboard' }, { id: 'laptop', label: 'Laptop' }, { id: 'file', label: 'File' }, { id: 'network', label: 'Network' },
   { id: 'sync', label: 'Replication' }, { id: 'firewall', label: 'Firewall' }, { id: 'mobile', label: 'Phone' }, { id: 'mail', label: 'Email' },
+  { id: 'agent', label: 'AI agent' }, { id: 'llm', label: 'LLM' }, { id: 'tool', label: 'Tool' }, { id: 'memory', label: 'Memory' },
+  { id: 'vector-store', label: 'Vector store' }, { id: 'retrieval', label: 'Retrieval (RAG)' }, { id: 'mcp', label: 'MCP server' },
+  { id: 'guardrail', label: 'Guardrail' }, { id: 'prompt', label: 'Prompt' }, { id: 'orchestrator', label: 'Orchestrator' },
+  { id: 'human-review', label: 'Human review' }, { id: 'evaluation', label: 'Evaluation' }, { id: 'embedding', label: 'Embeddings' },
 ];
 
 /** Boxes and arrows of a diagram, each with the step it appears in; steps timed to the playhead like a step list. */
@@ -53,6 +91,7 @@ export function DiagramGraphicFields({ text, onChange }: { text: TextItem; onCha
         {open === n.id && <div className="ed-diagram-more">
           <input className="ed-text" aria-label={t('Second line')} placeholder={t('Second line')} value={n.sub ?? ''} maxLength={60} onChange={(event) => node(i, { sub: event.target.value || null }, `diagram-sub-${n.id}`)}/>
           <KanaaSelect aria-label={t('Icon')} value={n.icon ?? ''} onChange={(event) => node(i, { icon: (event.target.value || null) as TechIcon | null })}><option value="">{t('No icon')}</option>{ICONS.map((icon) => <option key={icon.id} value={icon.id}>{t(icon.label)}</option>)}</KanaaSelect>
+          <CloudIconPick value={n.logo} onPick={(logo) => node(i, { logo })}/>
           <KanaaSelect aria-label={t('Shape')} value={n.shape ?? 'box'} onChange={(event) => node(i, { shape: event.target.value as DiagramNode['shape'] })}>{SHAPES.map((s) => <option key={s.id} value={s.id}>{t(s.label)}</option>)}</KanaaSelect>
           <ValueSlider label={t('Across')} value={n.x} min={0} max={1} step={.01} defaultValue={.5} factor={100} unit="%" onChange={(x, group) => node(i, { x }, group)}/>
           <ValueSlider label={t('Down')} value={n.y} min={0} max={1} step={.01} defaultValue={.5} factor={100} unit="%" onChange={(y, group) => node(i, { y }, group)}/>

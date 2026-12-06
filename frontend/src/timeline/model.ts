@@ -57,16 +57,17 @@ export const DEFAULT_TITLE_DEPTH: TitleDepth = { amount: 0.18, color: '#6b4a1f',
 export type TitleDesign = 'gradient' | 'formal' | 'overlap' | 'corners' | 'clouds' | 'paper' | 'torn' | 'organic';
 export type GraphicKind = 'arrow-straight' | 'arrow-curved' | 'circle' | 'box' | 'callout' | 'spotlight' | 'backlight' | 'outline' | 'lower-third' | 'count-up' | 'chapter-card' | 'bar-chart' | 'line-chart' | 'pie-chart' | 'step-list' | 'timeline-bar' | 'icon' | 'compare-divider' | 'map' | 'source' | 'visualizer' | 'diagram' | 'code';
 export type TechIcon = 'database' | 'lock' | 'shield' | 'cloud' | 'key' | 'user' | 'clock' | 'server' | 'layers' | 'bolt' | 'gear' | 'chart' | 'share' | 'search' | 'snowflake' | 'globe' | 'money' | 'code'
-  | 'table' | 'warehouse' | 'stream' | 'task' | 'pipe' | 'stage' | 'bucket' | 'queue' | 'api' | 'function' | 'container' | 'ai' | 'dashboard' | 'laptop' | 'file' | 'network' | 'sync' | 'firewall' | 'mobile' | 'mail';
+  | 'table' | 'warehouse' | 'stream' | 'task' | 'pipe' | 'stage' | 'bucket' | 'queue' | 'api' | 'function' | 'container' | 'ai' | 'dashboard' | 'laptop' | 'file' | 'network' | 'sync' | 'firewall' | 'mobile' | 'mail'
+  | 'agent' | 'llm' | 'tool' | 'memory' | 'vector-store' | 'retrieval' | 'mcp' | 'guardrail' | 'prompt' | 'orchestrator' | 'human-review' | 'evaluation' | 'embedding';
 export type GraphicIcon = 'pin' | 'warning' | 'tick' | 'cross' | 'question' | 'star' | 'heart' | 'trend-up' | 'trend-down' | TechIcon;
 export type GraphicStyle = 'clean' | 'hand-drawn' | 'neon' | 'documentary' | 'dark-band' | 'bold-colour' | 'chalkboard' | 'whiteboard' | 'cards';
 export type ChartRow = { label: string; value: number };
 /** Editable explainer artwork. Coordinates are frame shares, so preview and export use the same geometry. */
-export type DiagramNode = { id: string; label: string; sub?: string | null; x: number; y: number; w?: number; h?: number; shape?: 'box' | 'round' | 'cylinder' | 'cloud' | 'person' | 'tile'; step?: number; icon?: TechIcon | null; color?: string | null; badge?: string | null; label_size?: number | null;
+export type DiagramNode = { id: string; label: string; sub?: string | null; x: number; y: number; w?: number; h?: number; shape?: 'box' | 'round' | 'cylinder' | 'cloud' | 'person' | 'tile'; step?: number; icon?: TechIcon | null; logo?: string | null; color?: string | null; badge?: string | null; label_size?: number | null;
   /** Ruled out ('wrong': faded, crossed, resolve_note as the reason) or revealed ('right': green) from resolve_step. */ resolve?: 'wrong' | 'right' | null; resolve_step?: number | null; resolve_note?: string | null };
 export type DiagramEdge = { source: string; target: string; label?: string | null; step?: number; flow?: boolean; dashed?: boolean; both?: boolean; route?: 'straight' | 'elbow' };
 /** A labelled boundary behind boxes (a region, an account, a VPC). */
-export type DiagramGroup = { id: string; label: string; x: number; y: number; w: number; h: number; step?: number; icon?: TechIcon | null; color?: string | null; dashed?: boolean };
+export type DiagramGroup = { id: string; label: string; x: number; y: number; w: number; h: number; step?: number; icon?: TechIcon | null; logo?: string | null; color?: string | null; dashed?: boolean };
 export type CodeResult = { columns: string[]; rows: string[][]; highlight_rows?: number[] | null };
 export type ExplainerGraphic = { kind: GraphicKind; style: GraphicStyle; from: [number, number]; to: [number, number]; width: number; height: number; line_width: number;
   /** Spotlight: how dark the rest goes. Glow outline: the object's edge as frame shares (from Click to choose). */

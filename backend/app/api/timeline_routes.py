@@ -1738,6 +1738,29 @@ def face_finder_status():
     return {'ready': (settings.model_cache_dir / 'face' / MODEL_NAME).is_file()}
 
 
+@router.get('/cloud-icons')
+def cloud_icons(q: str = '', vendor: str | None = None, limit: int = 20):
+    """Official AWS, Google Cloud and Azure icons on this Mac matching `q` (for a diagram box's logo)."""
+    from app.services import cloud_icon_service
+    if vendor and vendor not in cloud_icon_service.VENDORS:
+        raise HTTPException(status_code=422, detail='Choose aws, gcp or azure.')
+    return {'installed': cloud_icon_service.installed(),
+            'icons': cloud_icon_service.find(q, vendor, max(1, min(60, limit))) if q.strip() else []}
+
+
+@router.get('/cloud-icons/{key}.png')
+def cloud_icon_picture(key: str):
+    from io import BytesIO
+    from fastapi.responses import Response
+    from app.services import cloud_icon_service
+    picture = cloud_icon_service.picture(key, 96) if cloud_icon_service.ID.match(key) else None
+    if picture is None:
+        raise HTTPException(status_code=404, detail='That icon is not on this Mac.')
+    out = BytesIO()
+    picture.save(out, 'PNG')
+    return Response(out.getvalue(), media_type='image/png', headers={'Cache-Control': 'max-age=86400'})
+
+
 @router.post('/photos/{identifier}/reframe')
 def start_reframe(identifier: int, body: dict):
     """The main person's path between `start` and `end`, source seconds, for auto-reframe."""

@@ -6,7 +6,9 @@ from app.services.chart_graphics import _frame, _partial, _smooth
 ICONS = ('pin','warning','tick','cross','question','star','heart','trend-up','trend-down')
 # For diagram boxes and explainers about software: what a box is, at a glance.
 TECH = ('database','lock','shield','cloud','key','user','clock','server','layers','bolt','gear','chart','share','search','snowflake','globe','money','code',
-        'table','warehouse','stream','task','pipe','stage','bucket','queue','api','function','container','ai','dashboard','laptop','file','network','sync','firewall','mobile','mail')
+        'table','warehouse','stream','task','pipe','stage','bucket','queue','api','function','container','ai','dashboard','laptop','file','network','sync','firewall','mobile','mail',
+        # Agentic AI.
+        'agent','llm','tool','memory','vector-store','retrieval','mcp','guardrail','prompt','orchestrator','human-review','evaluation','embedding')
 
 
 def arc(cx,cy,rx,ry,start,end,count=48):
@@ -133,6 +135,41 @@ def tech_paths(kind):
         return [_box(.32,.12,.68,.88), [(.46,.78),(.54,.78)]]
     if kind == 'mail':
         return [_box(.14,.26,.86,.74), [(.14,.26),(.5,.54),(.86,.26)]]
+    if kind == 'agent':  # A robot head with an antenna.
+        return [_box(.22,.32,.78,.8), [(.5,.32),(.5,.2)], arc(.5,.15,.05,.05,0,360), [(.38,.52),(.39,.52)], [(.61,.52),(.62,.52)], [(.4,.66),(.6,.66)],
+                [(.22,.5),(.14,.5),(.14,.62)], [(.78,.5),(.86,.5),(.86,.62)]]
+    if kind == 'llm':  # A small neural network: three layers of nodes.
+        ins, mid, out = [(.18,.34),(.18,.66)], [(.5,.2),(.5,.5),(.5,.8)], [(.82,.34),(.82,.66)]
+        lines = [[a, b] for a in ins for b in mid] + [[b, c] for b in mid for c in out]
+        return lines + [arc(x,y,.05,.05,0,360) for x, y in ins + mid + out]
+    if kind == 'tool':  # A wrench.
+        return [arc(.32,.32,.18,.18,255,555) , [(.27,.15),(.3,.3),(.15,.27)], [(.42,.47),(.78,.84)], [(.47,.42),(.84,.78)], [(.78,.84),(.84,.78)]]
+    if kind == 'memory':  # A chip with pins.
+        pins = [[(x,.14),(x,.26)] for x in (.36,.5,.64)] + [[(x,.74),(x,.86)] for x in (.36,.5,.64)] + \
+               [[(.14,y),(.26,y)] for y in (.36,.5,.64)] + [[(.74,y),(.86,y)] for y in (.36,.5,.64)]
+        return [_box(.26,.26,.74,.74), _box(.39,.39,.61,.61)] + pins
+    if kind == 'vector-store':  # A database holding arrows (vectors).
+        return [arc(.5,.22,.3,.09,0,360), [(.2,.22),(.2,.78)], [(.8,.22),(.8,.78)], arc(.5,.78,.3,.09,0,180),
+                [(.34,.66),(.6,.42)], [(.5,.42),(.6,.42),(.6,.52)], [(.34,.66),(.66,.66)]]
+    if kind == 'retrieval':  # A page under a magnifier (RAG).
+        return [[(.14,.1),(.44,.1),(.56,.22),(.56,.5)], [(.14,.1),(.14,.84),(.4,.84)], [(.24,.34),(.44,.34)], [(.24,.48),(.38,.48)],
+                arc(.62,.64,.16,.16,0,360), [(.74,.76),(.88,.9)]]
+    if kind == 'mcp':  # A plug: a tool or data source plugged into the model.
+        return [[(.4,.1),(.4,.3)], [(.6,.1),(.6,.3)], [(.26,.3),(.74,.3),(.74,.5),(.6,.66),(.4,.66),(.26,.5),(.26,.3)], [(.5,.66),(.5,.9)]]
+    if kind == 'guardrail':  # A railing.
+        return [[(.2,.2),(.2,.84)], [(.8,.2),(.8,.84)], [(.5,.3),(.5,.84)], [(.1,.34),(.9,.34)], [(.1,.58),(.9,.58)], [(.1,.84),(.9,.84)]]
+    if kind == 'prompt':  # A window with a typing prompt.
+        return [_box(.12,.2,.88,.8), [(.12,.32),(.88,.32)], [(.26,.46),(.38,.56),(.26,.66)], [(.46,.68),(.66,.68)]]
+    if kind == 'orchestrator':  # One box handing work to three.
+        return [_box(.36,.12,.64,.34), [(.5,.34),(.5,.5)], [(.2,.5),(.8,.5)], [(.2,.5),(.2,.64)], [(.5,.5),(.5,.64)], [(.8,.5),(.8,.64)],
+                _box(.1,.64,.3,.84), _box(.4,.64,.6,.84), _box(.7,.64,.9,.84)]
+    if kind == 'human-review':  # A person and a tick (human in the loop).
+        return [arc(.38,.32,.13,.13,0,360), arc(.38,.86,.26,.3,180,360), [(.62,.5),(.71,.6),(.88,.38)]]
+    if kind == 'evaluation':  # A gauge.
+        return [arc(.5,.66,.36,.36,180,360), [(.14,.66),(.86,.66)], [(.5,.66),(.7,.42)], [(.5,.3),(.5,.36)], [(.24,.4),(.28,.44)], [(.76,.4),(.72,.44)]]
+    if kind == 'embedding':  # Words become a column of numbers.
+        return [[(.1,.3),(.4,.3)], [(.1,.5),(.34,.5)], [(.1,.7),(.38,.7)], [(.46,.5),(.56,.5)], [(.52,.44),(.58,.5),(.52,.56)],
+                [(.7,.14),(.64,.14),(.64,.86),(.7,.86)], [(.84,.14),(.9,.14),(.9,.86),(.84,.86)], [(.77,.3),(.78,.3)], [(.77,.5),(.78,.5)], [(.77,.7),(.78,.7)]]
     raise ValueError('Choose a built-in icon.')
 
 

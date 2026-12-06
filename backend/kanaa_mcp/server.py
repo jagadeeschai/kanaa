@@ -364,10 +364,12 @@ def build_server(api: KanaaApi) -> MCPServer:
           sub, x, y (shares of the graphic's own area), w, h, shape box|round|cylinder|cloud|person|tile (big icon above
           the words, for architecture), icon (snowflake, database, cloud, server, user, lock, key, table, warehouse,
           stream, task, pipe, stage, bucket, queue, api, function, container, ai, dashboard, laptop, file, network, sync,
-          firewall, mobile, mail, …), badge, label_size, step 0-7, resolve wrong|right with resolve_step (the answer
+          firewall, mobile, mail; agentic AI: agent, llm, tool, memory, vector-store, retrieval, mcp, guardrail, prompt,
+          orchestrator, human-review, evaluation, embedding), logo (an official cloud icon id from find_cloud_icons, e.g.
+          aws:lambda, azure:openai, gcp:bigquery, drawn in its own colours in the icon's place), badge, label_size, step 0-7, resolve wrong|right with resolve_step (the answer
           reveal: wrong boxes fade with a ✕ and resolve_note replaces sub, the right one turns green with a ✓)}] (1–12),
           diagram_edges [{source, target, label, step, flow (data moves along it), dashed, both, route straight|elbow}] (≤16),
-          diagram_groups [{id, label, x, y, w, h, step, icon, color, dashed}] (≤6; dashed boundaries such as an account,
+          diagram_groups [{id, label, x, y, w, h, step, icon, logo, color, dashed}] (≤6; dashed boundaries such as an account,
           region or VPC, drawn behind the boxes), focus_dim 0.1-0.95 (dims what the current step does not touch),
           focus_release (one last step lights everything again),
           step_times [seconds from its start when each step begins] (else evenly over 70% of its length).
@@ -688,6 +690,15 @@ def build_server(api: KanaaApi) -> MCPServer:
         length (s) and mood. mood narrows the list (for example calm, happy, energetic, emotional, cinematic)."""
         tracks = api.get('/music-library')['tracks']
         return [{key: track.get(key) for key in ('id', 'name', 'artist', 'seconds', 'mood')} for track in tracks if not mood or track.get('mood') == mood]
+
+    @server.tool(annotations=READ_ONLY)
+    def find_cloud_icons(query: str, vendor: str | None = None) -> dict:
+        """Official AWS, Google Cloud and Azure architecture icons on this Mac whose name matches `query` (for example
+        "s3", "lambda", "bedrock", "openai", "bigquery", "vpc"), best first: id (use it as a diagram box's or group's
+        `logo`), name and vendor. vendor narrows it to aws, gcp or azure. AWS group frames (region, VPC, account, cloud)
+        are aws:group-…, with -dark versions for dark backgrounds. Show the product's name beside its icon."""
+        from urllib.parse import urlencode
+        return api.get('/cloud-icons?' + urlencode({k: v for k, v in {'q': query, 'vendor': vendor, 'limit': 20}.items() if v}))
 
     @server.tool(annotations=CHANGES)
     def add_music(project_id: int, track_id: str, start: float = 0, volume: float = 0.6, fade_in: float = 1.0, fade_out: float = 2.0,

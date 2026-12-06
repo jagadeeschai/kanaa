@@ -15,6 +15,24 @@ from PIL import Image, ImageDraw
 from app.services.card_graphics import STYLE as CARDS, card, colour_of, tint
 from app.services.chart_graphics import _fit, _font, _frame, _smooth, least
 from app.services.icon_graphics import draw_icon
+
+
+def _glyph(layer, pen, owner, x, y, size, colour) -> bool:
+    """The owner's official cloud icon in its own colours if it has one on this Mac, else its line icon; whether one was drawn."""
+    if owner.logo:
+        from app.services import cloud_icon_service
+        picture = cloud_icon_service.picture(owner.logo, size)
+        if picture is not None:
+            spot = (round(x), round(y))
+            if spot[0] >= 0 and spot[1] >= 0 and spot[0] + picture.width <= layer.width and spot[1] + picture.height <= layer.height:
+                layer.alpha_composite(picture, spot)
+            else:
+                layer.paste(picture, spot, picture)
+            return True
+    if owner.icon:
+        draw_icon(pen, owner.icon, x, y, size, colour)
+        return True
+    return False
 from app.services.timeline_schema import Format, Text
 
 BUILD_SECONDS = 0.6   # How long a step takes to appear: boxes fade in, arrows draw on.
@@ -248,9 +266,8 @@ def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
             pen.rounded_rectangle(rect, radius=max(6, fmt.height * 0.012), outline=colour + (200,), width=max(2, line - 1))
         size = max(small, round(fmt.height * 0.022))
         x, y = rect[0] + size * 0.6, rect[1] + size * 0.5
-        if group.icon:
-            draw_icon(pen, group.icon, x, y, size * 1.15, colour + (255,))
-            x += size * 1.55
+        if (group.icon or group.logo) and _glyph(layer, pen, group, x, y - size * 0.1, size * 1.3, colour + (255,)):
+            x += size * 1.7
         font, box, said = _fit(pen, group.label, size, (rect[2] - x) * 0.95, size * 1.6, small, 'semi')
         pen.text((x - box[0], y + size * 0.58 - (box[1] + box[3]) / 2), said, font=font, fill=colour + (255,))
         if amount < 1:
@@ -378,14 +395,13 @@ def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
         mark = box_h * 0.36 if node.resolve else 0  # Room on the right for the cross or tick of a reveal.
         if tile:  # A big icon at the top, the words centred under it.
             size = min(box_h * 0.44, (rect[2] - rect[0]) * 0.42)
-            if node.icon:
-                draw_icon(pen, node.icon, (rect[0] + rect[2]) / 2 - size / 2, rect[1] + box_h * 0.1, size, ink)
+            if _glyph(layer, pen, node, (rect[0] + rect[2]) / 2 - size / 2, rect[1] + box_h * 0.1, size, ink):
                 text_top = rect[1] + box_h * 0.1 + size
-        elif node.icon:  # The icon on the left, the words in the room to its right.
+        elif node.icon or node.logo:  # The icon on the left, the words in the room to its right.
             gap = (rect[2] - rect[0]) * .05
             size = min(box_h * .46, (rect[2] - rect[0]) * .2)
             icon_x = rect[0] + left_in + gap
-            draw_icon(pen, node.icon, icon_x, (rect[1] + rect[3]) / 2 - size / 2, size, ink)
+            _glyph(layer, pen, node, icon_x, (rect[1] + rect[3]) / 2 - size / 2, size, ink)
             inner_x = icon_x + size + gap * .8
             inner_w = rect[2] - gap - inner_x
         elif node.badge:  # A filled circle with a letter (a quiz option's A, B, C), the words to its right.
@@ -409,7 +425,7 @@ def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
             font, label_lines = _wrap_fixed(pen, node.label, max(small, round(node.label_size * fmt.height / 1080)), inner_w, 'semi')
         else:
             font, label_lines = _wrap(pen, node.label, max(small, round(box_h * (0.16 if tile else 0.27 if cards else 0.3))), inner_w, room, small, 'semi')
-        left = cards and bool(node.icon or node.badge) and not tile  # Beside an icon the words line up on its right, as in an app.
+        left = cards and bool(node.icon or node.logo or node.badge) and not tile  # Beside an icon the words line up on its right, as in an app.
         rows = [(said, font.size, 'semi', words, False) for said, _ in label_lines]
         sub_fill = (tint(colour, (255, 255, 255), .55) + (255,)) if cards else quiet
         rows += [(said, sub_font.size, 'regular', (253, 164, 175, 255) if wrong and node.resolve_note else sub_fill, wrong and bool(node.resolve_note)) for said, _ in sub_lines]

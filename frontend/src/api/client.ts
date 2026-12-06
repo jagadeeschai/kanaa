@@ -109,6 +109,9 @@ export async function waitForJob<T>(id: string, onProgress: (progress: number) =
   }
 }
 export const faceFinderReady = () => requestJson<{ ready: boolean }>('/api/face-finder');
+export type CloudIcon = { id: string; name: string; vendor: string };
+export const findCloudIcons = (q: string) => requestJson<{ installed: Record<string, number>; icons: CloudIcon[] }>(`/api/cloud-icons?q=${encodeURIComponent(q)}`);
+export const cloudIconUrl = (id: string) => `/api/cloud-icons/${encodeURIComponent(id)}.png`;
 export const startReframe = (id: number, body: { start: number; end: number; allow_download: boolean }) => requestJson<{ job_id: string }>(`/api/photos/${id}/reframe`, { method: 'POST', body: JSON.stringify(body) });
 export const startScenes = (id: number, body: { start: number; end: number }) => requestJson<{ job_id: string }>(`/api/photos/${id}/scenes`, { method: 'POST', body: JSON.stringify(body) });
 export type EffectInfo = { id: string; label: string; tamil: string; mood: string; about: string; placement?: 'overlay' | 'start' };

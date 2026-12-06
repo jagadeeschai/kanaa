@@ -12,3 +12,12 @@
 .ed-diagram-step { grid-column: 1 / -1; }
 .ed-diagram-list > .ed-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .ed-code { font-family: Menlo, ui-monospace, monospace; font-size: 12px; line-height: 1.5; white-space: pre; }
+
+.ed-cloud-icon { display: grid; gap: 6px; grid-column: 1 / -1; }
+.ed-cloud-icon-chosen { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.ed-cloud-icon-chosen span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-cloud-icon-results { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.ed-cloud-icon-results button { display: flex; align-items: center; gap: 6px; padding: 4px; border: 1px solid var(--line, #333); border-radius: 6px;
+  background: transparent; color: inherit; font-size: 11px; text-align: left; cursor: pointer; }
+.ed-cloud-icon-results button:hover, .ed-cloud-icon-results button[aria-selected='true'] { border-color: var(--accent, #7dd3fc); }
+.ed-cloud-icon-results span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

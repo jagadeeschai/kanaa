@@ -743,7 +743,18 @@ Diagram and code graphics are drawn in `diagram_graphics.py` and `code_graphics.
   - `code_result` is a result table (5 columns, 6 rows at most, with highlighted rows) that slides in under the code as one more step.
   - `focus_release` works as it does for diagrams.
 
+- **Agentic AI icons** (drawn in Kanaa's line style): agent, llm, tool, memory, vector-store, retrieval, mcp, guardrail, prompt, orchestrator, human-review, evaluation and embedding.
+- **Official cloud icons** (`logo` on a box or group, such as `aws:lambda`, `azure:openai` or `gcp:bigquery`):
+  - The packs are the vendors' own: AWS Architecture Icons (07312026), Azure Public Service Icons V25, and Google Cloud's core, category and legacy icons. They were downloaded with the owner's yes into `.data/icons` and are never committed.
+  - The vendors allow these icons in architecture diagrams and training material, shown unchanged beside the product's name.
+  - `cloud_icon_service.py` names about 2,000 of them from the packs' folder layouts and adds short aliases (`aws:s3`, `aws:sqs`, `gcp:gcs`).
+  - `native/svg_raster.swift` (AppKit) draws each one once at 256 px and keeps it in `.data/icons/_png`.
+  - You can search them with `GET /api/cloud-icons?q=`, the box settings' Cloud icon search, or MCP `find_cloud_icons`.
+  - A logo dims with focus like the rest of its box. Without the packs, or off a Mac, the box shows its line icon instead.
+
 **Limits:**
 - There are at most 8 steps in all.
 - The clip panel edits icons and shapes, but groups, rulings, routes, focus and result tables are set through MCP or the project JSON.
 - Elbow routes bend once (horizontal, then vertical) and do not route around boxes.
+- Group logos are set through MCP or the project JSON (the panel has no group controls yet).
+- To refresh the cloud icons, download the vendors' new packs (ask the owner first) and unpack them over `.data/icons/{aws,azure,gcp}`, then delete `.data/icons/_png`.
