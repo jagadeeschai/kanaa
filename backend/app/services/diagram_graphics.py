@@ -245,6 +245,15 @@ def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
             draw_icon(pen, node.icon, icon_x, (rect[1] + rect[3]) / 2 - size / 2, size, (hue[node.id] + (255,)) if cards else outline)
             inner_x = icon_x + size + gap * .8
             inner_w = rect[2] - gap - inner_x
+        elif node.badge:  # A filled circle with a letter (a quiz option's A, B, C), the words to its right.
+            gap = (rect[2] - rect[0]) * .05
+            size = min(box_h * .5, (rect[2] - rect[0]) * .2)
+            cx, cy = rect[0] + left_in + gap + size / 2, (rect[1] + rect[3]) / 2
+            ring = (hue[node.id] + (255,)) if cards else outline
+            pen.ellipse((cx - size / 2, cy - size / 2, cx + size / 2, cy + size / 2), fill=ring)
+            pen.text((cx, cy), node.badge, font=_font(node.badge, round(size * .56), 'semi'), fill=(11, 18, 32, 255), anchor='mm')
+            inner_x = cx + size / 2 + gap * .8
+            inner_w = rect[2] - gap - inner_x
         elif left_in:
             inner_x, inner_w = inner_x + left_in / 2, inner_w - left_in / 2
         # The words as one block, centred in the box: the title (wrapping to two lines before it is ever cut short),
@@ -252,7 +261,7 @@ def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
         sub_font, sub_lines = _wrap(pen, node.sub, max(small, round(box_h * (0.17 if cards else 0.2))), inner_w, box_h * 0.4, small) if node.sub else (None, [])
         room = box_h * (0.86 if not sub_lines else 0.78 - 0.17 * len(sub_lines))
         font, label_lines = _wrap(pen, node.label, max(small, round(box_h * (0.27 if cards else 0.3))), inner_w, room, small, 'semi')
-        left = cards and bool(node.icon)  # Beside an icon the words line up on its right, as in an app.
+        left = cards and bool(node.icon or node.badge)  # Beside an icon the words line up on its right, as in an app.
         rows = [(said, font.size, 'semi', words) for said, _ in label_lines]
         sub_fill = (tint(hue[node.id], (255, 255, 255), .55) + (255,)) if cards else quiet
         rows += [(said, sub_font.size, 'regular', sub_fill) for said, _ in sub_lines]

@@ -84,6 +84,20 @@ class Pictures(unittest.TestCase):
         self.assertEqual([line for line, _ in lines], ['Architecture'], 'one long word gets smaller, not cut')
         self.assertLessEqual(lines[0][1][2] - lines[0][1][0], 200)
 
+    def test_a_badge_is_a_filled_circle_beside_the_words(self):
+        with self.assertRaises(ValidationError):
+            sample(diagram_nodes=[{'id': 'a', 'label': 'Option', 'x': .5, 'y': .5, 'badge': 'ABC'}])
+        nodes = [{'id': 'a', 'label': 'Allow the public IP', 'x': .5, 'y': .5, 'w': .5, 'h': .4, 'color': '#c4b5fd'}]
+        fmt = Format(width=640, height=360, fps=30)
+        plain = dg.render_diagram(sample(style='cards', diagram_nodes=nodes, diagram_edges=[]), fmt, 1.0)
+        nodes[0]['badge'] = 'B'
+        badged = dg.render_diagram(sample(style='cards', diagram_nodes=nodes, diagram_edges=[]), fmt, 1.0)
+        diff = [abs(a - b) for a, b in zip(plain.convert('L').getdata(), badged.convert('L').getdata())]
+        self.assertGreater(sum(d > 40 for d in diff), 200, 'the badge changes the card')
+        # The circle sits in the card's left part, filled in the card's colour.
+        row = [badged.getpixel((x, 180)) for x in range(160, 320)]
+        self.assertTrue(any(abs(r - 0xc4) < 30 and abs(g - 0xb5) < 30 and abs(b - 0xfd) < 30 and a > 200 for r, g, b, a in row))
+
 
 class PreviewMatches(unittest.TestCase):
     @unittest.skipUnless(shutil.which('node'), 'node runs the preview code')

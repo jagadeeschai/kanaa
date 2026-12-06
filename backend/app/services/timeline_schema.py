@@ -600,6 +600,7 @@ class DiagramNode(Strict):
     step: int = Field(default=0, ge=0, le=7)
     icon: Optional[Literal['database', 'lock', 'shield', 'cloud', 'key', 'user', 'clock', 'server', 'layers', 'bolt', 'gear', 'chart', 'share', 'search', 'snowflake', 'globe', 'money', 'code']] = None  # A line icon beside the words.
     color: Optional[str] = Field(default=None, pattern=r'^#[0-9a-fA-F]{6}$')  # Floating cards: the box's own colour.
+    badge: Optional[str] = Field(default=None, min_length=1, max_length=2)  # A letter or number in a filled circle, in the icon's place (quiz options).
 
 
 class DiagramEdge(Strict):
