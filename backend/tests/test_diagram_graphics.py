@@ -98,6 +98,16 @@ class Pictures(unittest.TestCase):
         row = [badged.getpixel((x, 180)) for x in range(160, 320)]
         self.assertTrue(any(abs(r - 0xc4) < 30 and abs(g - 0xb5) < 30 and abs(b - 0xfd) < 30 and a > 200 for r, g, b, a in row))
 
+    def test_a_fixed_label_size_wraps_instead_of_shrinking(self):
+        from PIL import Image, ImageDraw
+        pen = ImageDraw.Draw(Image.new('RGBA', (10, 10)))
+        short_font, short = dg._wrap_fixed(pen, 'Open a case', 34, 640)
+        long_font, long = dg._wrap_fixed(pen, 'SAML integration to the Private Link URLs for every user', 34, 640)
+        name_font, name = dg._wrap_fixed(pen, 'METADATA$EXTERNAL_TABLE_PARTITION', 34, 640)
+        self.assertEqual([short_font.size, long_font.size, name_font.size], [34, 34, 34])
+        self.assertEqual((len(short), len(long), len(name)), (1, 2, 2))
+        self.assertFalse(any(line.endswith('…') for line, _ in long + name))
+
 
 class PreviewMatches(unittest.TestCase):
     @unittest.skipUnless(shutil.which('node'), 'node runs the preview code')

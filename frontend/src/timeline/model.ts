@@ -61,7 +61,7 @@ export type GraphicIcon = 'pin' | 'warning' | 'tick' | 'cross' | 'question' | 's
 export type GraphicStyle = 'clean' | 'hand-drawn' | 'neon' | 'documentary' | 'dark-band' | 'bold-colour' | 'chalkboard' | 'whiteboard' | 'cards';
 export type ChartRow = { label: string; value: number };
 /** Editable explainer artwork. Coordinates are frame shares, so preview and export use the same geometry. */
-export type DiagramNode = { id: string; label: string; sub?: string | null; x: number; y: number; w?: number; h?: number; shape?: 'box' | 'round' | 'cylinder' | 'cloud' | 'person'; step?: number; icon?: TechIcon | null; color?: string | null; badge?: string | null };
+export type DiagramNode = { id: string; label: string; sub?: string | null; x: number; y: number; w?: number; h?: number; shape?: 'box' | 'round' | 'cylinder' | 'cloud' | 'person'; step?: number; icon?: TechIcon | null; color?: string | null; badge?: string | null; label_size?: number | null };
 export type DiagramEdge = { source: string; target: string; label?: string | null; step?: number; flow?: boolean; dashed?: boolean; both?: boolean };
 export type ExplainerGraphic = { kind: GraphicKind; style: GraphicStyle; from: [number, number]; to: [number, number]; width: number; height: number; line_width: number;
   /** Spotlight: how dark the rest goes. Glow outline: the object's edge as frame shares (from Click to choose). */

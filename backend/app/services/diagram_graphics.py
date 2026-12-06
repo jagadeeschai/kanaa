@@ -7,6 +7,7 @@ arrow flows, FLOW_PHASES states looping every FLOW_PERIOD seconds. frontend/src/
 from __future__ import annotations
 
 import math
+import re
 from bisect import bisect_right
 
 from PIL import Image, ImageDraw
@@ -260,7 +261,10 @@ def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
         # then the second line in a lighter weight (also up to two lines).
         sub_font, sub_lines = _wrap(pen, node.sub, max(small, round(box_h * (0.17 if cards else 0.2))), inner_w, box_h * 0.4, small) if node.sub else (None, [])
         room = box_h * (0.86 if not sub_lines else 0.78 - 0.17 * len(sub_lines))
-        font, label_lines = _wrap(pen, node.label, max(small, round(box_h * (0.27 if cards else 0.3))), inner_w, room, small, 'semi')
+        if node.label_size:  # One size for every card (a quiz's options): wraps to two lines, never shrinks.
+            font, label_lines = _wrap_fixed(pen, node.label, max(small, round(node.label_size * fmt.height / 1080)), inner_w, 'semi')
+        else:
+            font, label_lines = _wrap(pen, node.label, max(small, round(box_h * (0.27 if cards else 0.3))), inner_w, room, small, 'semi')
         left = cards and bool(node.icon or node.badge)  # Beside an icon the words line up on its right, as in an app.
         rows = [(said, font.size, 'semi', words) for said, _ in label_lines]
         sub_fill = (tint(hue[node.id], (255, 255, 255), .55) + (255,)) if cards else quiet
@@ -306,6 +310,23 @@ def _wrap(draw, text: str, size: int, width: float, height: float, smallest: int
         size -= 1
     fitted = [_fit(draw, line, size, width, height / 2, size, weight) for line in (first, second)]
     return fitted[0][0], [(line, box) for _, box, line in fitted]
+
+
+def _wrap_fixed(draw, text: str, size: int, width: float, weight: str = 'semi'):
+    """At exactly `size`: one line if it fits, else two lines broken where the longer is shortest (at a space; a single
+    long name at '_', '$' or '.'); only a line still too wide ends in an ellipsis. (font, [(line, box)])."""
+    font = _font(text, size, weight)
+    wide = lambda said: draw.textlength(said, font=_font(said, size, weight))
+    if wide(text) <= width:
+        return font, [(text, draw.textbbox((0, 0), text, font=font))]
+    words = text.split(' ')
+    pieces, joiner = (words, ' ') if len(words) > 1 else ([p for p in re.split(r'(?<=[_$.])', text) if p], '')
+    if len(pieces) < 2:
+        font, box, shown = _fit(draw, text, size, width, 10 ** 6, size, weight)
+        return font, [(shown, box)]
+    pair = min(((joiner.join(pieces[:k]), joiner.join(pieces[k:])) for k in range(1, len(pieces))), key=lambda p: max(wide(p[0]), wide(p[1])))
+    fitted = [_fit(draw, line, size, width, 10 ** 6, size, weight) for line in pair]  # smallest == size: never shrinks
+    return fitted[0][0], [(shown, box) for _, box, shown in fitted]
 
 
 def render_diagram(item: Text, fmt: Format, progress: float) -> Image.Image:
