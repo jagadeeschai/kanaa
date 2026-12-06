@@ -361,12 +361,20 @@ def build_server(api: KanaaApi) -> MCPServer:
           warning, tick, cross, question, star, heart, trend-up, trend-down), icon_badge. spotlight: dim, width, height.
           map: map_places [{name,lat,lon}] (1–8), map_region world|india|tamil-nadu, map_route, map_zoom. Uses installed Natural Earth outlines, never downloads.
           diagram (boxes and arrows that build step by step, for technical explanations): diagram_nodes [{id, label,
-          sub, x, y (shares of the graphic's own area), w, h, shape box|round|cylinder|cloud|person, step 0-7}] (1–12),
-          diagram_edges [{source, target, label, step, flow (data moves along it), dashed, both}] (≤16),
+          sub, x, y (shares of the graphic's own area), w, h, shape box|round|cylinder|cloud|person|tile (big icon above
+          the words, for architecture), icon (snowflake, database, cloud, server, user, lock, key, table, warehouse,
+          stream, task, pipe, stage, bucket, queue, api, function, container, ai, dashboard, laptop, file, network, sync,
+          firewall, mobile, mail, …), badge, label_size, step 0-7, resolve wrong|right with resolve_step (the answer
+          reveal: wrong boxes fade with a ✕ and resolve_note replaces sub, the right one turns green with a ✓)}] (1–12),
+          diagram_edges [{source, target, label, step, flow (data moves along it), dashed, both, route straight|elbow}] (≤16),
+          diagram_groups [{id, label, x, y, w, h, step, icon, color, dashed}] (≤6; dashed boundaries such as an account,
+          region or VPC, drawn behind the boxes), focus_dim 0.1-0.95 (dims what the current step does not touch),
+          focus_release (one last step lights everything again),
           step_times [seconds from its start when each step begins] (else evenly over 70% of its length).
           code (SQL or other code typed in step by step, syntax coloured): code_lines [≤24 lines], code_language
           sql|python|bash|json|yaml|text, code_title (e.g. a file name), code_steps [lines shown after each step, increasing],
-          step_times as for diagrams.
+          code_result {columns ≤5, rows ≤6, highlight_rows} (a result table that slides in under the code as one more
+          step), focus_dim and focus_release as for diagrams (earlier lines dim while new ones are typed), step_times as for diagrams.
           compare-divider (before / after): compare_clip (an overlay clip's id; it shows right of the line), split_from,
           split_to, split_delay, split_move, before_label, after_label; its start and length follow that clip.
         Numbers on screen must be real: only put figures you have a source for. Returns the item, with its id."""

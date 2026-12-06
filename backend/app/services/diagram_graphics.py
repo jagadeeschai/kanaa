@@ -24,9 +24,26 @@ FLOW_PERIOD = 0.8     # ...which takes this long.
 MAX_STEPS = 8
 
 
-def step_count(graphic) -> int:
-    used = [n.step for n in graphic.diagram_nodes or []] + [e.step for e in graphic.diagram_edges or []]
+EMERALD = (52, 211, 153)   # A revealed (right) box.
+CORAL = (251, 113, 133)    # A ruled-out (wrong) box's cross and reason.
+GROUP = (125, 211, 252)    # A boundary's default colour.
+
+
+def _base_steps(graphic) -> int:
+    nodes = graphic.diagram_nodes or []
+    used = [n.step for n in nodes] + [e.step for e in graphic.diagram_edges or []] + [g.step for g in graphic.diagram_groups or []]
+    used += [n.resolve_step for n in nodes if n.resolve_step is not None]
     return min(MAX_STEPS, max(used, default=0) + 1)
+
+
+def step_count(graphic) -> int:
+    """Steps: up to the last part's (or reveal's) step, plus a closing step lighting everything when focus_release."""
+    return min(MAX_STEPS, _base_steps(graphic) + (1 if graphic.focus_release else 0))
+
+
+def release_step(graphic):
+    count = step_count(graphic)
+    return count - 1 if graphic.focus_release and count > _base_steps(graphic) else None
 
 
 def step_starts(item: Text) -> list[float]:
@@ -80,6 +97,66 @@ def _edge_point(rect, toward):
     half_w, half_h = (x1 - x0) / 2 + 6, (y1 - y0) / 2 + 6
     scale = min(half_w / abs(dx) if dx else math.inf, half_h / abs(dy) if dy else math.inf)
     return cx + dx * scale, cy + dy * scale
+
+
+def _length(path) -> float:
+    return sum(math.dist(a, b) for a, b in zip(path, path[1:]))
+
+
+def _at(path, distance: float):
+    """The point `distance` along a polyline."""
+    for a, b in zip(path, path[1:]):
+        step = math.dist(a, b)
+        if distance <= step and step > 0:
+            f = distance / step
+            return a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f
+        distance -= step
+    return path[-1]
+
+
+def _slice(path, d0: float, d1: float):
+    """The part of a polyline between two distances along it."""
+    points, walked = [_at(path, d0)], 0.0
+    for a, b in zip(path, path[1:]):
+        walked += math.dist(a, b)
+        if d0 < walked < d1:
+            points.append(b)
+    points.append(_at(path, d1))
+    return points
+
+
+def _route(a, b, elbow: bool):
+    """An arrow's path from box a to box b: straight between the edges, or across-down-across (an elbow)."""
+    ca, cb = ((a[0] + a[2]) / 2, (a[1] + a[3]) / 2), ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
+    if not elbow:
+        return [_edge_point(a, cb), _edge_point(b, ca)]
+    dx, dy = cb[0] - ca[0], cb[1] - ca[1]
+    if abs(dx) >= abs(dy):
+        sx, ex = (a[2] + 6, b[0] - 6) if dx > 0 else (a[0] - 6, b[2] + 6)
+        mx = (sx + ex) / 2
+        path = [(sx, ca[1]), (mx, ca[1]), (mx, cb[1]), (ex, cb[1])]
+    else:
+        sy, ey = (a[3] + 6, b[1] - 6) if dy > 0 else (a[1] - 6, b[3] + 6)
+        my = (sy + ey) / 2
+        path = [(ca[0], sy), (ca[0], my), (cb[0], my), (cb[0], ey)]
+    out = [path[0]]
+    for point in path[1:]:
+        if math.dist(point, out[-1]) > 0.5:
+            out.append(point)
+    return out if len(out) > 1 else path[:1] + path[-1:]
+
+
+def _mix(a, b, f: float):
+    return tuple(round(x + (y - x) * f) for x, y in zip(a, b))
+
+
+def _dashed_box(pen, rect, colour, width, dash):
+    x0, y0, x1, y1 = rect
+    ring = [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]
+    total, at = _length(ring), 0.0
+    while at < total:
+        pen.line(_slice(ring, at, min(total, at + dash)), fill=colour, width=width)
+        at += dash * 2
 
 
 def _arrowhead(draw, tip, back, size, fill):
@@ -138,53 +215,105 @@ def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
     def shown(part_step: int) -> float:
         return 1.0 if part_step < step else q if part_step == step else 0.0
 
+    # Focus: parts of earlier steps dim to focus_dim while the current step is explained (blended over the build);
+    # the release step lights everything again. Arrows touching the current step's boxes stay lit.
+    focus, release = graphic.focus_dim, release_step(graphic)
+    def now_boxes(s):
+        return {n.id for n in nodes.values() if n.step == s or n.resolve_step == s}
+
+    def lit(part_step, ids, s):
+        return s == release or part_step == s or bool(ids & now_boxes(s))
+
+    def bright(part_step, ids=frozenset()) -> float:
+        if focus is None:
+            return 1.0
+        now = 1.0 if lit(part_step, ids, step) else focus
+        before = 1.0 if part_step == step or step == 0 or lit(part_step, ids, step - 1) else focus
+        return before + (now - before) * q
+
+    # Boundaries first, behind everything: a soft tint, a dashed edge and a label tab at the top left.
+    for group in graphic.diagram_groups or []:
+        amount = shown(group.step)
+        if amount <= 0:
+            continue
+        colour = tuple(int(group.color[k:k + 2], 16) for k in (1, 3, 5)) if group.color else GROUP
+        rect = (left + (group.x - group.w / 2) * width_px, top + (group.y - group.h / 2) * height_px,
+                left + (group.x + group.w / 2) * width_px, top + (group.y + group.h / 2) * height_px)
+        layer = Image.new('RGBA', image.size)
+        pen = ImageDraw.Draw(layer)
+        pen.rounded_rectangle(rect, radius=max(6, fmt.height * 0.012), fill=colour + (18,))
+        if group.dashed:
+            _dashed_box(pen, rect, colour + (200,), max(2, line - 1), max(8, line * 4))
+        else:
+            pen.rounded_rectangle(rect, radius=max(6, fmt.height * 0.012), outline=colour + (200,), width=max(2, line - 1))
+        size = max(small, round(fmt.height * 0.022))
+        x, y = rect[0] + size * 0.6, rect[1] + size * 0.5
+        if group.icon:
+            draw_icon(pen, group.icon, x, y, size * 1.15, colour + (255,))
+            x += size * 1.55
+        font, box, said = _fit(pen, group.label, size, (rect[2] - x) * 0.95, size * 1.6, small, 'semi')
+        pen.text((x - box[0], y + size * 0.58 - (box[1] + box[3]) / 2), said, font=font, fill=colour + (255,))
+        if amount < 1:
+            layer.putalpha(layer.getchannel('A').point(lambda v: round(v * amount)))
+        image.alpha_composite(layer)
+    draw = ImageDraw.Draw(image)
+    dimmed = {}  # Edge layers by brightness, composited after the arrows.
+
+    def pen_for(factor):
+        if factor >= 0.999:
+            return draw
+        key = round(factor, 3)
+        if key not in dimmed:
+            dimmed[key] = Image.new('RGBA', image.size)
+        return ImageDraw.Draw(dimmed[key])
+
     # Arrows first, under the boxes; their words last, over them, so a short arrow's word is never hidden.
     labels = []
     for edge in graphic.diagram_edges or []:
         amount = shown(edge.step)
         if amount <= 0:
             continue
-        a, b = rects[edge.source], rects[edge.target]
-        start = _edge_point(a, ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2))
-        end = _edge_point(b, ((a[0] + a[2]) / 2, (a[1] + a[3]) / 2))
-        tip = (start[0] + (end[0] - start[0]) * amount, start[1] + (end[1] - start[1]) * amount)
+        factor = bright(edge.step, {edge.source, edge.target})
+        pen = pen_for(factor)
+        path = _route(rects[edge.source], rects[edge.target], edge.route == 'elbow')
+        length = _length(path)
+        drawn = length * amount
         colour = (hue[edge.target] + (235,)) if cards else accent if edge.step == step else main[:3] + (215,)
         if edge.dashed:
-            length = math.dist(start, tip)
-            dash = max(6, line * 4)
-            n = int(length // (dash * 2)) + 1
-            for k in range(n):
-                f0, f1 = k * dash * 2 / max(1, length), min(1.0, (k * dash * 2 + dash) / max(1, length))
-                draw.line((start[0] + (tip[0] - start[0]) * f0, start[1] + (tip[1] - start[1]) * f0,
-                           start[0] + (tip[0] - start[0]) * f1, start[1] + (tip[1] - start[1]) * f1), fill=colour, width=line)
+            dash, at = max(6, line * 4), 0.0
+            while at < drawn:
+                pen.line(_slice(path, at, min(drawn, at + dash)), fill=colour, width=line)
+                at += dash * 2
         elif board:
             from app.services.explainer_graphics import _wobble
-            points = [(start[0] + (tip[0] - start[0]) * k / 12, start[1] + (tip[1] - start[1]) * k / 12) for k in range(13)]
-            draw.line(_wobble([(round(x), round(y)) for x, y in points], max(1.2, line * .35)), fill=colour, width=line, joint='curve')
+            count = max(12, len(path) * 8)
+            points = [_at(path, drawn * k / count) for k in range(count + 1)]
+            pen.line(_wobble([(round(x), round(y)) for x, y in points], max(1.2, line * .35)), fill=colour, width=line, joint='curve')
         else:
-            draw.line((start, tip), fill=colour, width=line)
+            pen.line(_slice(path, 0, drawn), fill=colour, width=line, joint='curve')
         head = max(8, line * 4.5)
         if amount > 0.92:
-            _arrowhead(draw, end, start, head, colour)
+            _arrowhead(pen, path[-1], path[-2], head, colour)
             if edge.both:
-                _arrowhead(draw, start, end, head, colour)
+                _arrowhead(pen, path[0], path[1], head, colour)
         # Data flowing along a finished arrow: dots spaced evenly, moving one phase per state.
         if edge.flow and amount >= 1 and phase >= 0:
-            length = math.dist(start, end)
             spacing = max(24.0, fmt.height * 0.05)
             radius = max(3, line * 1.5)
-            offset = spacing * phase / FLOW_PHASES
-            at = offset + head
+            at = spacing * phase / FLOW_PHASES + head
             while at < length - head * 1.2:
-                px, py = start[0] + (end[0] - start[0]) * at / length, start[1] + (end[1] - start[1]) * at / length
-                draw.ellipse((px - radius, py - radius, px + radius, py + radius), fill=accent)
+                px, py = _at(path, at)
+                pen.ellipse((px - radius, py - radius, px + radius, py + radius), fill=accent)
                 at += spacing
         if edge.label and amount > 0.6:
-            labels.append((edge, amount, start, end))
+            labels.append((edge, amount, factor, _at(path, length / 2)))
+    for factor, layer in dimmed.items():
+        layer.putalpha(layer.getchannel('A').point(lambda v, f=factor: round(v * f)))
+        image.alpha_composite(layer)
+    draw = ImageDraw.Draw(image)
 
-    def label(edge, amount, start, end):  # An arrow's word, drawn after the boxes.
-        alpha = min(1.0, (amount - 0.6) / 0.4)
-        mid = ((start[0] + end[0]) / 2, (start[1] + end[1]) / 2)
+    def label(edge, amount, factor, mid):  # An arrow's word, drawn after the boxes.
+        alpha = min(1.0, (amount - 0.6) / 0.4) * factor
         font, box, text = _fit(draw, edge.label, max(small, round(fmt.height * 0.022)), width_px * 0.4, fmt.height * 0.05, small, 'semi')
         tw, th = box[2] - box[0], box[3] - box[1]
         pad = max(4, round(fmt.height * 0.006))
@@ -203,10 +332,8 @@ def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
         for edge in graphic.diagram_edges or []:
             amount = shown(edge.step)
             if 0 < amount < 1:
-                a, b = rects[edge.source], rects[edge.target]
-                start = _edge_point(a, ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2))
-                end = _edge_point(b, ((a[0] + a[2]) / 2, (a[1] + a[3]) / 2))
-                pen_at = (start[0] + (end[0] - start[0]) * amount, start[1] + (end[1] - start[1]) * amount)
+                path = _route(rects[edge.source], rects[edge.target], edge.route == 'elbow')
+                pen_at = _at(path, _length(path) * amount)
                 break
         else:
             pen_at = None
@@ -215,19 +342,26 @@ def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
         amount = shown(node.step)
         if amount <= 0:
             continue
+        # Ruled out or revealed: r runs 0 -> 1 over the reveal step.
+        r = 0.0 if node.resolve_step is None or step < node.resolve_step else (q if step == node.resolve_step else 1.0)
+        wrong, right = node.resolve == 'wrong' and r > 0, node.resolve == 'right' and r > 0
+        colour = _mix(hue[node.id], EMERALD, r) if node.resolve == 'right' else hue[node.id]
+        strength = amount * bright(node.step, {node.id}) * (1 - 0.62 * r if node.resolve == 'wrong' else 1.0)
         layer = Image.new('RGBA', image.size)
         pen = ImageDraw.Draw(layer)
         rect = rects[node.id]
         lift = (1 - amount) * fmt.height * 0.01
         rect = (rect[0], rect[1] + lift, rect[2], rect[3] + lift)
-        outline = accent if node.step == step else main
+        glowing = node.step == step or right
+        outline = (EMERALD + (255,)) if right else accent if node.step == step else main
         left_in = 0.0
+        tile = node.shape == 'tile'
         if cards:  # A lit card in the box's own colour, glowing while it is the step being talked about.
-            left_in = card(layer, rect, hue[node.id], node.step == step, max(2, round(line * 0.9)), node.shape == 'round')
+            left_in = card(layer, rect, colour, glowing, max(2, round(line * 0.9)), node.shape == 'round')
             pen = ImageDraw.Draw(layer)
         else:
-            _shape(pen, node, rect, fill, outline, max(2, round(line * 0.9)))
-        if board and node.shape in ('box', 'round'):
+            _shape(pen, node if not tile else node.model_copy(update={'shape': 'round'}), rect, fill, outline, max(2, round(line * 0.9)))
+        if board and node.shape in ('box', 'round', 'tile'):
             # Redraw the outline by hand (a slight wobble), over the clean one drawn transparent.
             from app.services.explainer_graphics import _wobble
             x0, y0, x1, y1 = rect
@@ -239,49 +373,71 @@ def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
         inner_w = (rect[2] - rect[0]) * (0.62 if node.shape == 'person' and not cards else 0.86)
         inner_x = rect[0] + (rect[2] - rect[0]) * (0.34 if node.shape == 'person' and not cards else 0.07)
         box_h = rect[3] - rect[1]
-        if node.icon:  # The icon on the left, the words in the room to its right.
+        text_top = rect[1]
+        ink = (colour + (255,)) if cards else outline
+        mark = box_h * 0.36 if node.resolve else 0  # Room on the right for the cross or tick of a reveal.
+        if tile:  # A big icon at the top, the words centred under it.
+            size = min(box_h * 0.44, (rect[2] - rect[0]) * 0.42)
+            if node.icon:
+                draw_icon(pen, node.icon, (rect[0] + rect[2]) / 2 - size / 2, rect[1] + box_h * 0.1, size, ink)
+                text_top = rect[1] + box_h * 0.1 + size
+        elif node.icon:  # The icon on the left, the words in the room to its right.
             gap = (rect[2] - rect[0]) * .05
             size = min(box_h * .46, (rect[2] - rect[0]) * .2)
             icon_x = rect[0] + left_in + gap
-            draw_icon(pen, node.icon, icon_x, (rect[1] + rect[3]) / 2 - size / 2, size, (hue[node.id] + (255,)) if cards else outline)
+            draw_icon(pen, node.icon, icon_x, (rect[1] + rect[3]) / 2 - size / 2, size, ink)
             inner_x = icon_x + size + gap * .8
             inner_w = rect[2] - gap - inner_x
         elif node.badge:  # A filled circle with a letter (a quiz option's A, B, C), the words to its right.
             gap = (rect[2] - rect[0]) * .05
             size = min(box_h * .5, (rect[2] - rect[0]) * .2)
             cx, cy = rect[0] + left_in + gap + size / 2, (rect[1] + rect[3]) / 2
-            ring = (hue[node.id] + (255,)) if cards else outline
-            pen.ellipse((cx - size / 2, cy - size / 2, cx + size / 2, cy + size / 2), fill=ring)
+            pen.ellipse((cx - size / 2, cy - size / 2, cx + size / 2, cy + size / 2), fill=(colour + (255,)) if cards else outline)
             pen.text((cx, cy), node.badge, font=_font(node.badge, round(size * .56), 'semi'), fill=(11, 18, 32, 255), anchor='mm')
             inner_x = cx + size / 2 + gap * .8
             inner_w = rect[2] - gap - inner_x
         elif left_in:
             inner_x, inner_w = inner_x + left_in / 2, inner_w - left_in / 2
-        # The words as one block, centred in the box: the title (wrapping to two lines before it is ever cut short),
-        # then the second line in a lighter weight (also up to two lines).
-        sub_font, sub_lines = _wrap(pen, node.sub, max(small, round(box_h * (0.17 if cards else 0.2))), inner_w, box_h * 0.4, small) if node.sub else (None, [])
-        room = box_h * (0.86 if not sub_lines else 0.78 - 0.17 * len(sub_lines))
+        inner_w -= mark
+        area = rect[3] - text_top
+        # The words as one block, centred in the box (under a tile's icon): the title (wrapping to two lines before it is
+        # ever cut short), then the second line in a lighter weight (a ruled-out box's reason in its place).
+        sub = node.resolve_note if wrong and node.resolve_note else node.sub
+        sub_font, sub_lines = _wrap(pen, sub, max(small, round(box_h * (0.13 if tile else 0.17 if cards else 0.2))), inner_w, area * 0.4, small) if sub else (None, [])
+        room = area * (0.86 if not sub_lines else 0.78 - 0.17 * len(sub_lines))
         if node.label_size:  # One size for every card (a quiz's options): wraps to two lines, never shrinks.
             font, label_lines = _wrap_fixed(pen, node.label, max(small, round(node.label_size * fmt.height / 1080)), inner_w, 'semi')
         else:
-            font, label_lines = _wrap(pen, node.label, max(small, round(box_h * (0.27 if cards else 0.3))), inner_w, room, small, 'semi')
-        left = cards and bool(node.icon or node.badge)  # Beside an icon the words line up on its right, as in an app.
-        rows = [(said, font.size, 'semi', words) for said, _ in label_lines]
-        sub_fill = (tint(hue[node.id], (255, 255, 255), .55) + (255,)) if cards else quiet
-        rows += [(said, sub_font.size, 'regular', sub_fill) for said, _ in sub_lines]
-        heights = [size * 1.18 for _, size, _, _ in rows]
+            font, label_lines = _wrap(pen, node.label, max(small, round(box_h * (0.16 if tile else 0.27 if cards else 0.3))), inner_w, room, small, 'semi')
+        left = cards and bool(node.icon or node.badge) and not tile  # Beside an icon the words line up on its right, as in an app.
+        rows = [(said, font.size, 'semi', words, False) for said, _ in label_lines]
+        sub_fill = (tint(colour, (255, 255, 255), .55) + (255,)) if cards else quiet
+        rows += [(said, sub_font.size, 'regular', (253, 164, 175, 255) if wrong and node.resolve_note else sub_fill, wrong and bool(node.resolve_note)) for said, _ in sub_lines]
+        heights = [size * 1.18 for _, size, _, _, _ in rows]
         gap = box_h * 0.05 if sub_lines else 0
-        y = (rect[1] + rect[3]) / 2 - (sum(heights) + gap) / 2
-        for index, ((said, size, weight, ink), height) in enumerate(zip(rows, heights)):
+        y = text_top + (rect[3] - text_top) / 2 - (sum(heights) + gap) / 2
+        overlay = Image.new('RGBA', image.size) if node.resolve and r > 0 else None
+        for index, ((said, size, weight, colour_of_row, on_top), height) in enumerate(zip(rows, heights)):
             if index == len(label_lines):
                 y += gap
             middle = y + height / 2
             x = inner_x if left else inner_x + inner_w / 2
-            pen.text((x, middle), said, font=_font(said, size, weight), fill=ink, anchor='lm' if left else 'mm')
+            (ImageDraw.Draw(overlay) if on_top else pen).text((x, middle), said, font=_font(said, size, weight), fill=colour_of_row, anchor='lm' if left else 'mm')
             y += height
-        if amount < 1:
-            layer.putalpha(layer.getchannel('A').point(lambda v: round(v * amount)))
+        if strength < 1:
+            layer.putalpha(layer.getchannel('A').point(lambda v: round(v * strength)))
         image.alpha_composite(layer)
+        if overlay is not None:  # The cross or tick of a reveal (and a ruled-out box's reason), at full strength over the faded box.
+            mark_pen = ImageDraw.Draw(overlay)
+            d = mark * 0.82
+            cx, cy = rect[2] - mark * 0.62, (rect[1] + rect[3]) / 2
+            tone = CORAL if node.resolve == 'wrong' else EMERALD
+            mark_pen.ellipse((cx - d / 2, cy - d / 2, cx + d / 2, cy + d / 2), fill=tone + (255,))
+            draw_icon(mark_pen, 'cross' if node.resolve == 'wrong' else 'tick', cx - d * 0.36, cy - d * 0.36, d * 0.72, (11, 18, 32, 255), max(2, round(d * 0.1)))
+            seen = r * amount * bright(node.step, {node.id}) ** 0.5
+            if seen < 1:
+                overlay.putalpha(overlay.getchannel('A').point(lambda v: round(v * seen)))
+            image.alpha_composite(overlay)
     for entry in labels:
         label(*entry)
     if board and pen_at:

@@ -11,6 +11,7 @@ import './diagram-fields.css';
 
 const SHAPES: { id: NonNullable<DiagramNode['shape']>; label: string }[] = [
   { id: 'box', label: 'Box' }, { id: 'round', label: 'Rounded' }, { id: 'cylinder', label: 'Database' }, { id: 'cloud', label: 'Cloud' }, { id: 'person', label: 'Person' },
+  { id: 'tile', label: 'Icon tile' },
 ];
 const STEPS = Array.from({ length: 8 }, (_, n) => n);
 const ICONS: { id: TechIcon; label: string }[] = [
@@ -19,6 +20,11 @@ const ICONS: { id: TechIcon; label: string }[] = [
   { id: 'clock', label: 'Clock' }, { id: 'bolt', label: 'Speed' }, { id: 'gear', label: 'Settings' }, { id: 'chart', label: 'Chart' },
   { id: 'share', label: 'Share' }, { id: 'search', label: 'Search' }, { id: 'snowflake', label: 'Snowflake' }, { id: 'globe', label: 'World' },
   { id: 'money', label: 'Money' }, { id: 'code', label: 'Code' },
+  { id: 'table', label: 'Table' }, { id: 'warehouse', label: 'Warehouse' }, { id: 'stream', label: 'Stream' }, { id: 'task', label: 'Task' },
+  { id: 'pipe', label: 'Pipe' }, { id: 'stage', label: 'Stage' }, { id: 'bucket', label: 'Bucket' }, { id: 'queue', label: 'Queue' },
+  { id: 'api', label: 'API' }, { id: 'function', label: 'Function' }, { id: 'container', label: 'Container' }, { id: 'ai', label: 'AI' },
+  { id: 'dashboard', label: 'Dashboard' }, { id: 'laptop', label: 'Laptop' }, { id: 'file', label: 'File' }, { id: 'network', label: 'Network' },
+  { id: 'sync', label: 'Replication' }, { id: 'firewall', label: 'Firewall' }, { id: 'mobile', label: 'Phone' }, { id: 'mail', label: 'Email' },
 ];
 
 /** Boxes and arrows of a diagram, each with the step it appears in; steps timed to the playhead like a step list. */

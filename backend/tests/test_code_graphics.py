@@ -58,3 +58,37 @@ console.log(JSON.stringify([codeStateCount(item), {json.dumps(times)}.map((t) =>
             self.assertEqual(done.returncode, 0, done.stderr[-500:])
             count, states = json.loads(done.stdout.strip().splitlines()[-1])
             self.assertEqual((count, states), (eg.state_count(code, 30), expected))
+
+
+RESULT = dict(step_times=None, focus_dim=.4, focus_release=True,
+              code_result={'columns': ['ID', 'ACTION'], 'rows': [['1', 'INSERT'], ['2', 'DELETE']], 'highlight_rows': [1]})
+
+
+class Result(unittest.TestCase):
+    def test_a_result_and_a_release_are_steps_after_the_typing(self):
+        code = item(**RESULT)
+        self.assertEqual(cg.code_steps(code.graphic), [1, 5, 5, 5])
+        self.assertEqual(cg.special_steps(code.graphic), (2, 3))
+        with self.assertRaises(ValidationError):  # Every row has a cell per column.
+            item(**{**RESULT, 'code_result': {'columns': ['A', 'B'], 'rows': [['1']]}})
+
+    def test_the_table_appears_under_the_code(self):
+        from app.services.timeline_schema import Format
+        code = item(**RESULT)
+        fmt = Format(width=640, height=360, fps=30)
+        lower = (150, 250, 490, 280)
+        before, after = (cg._draw(code, fmt, p).convert('L').crop(lower) for p in (0.4, 1.0))
+        self.assertGreater(max(after.getdata()) - max(before.getdata()), 40)
+
+    @unittest.skipUnless(shutil.which('node'), 'node runs the preview code')
+    def test_the_preview_counts_the_same_steps(self):
+        code = item(**RESULT)
+        times = [k / 10 for k in range(80)]
+        root = Path(__file__).resolve().parents[2] / 'frontend' / 'src' / 'timeline' / 'code.ts'
+        script = f"""import {{ codeState, codeStateCount }} from {json.dumps(str(root))};
+const item = {code.model_dump_json(by_alias=True)};
+console.log(JSON.stringify([codeStateCount(item), {json.dumps(times)}.map((t) => codeState(item, t))]));"""
+        done = subprocess.run(['node', '--experimental-strip-types', '--input-type=module', '-e', script], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr[-500:])
+        count, states = json.loads(done.stdout.strip().splitlines()[-1])
+        self.assertEqual((count, states), (eg.state_count(code, 30), [eg.state_at(code, t, 30) for t in times]))

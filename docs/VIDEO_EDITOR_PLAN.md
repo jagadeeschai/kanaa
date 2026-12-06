@@ -729,3 +729,21 @@ Transitions → Shapes → Split applies a 0.6 s, two-panel sideways opening. Th
 `split_transition.py` and `split-transition.ts` mirror smoothstep panel geometry on a two-pixel grid; outer panels travel farther, and an odd centre panel fades and moves upward. FFmpeg crops/overlays the outgoing panels; the native GPU and WebGL preview composite the same rectangles and offsets. Gap masks affect only internal edges. FFmpeg alpha states are timestamped 10 microseconds early to avoid framesync reusing the preceding alpha state. MCP `set_transition` accepts the three split options; Ask AI discovers Split through the transition catalog. Old timelines retain their defaults.
 
 Verification: generated gradient sources, all 27 panel/direction/style combinations, native GPU versus FFmpeg, worst-frame PSNR at least 35 dB. `test_gpu_split.py` can write scores and actual frames when `KANAA_SPLIT_PROOF` points to a scratch output folder. Frontend tests compare the Python and TypeScript geometry and guard the selected `on` classes. No downloads, owner media or running editor exports are needed.
+
+## Architecture diagrams and code walkthroughs (December 2026)
+
+Diagram and code graphics are drawn in `diagram_graphics.py` and `code_graphics.py` as a fixed list of state pictures. The preview (`timeline/diagram.ts`, `timeline/code.ts`) mirrors only the step count and timing, and the GPU engine plays the pictures. So these additions keep preview parity and GPU export without new shaders.
+- **Icon tiles and 20 more tech icons** (`shape: tile`). The new icons are table, warehouse, stream, task, pipe, stage, bucket, queue, api, function, container, ai, dashboard, laptop, file, network, sync, firewall, mobile and mail (`icon_graphics.tech_paths`).
+- **Groups** (`diagram_groups`). Dashed, tinted boundaries such as an account, region or VPC, each with an icon and a label tab. They are drawn behind the boxes and appear at their own step.
+- **Elbow routes** (`edge.route: elbow`). Arrows, flow dots and labels follow the bent path.
+- **Focus** (`focus_dim`). Boxes, arrows and groups that the current step does not touch dim to that strength. `focus_release` adds one last step that lights everything again.
+- **Answer reveal** (`resolve` with `resolve_step`). A wrong box fades and gets a coral ✕, and `resolve_note` replaces its second line. The right box turns emerald with a ✓.
+- **Code:**
+  - `focus_dim` dims earlier lines while new ones are typed.
+  - `code_result` is a result table (5 columns, 6 rows at most, with highlighted rows) that slides in under the code as one more step.
+  - `focus_release` works as it does for diagrams.
+
+**Limits:**
+- There are at most 8 steps in all.
+- The clip panel edits icons and shapes, but groups, rulings, routes, focus and result tables are set through MCP or the project JSON.
+- Elbow routes bend once (horizontal, then vertical) and do not route around boxes.

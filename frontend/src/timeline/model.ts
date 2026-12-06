@@ -56,13 +56,18 @@ export const DEFAULT_TITLE_DEPTH: TitleDepth = { amount: 0.18, color: '#6b4a1f',
  * overlapping the title, or title and subtitle in opposite corners. */
 export type TitleDesign = 'gradient' | 'formal' | 'overlap' | 'corners' | 'clouds' | 'paper' | 'torn' | 'organic';
 export type GraphicKind = 'arrow-straight' | 'arrow-curved' | 'circle' | 'box' | 'callout' | 'spotlight' | 'backlight' | 'outline' | 'lower-third' | 'count-up' | 'chapter-card' | 'bar-chart' | 'line-chart' | 'pie-chart' | 'step-list' | 'timeline-bar' | 'icon' | 'compare-divider' | 'map' | 'source' | 'visualizer' | 'diagram' | 'code';
-export type TechIcon = 'database' | 'lock' | 'shield' | 'cloud' | 'key' | 'user' | 'clock' | 'server' | 'layers' | 'bolt' | 'gear' | 'chart' | 'share' | 'search' | 'snowflake' | 'globe' | 'money' | 'code';
+export type TechIcon = 'database' | 'lock' | 'shield' | 'cloud' | 'key' | 'user' | 'clock' | 'server' | 'layers' | 'bolt' | 'gear' | 'chart' | 'share' | 'search' | 'snowflake' | 'globe' | 'money' | 'code'
+  | 'table' | 'warehouse' | 'stream' | 'task' | 'pipe' | 'stage' | 'bucket' | 'queue' | 'api' | 'function' | 'container' | 'ai' | 'dashboard' | 'laptop' | 'file' | 'network' | 'sync' | 'firewall' | 'mobile' | 'mail';
 export type GraphicIcon = 'pin' | 'warning' | 'tick' | 'cross' | 'question' | 'star' | 'heart' | 'trend-up' | 'trend-down' | TechIcon;
 export type GraphicStyle = 'clean' | 'hand-drawn' | 'neon' | 'documentary' | 'dark-band' | 'bold-colour' | 'chalkboard' | 'whiteboard' | 'cards';
 export type ChartRow = { label: string; value: number };
 /** Editable explainer artwork. Coordinates are frame shares, so preview and export use the same geometry. */
-export type DiagramNode = { id: string; label: string; sub?: string | null; x: number; y: number; w?: number; h?: number; shape?: 'box' | 'round' | 'cylinder' | 'cloud' | 'person'; step?: number; icon?: TechIcon | null; color?: string | null; badge?: string | null; label_size?: number | null };
-export type DiagramEdge = { source: string; target: string; label?: string | null; step?: number; flow?: boolean; dashed?: boolean; both?: boolean };
+export type DiagramNode = { id: string; label: string; sub?: string | null; x: number; y: number; w?: number; h?: number; shape?: 'box' | 'round' | 'cylinder' | 'cloud' | 'person' | 'tile'; step?: number; icon?: TechIcon | null; color?: string | null; badge?: string | null; label_size?: number | null;
+  /** Ruled out ('wrong': faded, crossed, resolve_note as the reason) or revealed ('right': green) from resolve_step. */ resolve?: 'wrong' | 'right' | null; resolve_step?: number | null; resolve_note?: string | null };
+export type DiagramEdge = { source: string; target: string; label?: string | null; step?: number; flow?: boolean; dashed?: boolean; both?: boolean; route?: 'straight' | 'elbow' };
+/** A labelled boundary behind boxes (a region, an account, a VPC). */
+export type DiagramGroup = { id: string; label: string; x: number; y: number; w: number; h: number; step?: number; icon?: TechIcon | null; color?: string | null; dashed?: boolean };
+export type CodeResult = { columns: string[]; rows: string[][]; highlight_rows?: number[] | null };
 export type ExplainerGraphic = { kind: GraphicKind; style: GraphicStyle; from: [number, number]; to: [number, number]; width: number; height: number; line_width: number;
   /** Spotlight: how dark the rest goes. Glow outline: the object's edge as frame shares (from Click to choose). */
   dim?: number; shape?: [number, number][] | null; role?: string | null;
@@ -70,8 +75,9 @@ export type ExplainerGraphic = { kind: GraphicKind; style: GraphicStyle; from: [
   data?: ChartRow[] | null; chart_orientation?: 'horizontal' | 'vertical'; highlight_index?: number | null; show_values?: boolean; donut?: boolean;
   steps?: string[] | null; step_times?: number[] | null; step_bullets?: boolean; highlight_current?: boolean;
   points?: { date: string; label: string }[] | null; timeline_vertical?: boolean; icon?: GraphicIcon; icon_badge?: boolean;
-  diagram_nodes?: DiagramNode[] | null; diagram_edges?: DiagramEdge[] | null;
-  code_lines?: string[] | null; code_language?: 'sql' | 'python' | 'bash' | 'json' | 'yaml' | 'text'; code_steps?: number[] | null; code_title?: string | null;
+  diagram_nodes?: DiagramNode[] | null; diagram_edges?: DiagramEdge[] | null; diagram_groups?: DiagramGroup[] | null;
+  /** Diagram and code: earlier steps dim to this while the current one is explained; focus_release adds a step lighting all again. */ focus_dim?: number | null; focus_release?: boolean;
+  code_lines?: string[] | null; code_language?: 'sql' | 'python' | 'bash' | 'json' | 'yaml' | 'text'; code_steps?: number[] | null; code_title?: string | null; code_result?: CodeResult | null;
   map_places?:{name:string;lat:number;lon:number}[]|null;map_region?:'world'|'india'|'tamil-nadu';map_route?:boolean;map_zoom?:boolean;
   /** Before / after split: the overlay clip shown right of the divider, and how the divider slides. */
   compare_clip?: string | null; split_from?: number; split_to?: number; split_delay?: number; split_move?: number; before_label?: string; after_label?: string;

@@ -124,3 +124,64 @@ console.log(JSON.stringify([diagramStates(item).length, {json.dumps(times)}.map(
         count, states = json.loads(done.stdout.strip().splitlines()[-1])
         self.assertEqual(count, eg.state_count(item, 30))
         self.assertEqual(states, expected)
+
+
+RICH = dict(focus_dim=.4, focus_release=True, step_times=None,
+            diagram_groups=[{'id': 'cloud', 'label': 'AWS', 'x': .25, 'y': .5, 'w': .45, 'h': .9, 'icon': 'cloud', 'step': 0}],
+            diagram_nodes=[{'id': 's3', 'label': 'S3 bucket', 'icon': 'bucket', 'shape': 'tile', 'x': .25, 'y': .3, 'w': .3, 'h': .3, 'step': 0},
+                           {'id': 'pipe', 'label': 'Snowpipe', 'icon': 'pipe', 'shape': 'tile', 'x': .75, 'y': .3, 'w': .3, 'h': .3, 'step': 1},
+                           {'id': 'tbl', 'label': 'Table', 'icon': 'table', 'x': .75, 'y': .75, 'w': .3, 'h': .25, 'step': 2,
+                            'resolve': 'right', 'resolve_step': 4},
+                           {'id': 'csv', 'label': 'CSV export', 'icon': 'file', 'x': .25, 'y': .75, 'w': .3, 'h': .25, 'step': 2,
+                            'resolve': 'wrong', 'resolve_step': 3, 'resolve_note': 'loses governance'}],
+            diagram_edges=[{'source': 's3', 'target': 'pipe', 'step': 1, 'flow': True},
+                           {'source': 'pipe', 'target': 'tbl', 'step': 2, 'route': 'elbow'}])
+
+
+class Architecture(unittest.TestCase):
+    def test_rules_for_groups_and_answers(self):
+        with self.assertRaises(ValidationError):  # A ruling needs its step.
+            sample(**{**RICH, 'diagram_nodes': [{**RICH['diagram_nodes'][2], 'resolve_step': None}]})
+        with self.assertRaises(ValidationError):  # Group names are unique.
+            sample(**{**RICH, 'diagram_groups': RICH['diagram_groups'] * 2})
+        with self.assertRaises(ValidationError):
+            sample(**{**RICH, 'diagram_edges': [{**RICH['diagram_edges'][0], 'route': 'curvy'}]})
+
+    def test_rulings_and_the_release_add_steps(self):
+        rich = sample(**RICH)
+        self.assertEqual(dg.step_count(rich.graphic), 6)  # Steps 0-2 build, 3 and 4 rule, 5 lights everything again.
+        self.assertEqual(dg.release_step(rich.graphic), 5)
+        self.assertEqual(dg.step_count(sample(**{**RICH, 'focus_release': False}).graphic), 5)
+
+    def test_focus_dims_what_is_not_being_explained_then_releases(self):
+        rich = sample(**RICH)
+        fmt = Format(width=640, height=360, fps=30)
+        states = dg.states(rich)
+        last = lambda s: max(n for n, k in enumerate(states) if k[0] == s) / (len(states) - 1)
+        mean = lambda image, box: sum(image.crop(box).convert('L').getdata()) / ((box[2] - box[0]) * (box[3] - box[1]))
+        s3 = (120, 70, 200, 130)  # The S3 tile, lit at step 0, a bystander by step 2.
+        early, middle, release = (dg._draw(rich, fmt, last(s)) for s in (0, 2, 5))
+        self.assertLess(mean(middle, s3), mean(early, s3) * .8)
+        self.assertGreater(mean(release, s3), mean(middle, s3) * 1.15)
+
+    def test_a_wrong_answer_fades_and_the_right_one_glows(self):
+        rich = sample(**{**RICH, 'focus_dim': None, 'focus_release': False})
+        fmt = Format(width=640, height=360, fps=30)
+        image = dg._draw(rich, fmt, 1.0).convert('RGB')
+        g = lambda box: [sum(c) / len(c) for c in zip(*image.crop(box).getdata())]
+        right, wrong = g((380, 215, 550, 290)), g((90, 215, 262, 290))
+        self.assertGreater(right[1], right[0] + 8)  # Green leans in the ruled-in box.
+        self.assertLess(sum(wrong), sum(right))
+
+    @unittest.skipUnless(shutil.which('node'), 'node runs the preview code')
+    def test_the_preview_counts_the_same_steps(self):
+        rich = sample(**RICH)
+        root = Path(__file__).resolve().parents[2] / 'frontend' / 'src' / 'timeline' / 'diagram.ts'
+        times = [k / 10 for k in range(120)]
+        script = f"""import {{ diagramState, diagramStates }} from {json.dumps(str(root))};
+const item = {rich.model_dump_json(by_alias=True)};
+console.log(JSON.stringify([diagramStates(item).length, {json.dumps(times)}.map((t) => diagramState(item, t))]));"""
+        done = subprocess.run(['node', '--experimental-strip-types', '--input-type=module', '-e', script], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr[-500:])
+        count, states = json.loads(done.stdout.strip().splitlines()[-1])
+        self.assertEqual((count, states), (eg.state_count(rich, 30), [eg.state_at(rich, t, 30) for t in times]))

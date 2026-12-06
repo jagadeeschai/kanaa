@@ -5,7 +5,8 @@ from app.services.chart_graphics import _frame, _partial, _smooth
 
 ICONS = ('pin','warning','tick','cross','question','star','heart','trend-up','trend-down')
 # For diagram boxes and explainers about software: what a box is, at a glance.
-TECH = ('database','lock','shield','cloud','key','user','clock','server','layers','bolt','gear','chart','share','search','snowflake','globe','money','code')
+TECH = ('database','lock','shield','cloud','key','user','clock','server','layers','bolt','gear','chart','share','search','snowflake','globe','money','code',
+        'table','warehouse','stream','task','pipe','stage','bucket','queue','api','function','container','ai','dashboard','laptop','file','network','sync','firewall','mobile','mail')
 
 
 def arc(cx,cy,rx,ry,start,end,count=48):
@@ -89,6 +90,49 @@ def tech_paths(kind):
         return [_box(.14,.3,.86,.7), arc(.5,.5,.1,.1,0,360), [(.24,.4),(.25,.4)], [(.75,.6),(.76,.6)]]
     if kind == 'code':
         return [[(.36,.3),(.16,.5),(.36,.7)], [(.64,.3),(.84,.5),(.64,.7)], [(.56,.22),(.44,.78)]]
+    # Architecture: data objects, pipelines, compute, apps and networks.
+    if kind == 'table':
+        return [_box(.16,.2,.84,.8), [(.16,.38),(.84,.38)], [(.16,.59),(.84,.59)], [(.4,.2),(.4,.8)]]
+    if kind == 'warehouse':  # Compute: a box of three bars with a bolt-like vent on top.
+        return [_box(.16,.36,.84,.84), [(.16,.36),(.5,.16),(.84,.36)], [(.32,.84),(.32,.56)], [(.5,.84),(.5,.56)], [(.68,.84),(.68,.56)]]
+    if kind == 'stream':  # Changes flowing: three waves.
+        return [[(.14 + .72 * k / 24, y + .06 * math.sin(k / 24 * math.pi * 3)) for k in range(25)] for y in (.3, .5, .7)]
+    if kind == 'task':  # A checklist page with a clock hand.
+        return [_box(.2,.16,.7,.84), [(.3,.34),(.36,.4),(.46,.28)], [(.3,.56),(.36,.62),(.46,.5)], arc(.72,.7,.16,.16,0,360), [(.72,.62),(.72,.7),(.78,.74)]]
+    if kind == 'pipe':  # A pipe with a flow arrow.
+        return [[(.12,.38),(.7,.38)], [(.12,.62),(.7,.62)], arc(.7,.5,.05,.12,270,450), [(.76,.5),(.9,.5)], [(.82,.42),(.9,.5),(.82,.58)]]
+    if kind == 'stage':  # A folder with an up arrow.
+        return [[(.14,.28),(.38,.28),(.46,.36),(.86,.36),(.86,.8),(.14,.8),(.14,.28)], [(.5,.72),(.5,.48)], [(.41,.57),(.5,.48),(.59,.57)]]
+    if kind == 'bucket':
+        return [arc(.5,.26,.32,.08,0,360), [(.18,.26),(.28,.8)], [(.82,.26),(.72,.8)], arc(.5,.8,.22,.06,0,180)]
+    if kind == 'queue':  # Messages in a row, moving right.
+        return [_box(.1,.36,.3,.64), _box(.36,.36,.56,.64), _box(.62,.36,.82,.64), [(.86,.5),(.94,.5)], [(.89,.44),(.94,.5),(.89,.56)]]
+    if kind == 'api':  # Braces around a dot.
+        return [[(.34,.2),(.26,.24),(.26,.44),(.18,.5),(.26,.56),(.26,.76),(.34,.8)], [(.66,.2),(.74,.24),(.74,.44),(.82,.5),(.74,.56),(.74,.76),(.66,.8)], arc(.5,.5,.06,.06,0,360)]
+    if kind == 'function':  # f(x) as a lambda-like stroke in a rounded box.
+        return [_box(.16,.2,.84,.8), [(.36,.68),(.5,.32)], [(.44,.32),(.6,.32)], [(.5,.32),(.64,.68)]]
+    if kind == 'container':  # A cube.
+        return [[(.5,.14),(.84,.3),(.84,.7),(.5,.86),(.16,.7),(.16,.3),(.5,.14)], [(.16,.3),(.5,.46),(.84,.3)], [(.5,.46),(.5,.86)]]
+    if kind == 'ai':  # A spark: a four-point star with a small one.
+        big = [(.42,.16),(.5,.42),(.76,.5),(.5,.58),(.42,.84),(.34,.58),(.08,.5),(.34,.42),(.42,.16)]
+        return [big, [(.76,.14),(.79,.24),(.88,.27),(.79,.3),(.76,.4),(.73,.3),(.64,.27),(.73,.24),(.76,.14)]]
+    if kind == 'dashboard':
+        return [_box(.12,.18,.88,.82), [(.12,.34),(.88,.34)], [(.24,.72),(.24,.56)], [(.36,.72),(.36,.46)], [(.48,.72),(.48,.6)], arc(.7,.6,.1,.1,0,360)]
+    if kind == 'laptop':
+        return [_box(.22,.24,.78,.64), [(.1,.76),(.9,.76),(.84,.64),(.16,.64),(.1,.76)]]
+    if kind == 'file':
+        return [[(.26,.12),(.6,.12),(.76,.28),(.76,.88),(.26,.88),(.26,.12)], [(.6,.12),(.6,.28),(.76,.28)], [(.36,.48),(.66,.48)], [(.36,.62),(.66,.62)], [(.36,.76),(.56,.76)]]
+    if kind == 'network':  # A hub and three connected nodes.
+        return [arc(.5,.5,.09,.09,0,360), arc(.2,.24,.08,.08,0,360), arc(.8,.24,.08,.08,0,360), arc(.5,.86,.08,.08,0,360),
+                [(.27,.29),(.43,.44)], [(.73,.29),(.57,.44)], [(.5,.59),(.5,.78)]]
+    if kind == 'sync':  # Two arrows in a circle (replication).
+        return [arc(.5,.5,.3,.3,200,340), [(.74,.3),(.78,.4),(.68,.42)], arc(.5,.5,.3,.3,20,160), [(.26,.7),(.22,.6),(.32,.58)]]
+    if kind == 'firewall':  # A brick wall.
+        return [_box(.14,.22,.86,.78), [(.14,.41),(.86,.41)], [(.14,.6),(.86,.6)], [(.5,.22),(.5,.41)], [(.32,.41),(.32,.6)], [(.68,.41),(.68,.6)], [(.5,.6),(.5,.78)]]
+    if kind == 'mobile':
+        return [_box(.32,.12,.68,.88), [(.46,.78),(.54,.78)]]
+    if kind == 'mail':
+        return [_box(.14,.26,.86,.74), [(.14,.26),(.5,.54),(.86,.26)]]
     raise ValueError('Choose a built-in icon.')
 
 

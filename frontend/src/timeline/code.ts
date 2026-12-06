@@ -6,11 +6,18 @@ import type { TextItem } from './model';
 
 export const TYPE_SECONDS = 0.9, TYPE_STATES = 12, MAX_CODE_STEPS = 8;
 
-export function codeSteps(item: TextItem): number[] {
+function typedSteps(item: TextItem): number[] {
   const g = item.graphic!, total = (g.code_lines ?? []).length;
   if (g.code_steps?.length) return g.code_steps.slice(0, MAX_CODE_STEPS);
   const count = Math.min(MAX_CODE_STEPS, Math.max(1, total));
   return Array.from({ length: count }, (_, n) => roundHalfEven(total * (n + 1) / count));
+}
+
+/** The typing steps, then a result step (code_result) and a release step (focus_release), as code_graphics.code_steps. */
+export function codeSteps(item: TextItem): number[] {
+  const g = item.graphic!, ends = typedSteps(item);
+  const extra = (g.code_result ? 1 : 0) + (g.focus_release ? 1 : 0);
+  return [...ends, ...Array(extra).fill(ends[ends.length - 1])].slice(0, MAX_CODE_STEPS);
 }
 
 /** Python's round(): halves go to the even neighbour. */

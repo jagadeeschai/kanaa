@@ -8,10 +8,17 @@ import type { TextItem } from './model';
 export const BUILD_SECONDS = 0.6, BUILD_STATES = 10, FLOW_PHASES = 8, FLOW_PERIOD = 0.8, MAX_STEPS = 8;
 type State = [step: number, build: number, phase: number];
 
-export function diagramSteps(item: TextItem): number {
-  const g = item.graphic!;
-  const used = [...(g.diagram_nodes ?? []).map((n) => n.step ?? 0), ...(g.diagram_edges ?? []).map((e) => e.step ?? 0)];
+/** Steps up to the last part's (or reveal's) step, as diagram_graphics._base_steps counts them. */
+function baseSteps(item: TextItem): number {
+  const g = item.graphic!, nodes = g.diagram_nodes ?? [];
+  const used = [...nodes.map((n) => n.step ?? 0), ...(g.diagram_edges ?? []).map((e) => e.step ?? 0), ...(g.diagram_groups ?? []).map((x) => x.step ?? 0),
+    ...nodes.filter((n) => n.resolve_step != null).map((n) => n.resolve_step as number)];
   return Math.min(MAX_STEPS, Math.max(0, ...used) + 1);
+}
+
+/** Plus a closing step that lights everything again when focus_release is on. */
+export function diagramSteps(item: TextItem): number {
+  return Math.min(MAX_STEPS, baseSteps(item) + (item.graphic!.focus_release ? 1 : 0));
 }
 
 export function diagramStarts(item: TextItem): number[] {

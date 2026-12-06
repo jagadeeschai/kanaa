@@ -596,12 +596,23 @@ class DiagramNode(Strict):
     y: float = Field(ge=0, le=1)
     w: float = Field(default=0.22, ge=0.06, le=1)
     h: float = Field(default=0.14, ge=0.06, le=1)
-    shape: Literal['box', 'round', 'cylinder', 'cloud', 'person'] = 'box'
+    shape: Literal['box', 'round', 'cylinder', 'cloud', 'person', 'tile'] = 'box'  # tile: a big icon above the words (architecture diagrams).
     step: int = Field(default=0, ge=0, le=7)
-    icon: Optional[Literal['database', 'lock', 'shield', 'cloud', 'key', 'user', 'clock', 'server', 'layers', 'bolt', 'gear', 'chart', 'share', 'search', 'snowflake', 'globe', 'money', 'code']] = None  # A line icon beside the words.
+    icon: Optional[Literal['database', 'lock', 'shield', 'cloud', 'key', 'user', 'clock', 'server', 'layers', 'bolt', 'gear', 'chart', 'share', 'search', 'snowflake', 'globe', 'money', 'code', 'table', 'warehouse', 'stream', 'task', 'pipe', 'stage', 'bucket', 'queue', 'api', 'function', 'container', 'ai', 'dashboard', 'laptop', 'file', 'network', 'sync', 'firewall', 'mobile', 'mail']] = None  # A line icon beside the words.
     color: Optional[str] = Field(default=None, pattern=r'^#[0-9a-fA-F]{6}$')  # Floating cards: the box's own colour.
     badge: Optional[str] = Field(default=None, min_length=1, max_length=2)  # A letter or number in a filled circle, in the icon's place (quiz options).
     label_size: Optional[int] = Field(default=None, ge=8, le=120)  # The label at one fixed size (px at 1080p): wraps to two lines, never shrinks.
+    # Ruling out and revealing (a quiz answer, a design choice): from resolve_step a 'wrong' box fades with a cross and
+    # resolve_note as its reason; a 'right' box turns green and glows.
+    resolve: Optional[Literal['wrong', 'right']] = None
+    resolve_step: Optional[int] = Field(default=None, ge=0, le=7)
+    resolve_note: Optional[str] = Field(default=None, max_length=40)
+
+    @model_validator(mode='after')
+    def resolve_has_step(self):
+        if (self.resolve is None) != (self.resolve_step is None):
+            raise ValueError('A box that is ruled out or revealed needs both resolve and resolve_step.')
+        return self
 
 
 class DiagramEdge(Strict):
@@ -613,6 +624,34 @@ class DiagramEdge(Strict):
     flow: bool = False
     dashed: bool = False
     both: bool = False  # Arrowheads at both ends.
+    route: Literal['straight', 'elbow'] = 'straight'  # elbow: across, then down or up, then across (architecture diagrams).
+
+
+class DiagramGroup(Strict):
+    """A labelled boundary behind boxes (a cloud region, an account, a VPC), placed like a box and shown from its step."""
+    id: str = Field(min_length=1, max_length=40)
+    label: str = Field(min_length=1, max_length=40)
+    x: float = Field(ge=0, le=1)
+    y: float = Field(ge=0, le=1)
+    w: float = Field(ge=0.06, le=1)
+    h: float = Field(ge=0.06, le=1)
+    step: int = Field(default=0, ge=0, le=7)
+    icon: Optional[Literal['database', 'lock', 'shield', 'cloud', 'key', 'user', 'clock', 'server', 'layers', 'bolt', 'gear', 'chart', 'share', 'search', 'snowflake', 'globe', 'money', 'code', 'table', 'warehouse', 'stream', 'task', 'pipe', 'stage', 'bucket', 'queue', 'api', 'function', 'container', 'ai', 'dashboard', 'laptop', 'file', 'network', 'sync', 'firewall', 'mobile', 'mail']] = None
+    color: Optional[str] = Field(default=None, pattern=r'^#[0-9a-fA-F]{6}$')
+    dashed: bool = True
+
+
+class CodeResult(Strict):
+    """What the code returns, shown as a table under it after the last step; highlight_rows are tinted (rows that changed)."""
+    columns: List[Annotated[str, Field(min_length=1, max_length=24)]] = Field(min_length=1, max_length=5)
+    rows: List[List[Annotated[str, Field(max_length=28)]]] = Field(min_length=1, max_length=6)
+    highlight_rows: Optional[List[Annotated[int, Field(ge=0, le=5)]]] = Field(default=None, max_length=6)
+
+    @model_validator(mode='after')
+    def rows_fit(self):
+        if any(len(row) != len(self.columns) for row in self.rows):
+            raise ValueError('Each result row needs one value per column.')
+        return self
 
 
 class ExplainerGraphic(Strict):
@@ -648,7 +687,7 @@ class ExplainerGraphic(Strict):
     highlight_current: bool = True
     points: Optional[List[TimelinePoint]] = Field(default=None, min_length=2, max_length=8)
     timeline_vertical: bool = False
-    icon: Literal['pin', 'warning', 'tick', 'cross', 'question', 'star', 'heart', 'trend-up', 'trend-down', 'database', 'lock', 'shield', 'cloud', 'key', 'user', 'clock', 'server', 'layers', 'bolt', 'gear', 'chart', 'share', 'search', 'snowflake', 'globe', 'money', 'code'] = 'pin'
+    icon: Literal['pin', 'warning', 'tick', 'cross', 'question', 'star', 'heart', 'trend-up', 'trend-down', 'database', 'lock', 'shield', 'cloud', 'key', 'user', 'clock', 'server', 'layers', 'bolt', 'gear', 'chart', 'share', 'search', 'snowflake', 'globe', 'money', 'code', 'table', 'warehouse', 'stream', 'task', 'pipe', 'stage', 'bucket', 'queue', 'api', 'function', 'container', 'ai', 'dashboard', 'laptop', 'file', 'network', 'sync', 'firewall', 'mobile', 'mail'] = 'pin'
     icon_badge: bool = False
     # Before / after split: the divider and labels are drawn here; `compare_clip` (an overlay clip) shows only to its right.
     compare_clip: Optional[str] = Field(default=None, min_length=1, max_length=64)
@@ -665,6 +704,11 @@ class ExplainerGraphic(Strict):
     # Diagram: boxes and arrows that build up step by step (step_times give when each step starts).
     diagram_nodes: Optional[List[DiagramNode]] = Field(default=None, min_length=1, max_length=12)
     diagram_edges: Optional[List[DiagramEdge]] = Field(default=None, max_length=16)
+    diagram_groups: Optional[List[DiagramGroup]] = Field(default=None, max_length=6)
+    # Diagram and code: earlier steps dim to this brightness while the current one is explained (0.45 is a good start);
+    # focus_release adds a last step that lights everything again.
+    focus_dim: Optional[float] = Field(default=None, ge=0.1, le=0.95)
+    focus_release: bool = False
     # Set only by a look at one moment (render_window): how far into its own clock the graphic begins.
     clock_offset: float = Field(default=0, ge=0, le=86400, allow_inf_nan=False)
     # Code: lines typed in step by step in an editor window, with syntax colours; code_steps = lines shown after each step.
@@ -672,6 +716,7 @@ class ExplainerGraphic(Strict):
     code_language: Literal['sql', 'python', 'bash', 'json', 'yaml', 'text'] = 'sql'
     code_steps: Optional[List[Annotated[int, Field(ge=1, le=24)]]] = Field(default=None, max_length=8)
     code_title: Optional[str] = Field(default=None, max_length=60)
+    code_result: Optional[CodeResult] = None  # A result table that appears after the last code step.
     map_places:Optional[List[MapPlace]]=Field(default=None,min_length=1,max_length=8)
     map_region:Literal['world','india','tamil-nadu']='india'
     map_route:bool=True
@@ -711,6 +756,9 @@ class ExplainerGraphic(Strict):
             for edge in self.diagram_edges or []:
                 if edge.source not in ids or edge.target not in ids or edge.source == edge.target:
                     raise ValueError(f'An arrow must join two different boxes of the diagram ({edge.source} → {edge.target}).')
+            groups = [group.id for group in self.diagram_groups or []]
+            if len(set(groups)) != len(groups):
+                raise ValueError('Each group in a diagram needs its own id.')
             if self.step_times and any(b <= a for a, b in zip(self.step_times, self.step_times[1:])):
                 raise ValueError('Step times must increase.')
         if self.kind == 'code':
