@@ -63,7 +63,7 @@ export type GraphicIcon = 'pin' | 'warning' | 'tick' | 'cross' | 'question' | 's
 export type GraphicStyle = 'clean' | 'hand-drawn' | 'neon' | 'documentary' | 'dark-band' | 'bold-colour' | 'chalkboard' | 'whiteboard' | 'cards';
 export type ChartRow = { label: string; value: number };
 /** Editable explainer artwork. Coordinates are frame shares, so preview and export use the same geometry. */
-export type DiagramNode = { id: string; label: string; sub?: string | null; x: number; y: number; w?: number; h?: number; shape?: 'box' | 'round' | 'cylinder' | 'cloud' | 'person' | 'tile' | 'brick'; step?: number; icon?: TechIcon | null; logo?: string | null; color?: string | null; badge?: string | null; label_size?: number | null;
+export type DiagramNode = { id: string; label: string; sub?: string | null; x: number; y: number; w?: number; h?: number; shape?: 'box' | 'round' | 'cylinder' | 'cloud' | 'person' | 'tile' | 'brick' | 'puzzle'; step?: number; icon?: TechIcon | null; logo?: string | null; color?: string | null; badge?: string | null; label_size?: number | null;
   /** Ruled out ('wrong': faded, crossed, resolve_note as the reason) or revealed ('right': green) from resolve_step. */ resolve?: 'wrong' | 'right' | null; resolve_step?: number | null; resolve_note?: string | null };
 export type DiagramEdge = { source: string; target: string; label?: string | null; step?: number; flow?: boolean; dashed?: boolean; both?: boolean; route?: 'straight' | 'elbow' };
 /** A labelled boundary behind boxes (a region, an account, a VPC). */

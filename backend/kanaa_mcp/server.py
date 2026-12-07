@@ -361,7 +361,7 @@ def build_server(api: KanaaApi) -> MCPServer:
           warning, tick, cross, question, star, heart, trend-up, trend-down), icon_badge. spotlight: dim, width, height.
           map: map_places [{name,lat,lon}] (1–8), map_region world|india|tamil-nadu, map_route, map_zoom. Uses installed Natural Earth outlines, never downloads.
           diagram (boxes and arrows that build step by step, for technical explanations): diagram_nodes [{id, label,
-          sub, x, y (shares of the graphic's own area), w, h, shape box|round|cylinder|cloud|person|tile|brick (brick: a toy building brick in its color, studs on top, that drops in and snaps onto the one below; stack bottom-up, listing lower bricks first; tile: big icon above
+          sub, x, y (shares of the graphic's own area), w, h, shape box|round|cylinder|cloud|person|tile|brick|puzzle (brick: a toy building brick in its color, studs on top, that drops in and snaps onto the one below; stack bottom-up, listing lower bricks first; puzzle: a jigsaw piece, socket on the left and knob on the right, that slides in from the right; place pieces edge to edge (x apart by w) and they lock; a resolve 'wrong' piece is pushed down out of its slot, so a right piece can take the same place at a later step; tile: big icon above
           the words, for architecture), icon (snowflake, database, cloud, server, user, lock, key, table, warehouse,
           stream, task, pipe, stage, bucket, queue, api, function, container, ai, dashboard, laptop, file, network, sync,
           firewall, mobile, mail; agentic AI: agent, llm, tool, memory, vector-store, retrieval, mcp, guardrail, prompt,

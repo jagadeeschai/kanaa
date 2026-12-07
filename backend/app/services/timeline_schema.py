@@ -596,7 +596,7 @@ class DiagramNode(Strict):
     y: float = Field(ge=0, le=1)
     w: float = Field(default=0.22, ge=0.06, le=1)
     h: float = Field(default=0.14, ge=0.06, le=1)
-    shape: Literal['box', 'round', 'cylinder', 'cloud', 'person', 'tile', 'brick'] = 'box'  # tile: a big icon above the words (architecture diagrams); brick: a toy building brick in its colour that drops in and snaps on.
+    shape: Literal['box', 'round', 'cylinder', 'cloud', 'person', 'tile', 'brick', 'puzzle'] = 'box'  # tile: a big icon above the words (architecture diagrams); brick: a toy building brick in its colour that drops in and snaps on; puzzle: a jigsaw piece that slides in and locks onto the piece on its left.
     step: int = Field(default=0, ge=0, le=7)
     icon: Optional[Literal['database', 'lock', 'shield', 'cloud', 'key', 'user', 'clock', 'server', 'layers', 'bolt', 'gear', 'chart', 'share', 'search', 'snowflake', 'globe', 'money', 'code', 'table', 'warehouse', 'stream', 'task', 'pipe', 'stage', 'bucket', 'queue', 'api', 'function', 'container', 'ai', 'dashboard', 'laptop', 'file', 'network', 'sync', 'firewall', 'mobile', 'mail', 'agent', 'llm', 'tool', 'memory', 'vector-store', 'retrieval', 'mcp', 'guardrail', 'prompt', 'orchestrator', 'human-review', 'evaluation', 'embedding']] = None  # A line icon beside the words.
     # An official cloud icon in its own colours (aws:lambda, azure:openai, gcp:bigquery), in the icon's place; the line

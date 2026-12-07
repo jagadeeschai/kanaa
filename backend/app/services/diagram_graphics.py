@@ -10,7 +10,7 @@ import math
 import re
 from bisect import bisect_right
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 from app.services.card_graphics import STYLE as CARDS, card, colour_of, tint
 from app.services.chart_graphics import _fit, _font, _frame, _smooth, least
@@ -237,8 +237,51 @@ def _brick(pen, rect, colour, glow, line):
     pen.rounded_rectangle((x0, y1 - h * 0.15, x1, y1), radius=radius, fill=_shade(colour, 0.74) + (255,))
     pen.line((x0 + radius, y0 + max(1, line * 0.6), x1 - radius, y0 + max(1, line * 0.6)), fill=tint(colour, (255, 255, 255), .4) + (255,), width=max(1, line // 2))
     pen.rounded_rectangle(rect, radius=radius, outline=glow if glow else edge, width=max(2, line if glow else line // 2 + 1))
+    return _ink_on(colour)
+
+
+def _ink_on(colour):
+    """Dark words on a light colour, white on a dark one."""
     light = 0.2126 * colour[0] + 0.7152 * colour[1] + 0.0722 * colour[2]
     return (15, 20, 30, 255) if light > 140 else (255, 255, 255, 255)
+
+
+PUZZLE_KNOB = 0.31  # How far a puzzle piece's knob reaches past its right edge (and its socket into its left), in heights.
+
+
+def _puzzle(layer, rect, colour, glow, line):
+    """A jigsaw piece in its own colour: a socket cut into its left side and a knob on its right, so pieces placed edge
+    to edge (the next one's left edge on this one's right) lock together, each knob showing through the next piece's
+    socket. Drawn as a mask (body plus knob, less socket) with a soft shadow, a darker base and an outline along the cut.
+    Returns the colour its words are written in."""
+    x0, y0, x1, y1 = rect
+    h = y1 - y0
+    d, pad = h * PUZZLE_KNOB, max(4, round(h * 0.16))
+    ox, oy = int(x0 - pad), int(y0 - pad)
+    size = (int(x1 + d + pad * 2 - ox) + 1, int(y1 + pad * 2 - oy) + 1)
+    mask = Image.new('L', size, 0)
+    pen = ImageDraw.Draw(mask)
+    def knob(edge, fill):
+        cx, cy, r, neck = edge + h * 0.16 - ox, (y0 + y1) / 2 - oy, h * 0.15, h * 0.1
+        pen.rectangle((edge - ox - 1, cy - neck, cx, cy + neck), fill=fill)
+        pen.ellipse((cx - r, cy - r, cx + r, cy + r), fill=fill)
+    pen.rounded_rectangle((x0 - ox, y0 - oy, x1 - ox, y1 - oy), radius=max(2, h * 0.07), fill=255)
+    knob(x1, 255)
+    knob(x0, 0)
+    shadow = Image.new('L', size, 0)
+    shadow.paste(mask.point(lambda v: v * 90 // 255), (round(h * 0.04), round(h * 0.1)))
+    piece = Image.new('RGBA', size, (0, 0, 0, 0))
+    piece.paste((0, 0, 0, 255), (0, 0), shadow.filter(ImageFilter.GaussianBlur(max(1, h * 0.03))))
+    body = Image.new('RGBA', size, colour[:3] + (255,))
+    shade = ImageDraw.Draw(body)
+    shade.rectangle((0, y1 - h * 0.14 - oy, size[0], size[1]), fill=_shade(colour, 0.74) + (255,))
+    shade.line((0, y0 - oy + max(1, line * 0.6), size[0], y0 - oy + max(1, line * 0.6)), fill=tint(colour, (255, 255, 255), .4) + (255,), width=max(1, line // 2))
+    piece.paste(body, (0, 0), mask)
+    width = max(2, line if glow else line // 2 + 1)
+    edge = ImageChops.subtract(mask, mask.filter(ImageFilter.MinFilter(width * 2 + 1)))
+    piece.paste(glow if glow else _shade(colour, 0.55) + (255,), (0, 0), edge)
+    layer.alpha_composite(piece, (max(0, ox), max(0, oy)), (max(0, -ox), max(0, -oy)))
+    return _ink_on(colour)
 
 
 def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
@@ -398,19 +441,25 @@ def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
         layer = Image.new('RGBA', image.size)
         pen = ImageDraw.Draw(layer)
         rect = rects[node.id]
-        brick = node.shape == 'brick'
-        # A box rises gently into place; a brick drops in from a brick's height above and snaps down.
-        lift = -(1 - amount) * (rect[3] - rect[1]) * 1.1 if brick else (1 - amount) * fmt.height * 0.01
-        rect = (rect[0], rect[1] + lift, rect[2], rect[3] + lift)
+        brick, piece = node.shape == 'brick', node.shape == 'puzzle'
+        # A box rises gently into place; a brick drops in from a brick's height above and snaps down; a puzzle piece
+        # slides in from the right into its place, and a ruled-out piece is pushed down out of the slot it didn't fit.
+        lift = -(1 - amount) * (rect[3] - rect[1]) * 1.1 if brick else 0 if piece else (1 - amount) * fmt.height * 0.01
+        shift = (1 - amount) * (rect[2] - rect[0]) * 0.5 if piece else 0
+        if piece and node.resolve == 'wrong':
+            lift += r * (rect[3] - rect[1]) * 1.2
+            shift += r * (rect[2] - rect[0]) * 0.05
+        rect = (rect[0] + shift, rect[1] + lift, rect[2] + shift, rect[3] + lift)
         glowing = node.step == step or right
         outline = (EMERALD + (255,)) if right else accent if node.step == step else main
         left_in = 0.0
         tile = node.shape == 'tile'
         ink_words = None
-        if brick:
+        if brick or piece:
             base = _mix(colour, EMERALD, r) if right else colour
-            # The brick being talked about is outlined in a pale tint of its own colour (never the frame's accent).
-            ink_words = _brick(pen, rect, base, (EMERALD + (255,)) if right else (tint(base, (255, 255, 255), .7) + (255,)) if node.step == step else None, line)
+            # The brick or piece being talked about is outlined in a pale tint of its own colour (never the frame's accent).
+            glow = (EMERALD + (255,)) if right else (tint(base, (255, 255, 255), .7) + (255,)) if node.step == step else None
+            ink_words = _brick(pen, rect, base, glow, line) if brick else _puzzle(layer, rect, base, glow, line)
         elif cards:  # A lit card in the box's own colour, glowing while it is the step being talked about.
             left_in = card(layer, rect, colour, glowing, max(2, round(line * 0.9)), node.shape == 'round')
             pen = ImageDraw.Draw(layer)
@@ -429,7 +478,7 @@ def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
         inner_x = rect[0] + (rect[2] - rect[0]) * (0.34 if node.shape == 'person' and not cards else 0.07)
         box_h = rect[3] - rect[1]
         text_top = rect[1]
-        ink = ink_words if brick else (colour + (255,)) if cards else outline
+        ink = ink_words if brick or piece else (colour + (255,)) if cards else outline
         mark = box_h * 0.36 if node.resolve else 0  # Room on the right for the cross or tick of a reveal.
         if tile:  # A big icon at the top, the words centred under it.
             size = min(box_h * 0.44, (rect[2] - rect[0]) * 0.42)
@@ -452,6 +501,9 @@ def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
             inner_w = rect[2] - gap - inner_x
         elif left_in:
             inner_x, inner_w = inner_x + left_in / 2, inner_w - left_in / 2
+        if piece:  # Clear of the socket on the left.
+            inner_x = rect[0] + box_h * (PUZZLE_KNOB + 0.12)
+            inner_w = rect[2] - (rect[2] - rect[0]) * 0.04 - inner_x
         inner_w -= mark
         area = rect[3] - text_top
         # The words as one block, centred in the box (under a tile's icon): the title (wrapping to two lines before it is
@@ -463,13 +515,13 @@ def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
             font, label_lines = _wrap_fixed(pen, node.label, max(small, round(node.label_size * fmt.height / 1080)), inner_w, 'semi')
         else:
             font, label_lines = _wrap(pen, node.label, max(small, round(box_h * (0.16 if tile else 0.27 if cards else 0.3))), inner_w, room, small, 'semi')
-        left = cards and bool(node.icon or node.logo or node.badge) and not tile and not brick  # Beside an icon the words line up on its right, as in an app.
+        left = cards and bool(node.icon or node.logo or node.badge) and not tile and not brick and not piece  # Beside an icon the words line up on its right, as in an app.
         rows = [(said, font.size, 'semi', ink_words or words, False) for said, _ in label_lines]
-        sub_fill = ink_words[:3] + (215,) if brick else (tint(colour, (255, 255, 255), .55) + (255,)) if cards else quiet
+        sub_fill = ink_words[:3] + (215,) if brick or piece else (tint(colour, (255, 255, 255), .55) + (255,)) if cards else quiet
         rows += [(said, sub_font.size, 'regular', (253, 164, 175, 255) if wrong and node.resolve_note else sub_fill, wrong and bool(node.resolve_note)) for said, _ in sub_lines]
         heights = [size * 1.18 for _, size, _, _, _ in rows]
         gap = box_h * 0.05 if sub_lines else 0
-        text_bottom = rect[3] - box_h * 0.15 if brick else rect[3]  # Above a brick's darker base.
+        text_bottom = rect[3] - box_h * 0.15 if brick or piece else rect[3]  # Above a brick's or piece's darker base.
         y = text_top + (text_bottom - text_top) / 2 - (sum(heights) + gap) / 2
         overlay = Image.new('RGBA', image.size) if node.resolve and r > 0 else None
         for index, ((said, size, weight, colour_of_row, on_top), height) in enumerate(zip(rows, heights)):

@@ -119,6 +119,28 @@ class Pictures(unittest.TestCase):
         early = rows(dg.render_diagram(item, fmt, 4 / (len(dg.states(item)) - 1)))
         self.assertTrue(early and min(early) < min(filled) - 5)
 
+    def test_puzzle_pieces_lock_together_and_a_wrong_one_is_pushed_out(self):
+        piece = lambda id, x, colour, **more: {'id': id, 'label': id, 'x': x, 'y': .5, 'w': .3, 'h': .3, 'shape': 'puzzle', 'color': colour, **more}
+        nodes = [piece('A', .25, '#3b82f6'), piece('B', .55, '#22c55e', step=1, resolve='wrong', resolve_step=2, resolve_note='no')]
+        item = sample(diagram_nodes=nodes, diagram_edges=[], step_times=[0, 3, 6])
+        fmt = Format(width=640, height=360, fps=30)
+        left, top, right, bottom = dg._frame(item, fmt)[3]
+        x = lambda share: round(left + share * (right - left))
+        mid = round(top + .5 * (bottom - top))
+        blue = lambda p: p[2] > 200 and p[0] < 120 and p[3] > 200
+        first = dg.render_diagram(item, fmt, dg.states(item).index((0, dg.BUILD_STATES - 1, -1)) / (len(dg.states(item)) - 1))
+        # A's knob reaches past its right edge; its socket leaves a hole in its left edge.
+        edge_a = x(.25 + .15)
+        self.assertTrue(any(blue(first.getpixel((px, mid))) for px in range(edge_a + 2, edge_a + 14)), 'the knob')
+        self.assertFalse(blue(first.getpixel((x(.25 - .15) + 6, mid))), 'the socket')
+        # B, once ruled out, has moved down out of its slot.
+        green = lambda p: p[1] > p[0] + 30 and p[1] > p[2] + 15  # Green, even faded.
+        placed = dg.render_diagram(item, fmt, dg.states(item).index((1, dg.BUILD_STATES - 1, -1)) / (len(dg.states(item)) - 1))
+        out = dg.render_diagram(item, fmt, 1.0)
+        rows = lambda picture: [y for y in range(fmt.height) if any(green(picture.getpixel((px, y))) for px in range(x(.45), x(.65), 3))]
+        self.assertTrue(rows(placed) and rows(out))
+        self.assertGreater(min(rows(out)), min(rows(placed)) + 20)
+
     def test_a_fixed_label_size_wraps_instead_of_shrinking(self):
         from PIL import Image, ImageDraw
         pen = ImageDraw.Draw(Image.new('RGBA', (10, 10)))
