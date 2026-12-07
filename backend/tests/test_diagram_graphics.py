@@ -98,6 +98,27 @@ class Pictures(unittest.TestCase):
         row = [badged.getpixel((x, 180)) for x in range(160, 320)]
         self.assertTrue(any(abs(r - 0xc4) < 30 and abs(g - 0xb5) < 30 and abs(b - 0xfd) < 30 and a > 200 for r, g, b, a in row))
 
+    def test_a_brick_is_its_colour_with_studs_on_top_and_drops_into_place(self):
+        node = {'id': 'a', 'label': 'Snowpipe', 'sub': 'INGESTION', 'x': .5, 'y': .6, 'w': .4, 'h': .2, 'shape': 'brick', 'color': '#f2c230'}
+        item = sample(diagram_nodes=[node], diagram_edges=[], step_times=[0])
+        fmt = Format(width=640, height=360, fps=30)
+        left, top, right, bottom = dg._frame(item, fmt)[3]
+        box_top = top + (node['y'] - node['h'] / 2) * (bottom - top)
+        yellow = lambda p: p[0] > 180 and 130 < p[1] < 215 and p[2] < 90 and p[3] > 200
+        def rows(picture):
+            return [y for y in range(fmt.height) if any(yellow(picture.getpixel((x, y))) for x in range(0, fmt.width, 2))]
+        done = dg.render_diagram(item, fmt, 1.0)
+        filled = rows(done)
+        self.assertTrue(filled, 'the brick is drawn in its own colour')
+        self.assertLess(min(filled), box_top - 3, 'studs stand above the brick')
+        middle = (round((left + right) / 2), round(box_top + node['h'] * (bottom - top) * .3))
+        # Its words are dark on a light brick.
+        dark = [done.getpixel((x, y)) for x in range(middle[0] - 60, middle[0] + 60) for y in range(middle[1] - 12, middle[1] + 12)]
+        self.assertTrue(any(p[0] < 60 and p[1] < 60 and p[3] > 200 for p in dark))
+        # Part way through its step it is still above where it lands.
+        early = rows(dg.render_diagram(item, fmt, 4 / (len(dg.states(item)) - 1)))
+        self.assertTrue(early and min(early) < min(filled) - 5)
+
     def test_a_fixed_label_size_wraps_instead_of_shrinking(self):
         from PIL import Image, ImageDraw
         pen = ImageDraw.Draw(Image.new('RGBA', (10, 10)))

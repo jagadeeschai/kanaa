@@ -211,6 +211,36 @@ def _shape(draw, node, rect, fill, outline, width):
         draw.rounded_rectangle(rect, radius=h * (0.5 if node.shape == 'round' else 0.14), fill=fill, outline=outline, width=width)
 
 
+def _shade(colour, f: float):
+    return tuple(max(0, min(255, round(c * f))) for c in colour[:3])
+
+
+def _brick(pen, rect, colour, glow, line):
+    """A toy building brick seen from the front, in its own colour: a soft shadow, the body (lit along the top, darker
+    along the bottom), and studs standing on top, about one per brick-height of width. Studs rise above rect, so a brick
+    drawn later and stacked on it covers them, as if snapped on. Returns the colour its words are written in."""
+    x0, y0, x1, y1 = rect
+    h, w = y1 - y0, x1 - x0
+    edge = _shade(colour, 0.55) + (255,)
+    radius = max(2, h * 0.07)
+    pen.rounded_rectangle((x0 + h * 0.04, y0 + h * 0.1, x1 + h * 0.04, y1 + h * 0.1), radius=radius, fill=(0, 0, 0, 90))
+    count = max(1, round(w / (h * 1.05)))
+    pitch = w / count
+    stud_w, stud_h = pitch * 0.6, h * 0.2
+    for k in range(count):
+        cx = x0 + pitch * (k + 0.5)
+        sx0, sx1 = cx - stud_w / 2, cx + stud_w / 2
+        pen.rounded_rectangle((sx0, y0 - stud_h, sx1, y0 + radius), radius=max(1, stud_w * 0.12), fill=_shade(colour, 0.86) + (255,), outline=edge, width=max(1, line // 2))
+        pen.ellipse((sx0, y0 - stud_h - stud_h * 0.32, sx1, y0 - stud_h + stud_h * 0.32), fill=tint(colour, (255, 255, 255), .28) + (255,), outline=edge, width=max(1, line // 2))
+    pen.rounded_rectangle(rect, radius=radius, fill=colour[:3] + (255,))
+    pen.rectangle((x0 + 1, y1 - h * 0.15, x1 - 1, y1 - radius), fill=_shade(colour, 0.74) + (255,))
+    pen.rounded_rectangle((x0, y1 - h * 0.15, x1, y1), radius=radius, fill=_shade(colour, 0.74) + (255,))
+    pen.line((x0 + radius, y0 + max(1, line * 0.6), x1 - radius, y0 + max(1, line * 0.6)), fill=tint(colour, (255, 255, 255), .4) + (255,), width=max(1, line // 2))
+    pen.rounded_rectangle(rect, radius=radius, outline=glow if glow else edge, width=max(2, line if glow else line // 2 + 1))
+    light = 0.2126 * colour[0] + 0.7152 * colour[1] + 0.0722 * colour[2]
+    return (15, 20, 30, 255) if light > 150 else (255, 255, 255, 255)
+
+
 def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
     graphic, image, draw, (left, top, right, bottom), panel, main, accent = _frame(item, fmt)
     table = states(item)
@@ -367,13 +397,18 @@ def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
         layer = Image.new('RGBA', image.size)
         pen = ImageDraw.Draw(layer)
         rect = rects[node.id]
-        lift = (1 - amount) * fmt.height * 0.01
+        brick = node.shape == 'brick'
+        # A box rises gently into place; a brick drops in from a brick's height above and snaps down.
+        lift = -(1 - amount) * (rect[3] - rect[1]) * 1.1 if brick else (1 - amount) * fmt.height * 0.01
         rect = (rect[0], rect[1] + lift, rect[2], rect[3] + lift)
         glowing = node.step == step or right
         outline = (EMERALD + (255,)) if right else accent if node.step == step else main
         left_in = 0.0
         tile = node.shape == 'tile'
-        if cards:  # A lit card in the box's own colour, glowing while it is the step being talked about.
+        ink_words = None
+        if brick:
+            ink_words = _brick(pen, rect, _mix(colour, EMERALD, r) if right else colour, (EMERALD + (255,)) if right else accent if node.step == step else None, line)
+        elif cards:  # A lit card in the box's own colour, glowing while it is the step being talked about.
             left_in = card(layer, rect, colour, glowing, max(2, round(line * 0.9)), node.shape == 'round')
             pen = ImageDraw.Draw(layer)
         else:
@@ -391,7 +426,7 @@ def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
         inner_x = rect[0] + (rect[2] - rect[0]) * (0.34 if node.shape == 'person' and not cards else 0.07)
         box_h = rect[3] - rect[1]
         text_top = rect[1]
-        ink = (colour + (255,)) if cards else outline
+        ink = ink_words if brick else (colour + (255,)) if cards else outline
         mark = box_h * 0.36 if node.resolve else 0  # Room on the right for the cross or tick of a reveal.
         if tile:  # A big icon at the top, the words centred under it.
             size = min(box_h * 0.44, (rect[2] - rect[0]) * 0.42)
@@ -425,10 +460,11 @@ def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
             font, label_lines = _wrap_fixed(pen, node.label, max(small, round(node.label_size * fmt.height / 1080)), inner_w, 'semi')
         else:
             font, label_lines = _wrap(pen, node.label, max(small, round(box_h * (0.16 if tile else 0.27 if cards else 0.3))), inner_w, room, small, 'semi')
-        left = cards and bool(node.icon or node.logo or node.badge) and not tile  # Beside an icon the words line up on its right, as in an app.
-        rows = [(said, font.size, 'semi', words, False) for said, _ in label_lines]
-        sub_fill = (tint(colour, (255, 255, 255), .55) + (255,)) if cards else quiet
-        rows += [(said, sub_font.size, 'regular', (253, 164, 175, 255) if wrong and node.resolve_note else sub_fill, wrong and bool(node.resolve_note)) for said, _ in sub_lines]
+        left = cards and bool(node.icon or node.logo or node.badge) and not tile and not brick  # Beside an icon the words line up on its right, as in an app.
+        rows = [(said, font.size, 'semi', ink_words or words, False) for said, _ in label_lines]
+        sub_fill = ink_words[:3] + (215,) if brick else (tint(colour, (255, 255, 255), .55) + (255,)) if cards else quiet
+        reason = (176, 24, 56, 255) if ink_words and ink_words[0] < 128 else (253, 164, 175, 255)  # Dark red on a light brick.
+        rows += [(said, sub_font.size, 'regular', reason if wrong and node.resolve_note else sub_fill, wrong and bool(node.resolve_note)) for said, _ in sub_lines]
         heights = [size * 1.18 for _, size, _, _, _ in rows]
         gap = box_h * 0.05 if sub_lines else 0
         y = text_top + (rect[3] - text_top) / 2 - (sum(heights) + gap) / 2

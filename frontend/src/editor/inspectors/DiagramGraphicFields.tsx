@@ -12,7 +12,7 @@ import './diagram-fields.css';
 
 const SHAPES: { id: NonNullable<DiagramNode['shape']>; label: string }[] = [
   { id: 'box', label: 'Box' }, { id: 'round', label: 'Rounded' }, { id: 'cylinder', label: 'Database' }, { id: 'cloud', label: 'Cloud' }, { id: 'person', label: 'Person' },
-  { id: 'tile', label: 'Icon tile' },
+  { id: 'tile', label: 'Icon tile' }, { id: 'brick', label: 'Building brick' },
 ];
 /** An official AWS, Google Cloud or Azure icon for a box, searched by name among the packs on this Mac. */
 function CloudIconPick({ value, onPick }: { value?: string | null; onPick: (id: string | null) => void }) {
