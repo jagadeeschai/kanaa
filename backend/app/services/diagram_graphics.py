@@ -238,7 +238,7 @@ def _brick(pen, rect, colour, glow, line):
     pen.line((x0 + radius, y0 + max(1, line * 0.6), x1 - radius, y0 + max(1, line * 0.6)), fill=tint(colour, (255, 255, 255), .4) + (255,), width=max(1, line // 2))
     pen.rounded_rectangle(rect, radius=radius, outline=glow if glow else edge, width=max(2, line if glow else line // 2 + 1))
     light = 0.2126 * colour[0] + 0.7152 * colour[1] + 0.0722 * colour[2]
-    return (15, 20, 30, 255) if light > 150 else (255, 255, 255, 255)
+    return (15, 20, 30, 255) if light > 140 else (255, 255, 255, 255)
 
 
 def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
@@ -348,9 +348,10 @@ def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
             spacing = max(24.0, fmt.height * 0.05)
             radius = max(3, line * 1.5)
             at = spacing * phase / FLOW_PHASES + head
+            dot = (tint(hue[edge.target], (255, 255, 255), .45) + (255,)) if cards else accent  # Cards: the arrow's own colour, lighter.
             while at < length - head * 1.2:
                 px, py = _at(path, at)
-                pen.ellipse((px - radius, py - radius, px + radius, py + radius), fill=accent)
+                pen.ellipse((px - radius, py - radius, px + radius, py + radius), fill=dot)
                 at += spacing
         if edge.label and amount > 0.6:
             labels.append((edge, amount, factor, _at(path, length / 2)))
@@ -407,7 +408,9 @@ def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
         tile = node.shape == 'tile'
         ink_words = None
         if brick:
-            ink_words = _brick(pen, rect, _mix(colour, EMERALD, r) if right else colour, (EMERALD + (255,)) if right else accent if node.step == step else None, line)
+            base = _mix(colour, EMERALD, r) if right else colour
+            # The brick being talked about is outlined in a pale tint of its own colour (never the frame's accent).
+            ink_words = _brick(pen, rect, base, (EMERALD + (255,)) if right else (tint(base, (255, 255, 255), .7) + (255,)) if node.step == step else None, line)
         elif cards:  # A lit card in the box's own colour, glowing while it is the step being talked about.
             left_in = card(layer, rect, colour, glowing, max(2, round(line * 0.9)), node.shape == 'round')
             pen = ImageDraw.Draw(layer)
@@ -463,11 +466,11 @@ def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
         left = cards and bool(node.icon or node.logo or node.badge) and not tile and not brick  # Beside an icon the words line up on its right, as in an app.
         rows = [(said, font.size, 'semi', ink_words or words, False) for said, _ in label_lines]
         sub_fill = ink_words[:3] + (215,) if brick else (tint(colour, (255, 255, 255), .55) + (255,)) if cards else quiet
-        reason = (176, 24, 56, 255) if ink_words and ink_words[0] < 128 else (253, 164, 175, 255)  # Dark red on a light brick.
-        rows += [(said, sub_font.size, 'regular', reason if wrong and node.resolve_note else sub_fill, wrong and bool(node.resolve_note)) for said, _ in sub_lines]
+        rows += [(said, sub_font.size, 'regular', (253, 164, 175, 255) if wrong and node.resolve_note else sub_fill, wrong and bool(node.resolve_note)) for said, _ in sub_lines]
         heights = [size * 1.18 for _, size, _, _, _ in rows]
         gap = box_h * 0.05 if sub_lines else 0
-        y = text_top + (rect[3] - text_top) / 2 - (sum(heights) + gap) / 2
+        text_bottom = rect[3] - box_h * 0.15 if brick else rect[3]  # Above a brick's darker base.
+        y = text_top + (text_bottom - text_top) / 2 - (sum(heights) + gap) / 2
         overlay = Image.new('RGBA', image.size) if node.resolve and r > 0 else None
         for index, ((said, size, weight, colour_of_row, on_top), height) in enumerate(zip(rows, heights)):
             if index == len(label_lines):
