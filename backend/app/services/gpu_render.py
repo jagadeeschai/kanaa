@@ -201,6 +201,18 @@ def _pin(timeline, media, item):
     return pin_for(timeline, media, timeline.format, item)
 
 
+def ass_plan(letters, folder: Path, name: str, cover: bool = False) -> dict:
+    """libass's masks (ass_masks.masks) for the engine: each saved as a grey PNG, with its colour and place. `cover`:
+    a caption, laid over black and white and its cover taken from the two (ass_masks.cover), not on a clear frame."""
+    from PIL import Image
+    masks = []
+    for number, (mask, _, _, _) in enumerate(letters):
+        path = folder / f'{name}-{number:02d}.png'
+        Image.fromarray(mask, 'L').save(path, compress_level=1)
+        masks.append(str(path))
+    return {'masks': masks, 'colours': [list(colour) for _, colour, _, _ in letters], 'origins': [[x, y] for _, _, x, y in letters], 'cover': cover}
+
+
 def _title(item, fmt, folder: Path, name: str, pin_at=None) -> dict:
     """A title as the export draws it: one full-frame picture, or for karaoke one per word sung so far, shown in turn."""
     from app.services.timeline_service import karaoke_states, render_text_image
@@ -267,13 +279,7 @@ def _title(item, fmt, folder: Path, name: str, pin_at=None) -> dict:
     found = {'kind': 'image', 'path': str(image), 'start': round(item.start * fps), 'frames': frames, 'source_in': 0, 'speed': 1,
              **_frames(item.transform, item.enter, item.exit, frames / fps, frames, fps)}
     if letters is not None:
-        from PIL import Image
-        masks = []
-        for number, (mask, _, _, _) in enumerate(letters):
-            path = folder / f'{name}-ass-{number:02d}.png'
-            Image.fromarray(mask, 'L').save(path, compress_level=1)
-            masks.append(str(path))
-        found.update(path='', ass={'masks': masks, 'colours': [list(colour) for _, colour, _, _ in letters], 'origins': [[x, y] for _, _, x, y in letters]})
+        found.update(path='', ass=ass_plan(letters, folder, f'{name}-ass'))
     if karaoke:
         states = karaoke_states(item)
         paths = []

@@ -5,15 +5,25 @@ from app.services.timeline_schema import Text
 from app.services.media_probe import MediaFacts
 
 def caption(item,layer,fmt,folder,name):
-    from app.services.timeline_service import caption_states,render_text_image
-    from app.services.gpu_render import _frames
+    from app.services.timeline_service import caption_masks,caption_states,render_text_image
+    from app.services.gpu_render import _frames,ass_plan
     if item.position:layer=layer.model_copy(update={'position':item.position})
     text=Text(id=item.id,start=item.start,length=item.length,text=item.text)
-    states=caption_states(item,bool(layer.highlight));paths=[]
+    states=caption_states(item,bool(layer.highlight))
+    frames=max(1,round(item.length*fmt.fps));shown=[max(0,sum(start<=k/fmt.fps+1e-8 for start,_,_ in states)-1) for k in range(frames)]
+    found={'kind':'image','start':round(item.start*fmt.fps),'frames':frames,'source_in':0,'speed':1,'shown':shown,**_frames(text.transform,None,None,item.length,frames,fmt.fps)}
+    plans=[]
+    for i,(_,_,lit) in enumerate(states):
+        letters=caption_masks(text,fmt,layer,lit)
+        if letters is None:break
+        plans.append(ass_plan(letters,folder,f'{name}-{i}-ass',cover=True))
+    else:
+        # libass's masks, laid over black and white on the GPU as the picture path does (ass_masks.cover).
+        return {**found,'path':'','ass_states':plans}
+    paths=[]
     for i,(_,_,lit) in enumerate(states):
         target=folder/f'{name}-{i}.png';render_text_image(text,fmt,target,layer=layer,lit=lit);paths.append(str(target))
-    frames=max(1,round(item.length*fmt.fps));shown=[max(0,sum(start<=k/fmt.fps+1e-8 for start,_,_ in states)-1) for k in range(frames)]
-    return {'kind':'image','path':paths[0],'paths':paths,'shown':shown,'start':round(item.start*fmt.fps),'frames':frames,'source_in':0,'speed':1,**_frames(text.transform,None,None,item.length,frames,fmt.fps)}
+    return {**found,'path':paths[0],'paths':paths}
 
 def frozen(clip,facts,fmt,folder,name):
     if clip.freeze is None or facts.media_type=='image':return facts

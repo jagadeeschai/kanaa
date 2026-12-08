@@ -19,6 +19,7 @@ struct MusicBars: Decodable {
 
 struct Item: Decodable {
     let ass: AssTitle?  // A plain title as libass's letter masks (ass_masks), coloured and laid here (assPicture).
+    let assStates: [AssTitle]?  // A caption as libass's masks per highlight state (gpu_documentary.caption); `shown` picks the state.
     let sprites: Sprites?  // A diagram laid from small sprites per state (diagram_graphics.sprite_sheet); `shown` picks the state.
     let bars: MusicBars?
     let particles: [[Double]]?  // Per frame [mode, progress]: 1 particle-form, 2 magic, 3 write-on (particle_frames).
@@ -58,6 +59,7 @@ struct AssTitle: Decodable {
     let masks: [String]  // Grey PNGs, in libass's drawing order (shadow, outline, fill).
     let colours: [[Double]]  // Each mask's colour, 0-255, alpha as ffmpeg reads it (255 - libass's transparency).
     let origins: [[Double]]  // Each mask's top left in the frame (pixels, y down).
+    let cover: Bool?  // A caption: laid over black and over white, its cover taken from the two (ass_masks.cover).
 }
 
 struct Sprites: Decodable {
@@ -634,33 +636,61 @@ func boxGaussian(_ image: CIImage, _ radius: Double) -> CIImage {
 // ffmpeg's ass filter (ff_blend_mask, alpha=1), step for step in its 8-bit integers: every channel, alpha too, moves
 // towards the colour by mask × alpha, with its 32-bit unsigned wrap. The values held here are straight (not
 // premultiplied) as in ffmpeg's frame; assPicture premultiplies at the end.
+// v = d·0x1010101 + a·(colour − d), a = mask·K; out = (v mod 2³²) >> 24. v reaches 2³² (255·0x1010101 over white),
+// past fp32's exact integers, so it is summed in 12-bit limbs, every step an exact integer:
+// d·0x1010101 = d·2²⁴ + 4096·16d + 257d, a = 4096·ah + al (K = 4096·kHigh + kLow), and
+// out = (d + ⌊M / 4096⌋) mod 256 with L = 257d + al·q, M = 16d + ah·q + ⌊L / 4096⌋, q = colour − d.
 let assKernel = CIColorKernel(source: """
-kernel vec4 assBlend(__sample dst, __sample mask, vec4 colour, float alphaScale) {
-    float a = floor(mask.r * 255.0 + 0.5) * alphaScale;
+kernel vec4 assBlend(__sample dst, __sample mask, vec4 colour, float kHigh, float kLow) {
+    float m = floor(mask.r * 255.0 + 0.5);
+    float lowRaw = m * kLow;
+    float ah = m * kHigh + floor(lowRaw / 4096.0);
+    float al = lowRaw - floor(lowRaw / 4096.0) * 4096.0;
     vec4 d = floor(dst * 255.0 + 0.5);
-    vec4 v = d * (16843009.0 - a) + colour * a;
-    v = v + step(v, vec4(-0.5)) * 4294967296.0;
-    return mod(floor(v / 16777216.0), 256.0) / 255.0;
+    vec4 q = colour - d;
+    vec4 L = d * 257.0 + al * q;
+    vec4 M = d * 16.0 + ah * q + floor(L / 4096.0);
+    return mod(d + floor(M / 4096.0), 256.0) / 255.0;
 }
 """)!
 let premultiplyKernel = CIColorKernel(source: """
 kernel vec4 premultiplyStraight(__sample s) { return vec4(s.rgb * s.a, s.a); }
 """)!
-var assPictures: [Int: CIImage] = [:]
+// A caption's cover from its laying over black and over white (ass_masks.cover): alpha = 1 − mean(white − black), the
+// colour black ÷ alpha, each rounded to 8 bits as the picture path saves them; premultiplied for the engine.
+let coverKernel = CIColorKernel(source: """
+kernel vec4 assCover(__sample black, __sample white) {
+    float a = floor(clamp(1.0 - dot(white.rgb - black.rgb, vec3(1.0 / 3.0)), 0.0, 1.0) * 255.0 + 0.5) / 255.0;
+    vec3 c = floor(clamp(black.rgb / max(a, 1.0 / 255.0), 0.0, 1.0) * 255.0 + 0.5) / 255.0;
+    return vec4(c * a, a);
+}
+""")!
+var assPictures: [Int: (state: Int, picture: CIImage)] = [:]
 
-func assPicture(_ index: Int, _ title: AssTitle) -> CIImage {
-    if let done = assPictures[index] { return done }
-    var frame = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: frameRect)
+func assLaid(_ title: AssTitle, on ground: CIImage) -> CIImage {
+    var frame = ground
     for (n, path) in title.masks.enumerated() {
         guard let mask = CIImage(contentsOf: URL(fileURLWithPath: path), options: [.colorSpace: NSNull()]) else { fail("Could not read \(path)") }
         let origin = title.origins[n], c = title.colours[n]
         let placed = mask.transformed(by: CGAffineTransform(translationX: origin[0] - mask.extent.minX, y: Double(H) - origin[1] - mask.extent.height - mask.extent.minY))
         // ff_blend_mask's alpha: mask (0-255) × ((0x10307 × alpha + 3) >> 8); the colour in 0-255.
-        let scale = Double((0x10307 * Int(c[3]) + 3) >> 8)
-        frame = assKernel.apply(extent: frameRect, arguments: [frame, placed, CIVector(x: c[0], y: c[1], z: c[2], w: c[3]), scale])!
+        let scale = (0x10307 * Int(c[3]) + 3) >> 8
+        frame = assKernel.apply(extent: frameRect, arguments: [frame, placed, CIVector(x: c[0], y: c[1], z: c[2], w: c[3]), Double(scale >> 12), Double(scale & 4095)])!
     }
-    let picture = premultiplyKernel.apply(extent: frameRect, arguments: [frame])!
-    assPictures[index] = picture
+    return frame
+}
+
+func assPicture(_ index: Int, _ title: AssTitle, state: Int = 0) -> CIImage {
+    if let done = assPictures[index], done.state == state { return done.picture }
+    let picture: CIImage
+    if title.cover == true {
+        let black = assLaid(title, on: CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 1)).cropped(to: frameRect))
+        let white = assLaid(title, on: CIImage(color: CIColor(red: 1, green: 1, blue: 1, alpha: 1)).cropped(to: frameRect))
+        picture = coverKernel.apply(extent: frameRect, arguments: [black, white])!
+    } else {
+        picture = premultiplyKernel.apply(extent: frameRect, arguments: [assLaid(title, on: CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: frameRect))])!
+    }
+    assPictures[index] = (state, picture)  // One state kept per item: a caption moving to its next word drops the last.
     return picture
 }
 
@@ -705,6 +735,9 @@ func posed(_ index: Int, _ k: Int) -> CIImage? {
         picture = musicBars(bars, k)
     } else if let title = item.ass {
         picture = assPicture(index, title)
+    } else if let titles = item.assStates {
+        let state = item.shown![min(k, item.shown!.count - 1)]
+        picture = assPicture(index, titles[min(state, titles.count - 1)], state: state)
     } else if let sheet = item.sprites {
         picture = laidSprites(index, sheet, item.shown![min(k, item.shown!.count - 1)])
     } else if item.kind == "image" {

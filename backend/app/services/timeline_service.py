@@ -888,6 +888,12 @@ def render_text_image(item: Text, fmt: Format, target: Path, layer: CaptionLayer
         if layer is not None:
             # A caption band is half-clear, and libass's alpha=1 output blends a half-clear box wrongly. Drawn on black
             # and on white as the export draws it over a picture, the difference gives each pixel's exact cover.
+            from app.services import ass_masks
+            if ass_masks.available():
+                from PIL import Image
+                found = ass_masks.masks((folder / 'lyrics.ass').read_text(), fonts_dir(), (fmt.width, fmt.height))
+                Image.fromarray(ass_masks.cover(found, (fmt.width, fmt.height)), 'RGBA').save(target)
+                return
             drawn = []
             for ground in ('black', 'white'):
                 done = subprocess.run([shutil.which('ffmpeg'), '-nostdin', '-v', 'error', '-f', 'lavfi', '-i', f'color=c={ground}:s={fmt.width}x{fmt.height}:r=30:d=0.5,format=rgb24',
@@ -932,6 +938,19 @@ def title_masks(item: Text, fmt: Format, lit: int | None = None):
             edit = VideoEditRequest(canvas='original', lyric_style='shadow' if item.style == 'plain' else item.style, lyric_size=max(20, item.size),
                                     lyric_position=item.position, lyric_color=item.color, lyrics=[{'start': 0, 'end': 1, 'text': item.text}])
             write_lyrics(script, edit, Path('/dev/null'), size=(fmt.width, fmt.height), marks=None, mark_color=None)
+        return ass_masks.masks(script.read_text(), fonts_dir(), (fmt.width, fmt.height))
+
+
+def caption_masks(item: Text, fmt: Format, layer: CaptionLayer, lit: int | None = None):
+    """A caption's letters and band as libass draws them in its layer's look (`lit`: the highlighted word), for the GPU
+    engine to lay over black and white as render_text_image does (ass_masks.cover); None for captions drawn another way
+    (shared pictures) or without libass here."""
+    from app.services import ass_masks
+    if layer.shared_images or not ass_masks.available():
+        return None
+    with tempfile.TemporaryDirectory() as folder:
+        script = Path(folder) / 'lyrics.ass'
+        write_lyrics(script, caption_edit(layer, [{'start': 0, 'end': 1, 'text': item.text}]), Path('/dev/null'), size=(fmt.width, fmt.height), marks=[lit], mark_color=layer.highlight)
         return ass_masks.masks(script.read_text(), fonts_dir(), (fmt.width, fmt.height))
 
 

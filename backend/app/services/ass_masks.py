@@ -112,11 +112,12 @@ def masks(script: str, fonts: Path, size: tuple[int, int], at_ms: int = 0) -> li
             lib.ass_renderer_done(renderer)
 
 
-def compose(found, size: tuple[int, int]) -> np.ndarray:
+def compose(found, size: tuple[int, int], ground: np.ndarray | None = None) -> np.ndarray:
     """The picture ffmpeg's `ass` filter (alpha=1) gives on a clear frame: each mask laid by ff_blend_mask's integer maths
-    on every channel, alpha included (a lerp towards the colour's alpha)."""
+    on every channel, alpha included (a lerp towards the colour's alpha). With `ground` (h×w×c uint8), laid over that
+    frame instead: an RGB ground is ffmpeg's rgb24 frame, every channel moved the same way."""
     width, height = size
-    frame = np.zeros((height, width, 4), np.uint32)
+    frame = np.zeros((height, width, 4), np.uint32) if ground is None else ground.astype(np.uint32)
     for mask, colour, x, y in found:
         x0, y0, x1, y1 = max(0, x), max(0, y), min(width, x + mask.shape[1]), min(height, y + mask.shape[0])
         if x0 >= x1 or y0 >= y1:
@@ -124,7 +125,19 @@ def compose(found, size: tuple[int, int]) -> np.ndarray:
         m = mask[y0 - y:y1 - y, x0 - x:x1 - x].astype(np.uint32)
         alpha = m * np.uint32((0x10307 * colour[3] + 3) >> 8)
         area = frame[y0:y1, x0:x1]
-        source = np.array(colour, np.uint32)
+        source = np.array(colour[:frame.shape[2]], np.uint32)
         with np.errstate(over='ignore'):
             area[:] = (((np.uint32(0x1010101) - alpha)[..., None] * area + alpha[..., None] * source) >> np.uint32(24)) & np.uint32(255)
     return frame.astype(np.uint8)
+
+
+def cover(found, size: tuple[int, int]) -> np.ndarray:
+    """A caption as the export lays it over a picture: drawn on black and on white (rgb24, as the ass filter draws over
+    video), the difference gives each pixel's exact cover and the black one its colour. RGBA, straight. The GPU engine
+    does the same from the masks (gpu_render.swift, assCover)."""
+    width, height = size
+    on_black = compose(found, size, np.zeros((height, width, 3), np.uint8)).astype(np.float32)
+    on_white = compose(found, size, np.full((height, width, 3), 255, np.uint8)).astype(np.float32)
+    alpha = np.clip(255 - (on_white - on_black).mean(axis=2), 0, 255)
+    colour = np.clip(on_black * 255 / np.maximum(alpha, 1)[..., None], 0, 255)
+    return np.dstack([colour, alpha]).round().astype(np.uint8)
