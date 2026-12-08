@@ -173,7 +173,7 @@ class Accepts(unittest.TestCase):
         self.assertAlmostEqual(pip['opacity'][24], 0.979, places=2)  # Faded in; the opacity keys are easing it down.
         self.assertEqual(pip['opacity'][-1] < 0.05, True)  # Faded out.
         line = work['items'][7]
-        self.assertEqual(len(line['paths']), 5)  # Nothing sung, then four words.
+        self.assertEqual(len(line.get('ass_states') or line['paths']), 5)  # Nothing sung, then four words (libass masks, or pictures without libass).
         self.assertEqual([line['shown'][k] for k in (0, 8, 9, 36, 89, 134)], [0, 0, 1, 2, 3, 4])
 
 

@@ -110,5 +110,48 @@ class AssOnTheGpu(unittest.TestCase):
             self.assertGreater(psnr(read(gpu), read(pictures)), 60)
             self.assertGreater(psnr(read(gpu), read(cpu)), 35)
 
+    def test_karaoke_lines_are_masks_per_word(self):
+        if not (sys.platform == 'darwin' and shutil.which('swiftc') and ass_masks.available()):
+            raise unittest.SkipTest('Metal and libass require the Mac')
+        from app.services import gpu_render
+        from app.services.cutout_service import helper
+        from app.services.media_probe import MediaFacts
+        from app.services.timeline_service import karaoke_states, render_timeline
+        width, height = FMT.width, FMT.height
+        sung = [{'id': 'k0', 'start': 0, 'length': 3, 'text': 'நிலவே நீ வா', 'style': 'shadow', 'position': 'center', 'size': 60, 'color': '#ffffff',
+                 'karaoke': {'color': '#7cc8f0', 'words': [0.2, 1, 2], 'glow': True, 'levels': [0, 0, 1, 1, 2, 2, 2, 1, 0, 0] * 3}},
+                {'id': 'k1', 'start': 3, 'length': 2.5, 'text': 'Every word lights up', 'style': 'outline', 'position': 'bottom', 'size': 52, 'color': '#ffffff',
+                 'enter': {'preset': 'fade', 'duration': 0.4}, 'karaoke': {'color': '#9be37a', 'words': [0.1, 0.6, 1.1, 1.6]}}]
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, {'KANAA_GPU_RENDER': '0'}):
+            root = Path(root); base = root / 'base.png'
+            yy, xx = np.mgrid[:height, :width]
+            Image.fromarray(np.stack([xx * 255 // width, yy * 255 // height, np.full_like(xx, 140)], 2).astype(np.uint8)).save(base)
+            facts = {1: MediaFacts(path=base, media_type='image', width=width, height=height)}
+            timeline = Timeline.model_validate({'format': {'width': width, 'height': height, 'fps': 24}, 'layers': [
+                {'id': 'main', 'kind': 'video', 'items': [{'id': 'base', 'media_id': 1, 'start': 0, 'in': 0, 'out': 5.5}]},
+                {'id': 'titles', 'kind': 'text', 'items': sung}]})
+            plan = gpu_render.plan(timeline, facts.__getitem__, root / 'p.mp4', 4_000_000, folder=root)
+            lines = [item for item in plan['items'] if item.get('ass_states')]
+            self.assertEqual([len(item['ass_states']) for item in lines], [len(karaoke_states(Text.model_validate(line))) for line in sung])
+            cpu = root / 'cpu.mp4'; render_timeline(timeline, facts.__getitem__, lambda _: None, cpu, lambda _: None, hardware=False)
+            with patch('app.services.cutout_service.settings') as settings:
+                settings.data_dir = root; tool = helper(gpu_render.SOURCE)
+            gpu = root / 'gpu.mp4'; gpu_render.render(timeline, facts.__getitem__, gpu, tool=tool)
+            with patch('app.services.timeline_service.title_masks', lambda *args, **kwargs: None):
+                pictures = root / 'pictures.mp4'; gpu_render.render(timeline, facts.__getitem__, pictures, tool=tool)
+
+            def read(path):
+                return np.frombuffer(subprocess.run(['ffmpeg', '-v', 'error', '-i', str(path), '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
+                                                    capture_output=True, check=True).stdout, np.uint8).reshape(-1, height, width, 3).astype(float)
+
+            def psnr(a, b):
+                mse = ((a - b) ** 2).mean(axis=(1, 2, 3))
+                return 10 * np.log10(255 ** 2 / np.maximum(mse, 1e-10))
+            masks, old, export = read(gpu), read(pictures), read(cpu)
+            print('karaoke: masks vs pictures', psnr(masks, old).min(), 'vs ffmpeg export', np.sort(psnr(masks, export))[:3])
+            self.assertGreater(psnr(masks, old).min(), 48)
+            # The export lights a line's first word a frame late (test_gpu_render): that frame aside, as close as titles.
+            self.assertGreater(np.sort(psnr(masks, export))[2], 35)
+
 if __name__ == '__main__':
     unittest.main()

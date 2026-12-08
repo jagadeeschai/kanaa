@@ -255,7 +255,14 @@ def _title(item, fmt, folder: Path, name: str, pin_at=None) -> dict:
         # A plain title: libass's letter masks, coloured and laid by the engine (assPicture), no picture drawn here.
         from app.services.timeline_service import title_masks
         letters = title_masks(item, fmt)
-    if letters is None:
+    sung = None
+    if karaoke and not (title3d.is_3d(item) or zoom_reveal.needs_frames(item)):
+        # A plain karaoke title: libass's masks for each word sung so far (and glow step), laid by the engine in turn.
+        from app.services.timeline_service import title_masks
+        sung = [title_masks(item, fmt, lit=lit) for _, _, lit in karaoke_states(item)]
+        if any(state is None for state in sung):
+            sung = None
+    if letters is None and sung is None:
         render_text_image(item, fmt, image)
     if zoom_reveal.needs_frames(item):
         paths, shown = zoom_reveal.frames(item, image, (fmt.width, fmt.height), fps, frames, folder, name)
@@ -280,7 +287,11 @@ def _title(item, fmt, folder: Path, name: str, pin_at=None) -> dict:
              **_frames(item.transform, item.enter, item.exit, frames / fps, frames, fps)}
     if letters is not None:
         found.update(path='', ass=ass_plan(letters, folder, f'{name}-ass'))
-    if karaoke:
+    if sung is not None:
+        states = karaoke_states(item)
+        found.update(path='', ass_states=[ass_plan(letters, folder, f'{name}-sung{number}') for number, letters in enumerate(sung)])
+        found['shown'] = [max(n for n, (start, _, _) in enumerate(states) if start <= k / fps + 1e-6) for k in range(frames)]
+    elif karaoke:
         states = karaoke_states(item)
         paths = []
         for number, (_, _, lit) in enumerate(states):
