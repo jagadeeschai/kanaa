@@ -593,4 +593,253 @@ def _wrap_fixed(draw, text: str, size: int, width: float, weight: str = 'semi'):
 
 
 def render_diagram(item: Text, fmt: Format, progress: float) -> Image.Image:
-    return _smooth(_draw, item, fmt, progress)
+    from app.services.board_graphics import STYLES
+    return _smooth(_draw if item.graphic.style in STYLES else _draw_parts, item, fmt, progress)
+
+
+# Parts: a diagram state as a list of layers (a boundary, an arrow as far as it has drawn, its dots, a box, a reveal's
+# mark, an arrow's word), each drawn at rest and then laid on with a strength and an offset. The CPU picture composites
+# them here; the GPU engine gets each distinct layer once as a small sprite (sprite_sheet) and lays them per frame, so the
+# export never redraws a whole picture per state. Board styles keep _draw (their pen and wobble are drawn per state).
+Part = tuple  # (key, paint(layer), strength, dx, dy)
+
+
+def _parts(item: Text, fmt: Format, progress: float) -> list:
+    graphic, _, _, (left, top, right, bottom), panel, main, accent = _frame(item, fmt)
+    table = states(item)
+    step, build, phase = table[min(len(table) - 1, max(0, round(progress * (len(table) - 1))))]
+    q = _ease(min(1.0, build / (BUILD_STATES - 1)))
+    width_px, height_px = right - left, bottom - top
+    line = max(2, round(fmt.height * 0.0035))
+    small = least(fmt)
+    nodes = {n.id: n for n in graphic.diagram_nodes or []}
+    cards = graphic.style == CARDS
+    hue = {n.id: colour_of(index, n.color) for index, n in enumerate(graphic.diagram_nodes or [])}
+    rects = {n.id: (left + (n.x - n.w / 2) * width_px, top + (n.y - n.h / 2) * height_px,
+                    left + (n.x + n.w / 2) * width_px, top + (n.y + n.h / 2) * height_px) for n in nodes.values()}
+    fill = (30, 34, 44, 240) if not panel else (min(255, panel[0] + 30), min(255, panel[1] + 30), min(255, panel[2] + 36), 248)
+    words, quiet = (255, 255, 255, 255), (205, 210, 220, 255)
+    parts = []
+    if panel:
+        box, radius = (left, top, right, bottom), max(5, (bottom - top) // 24)
+        parts.append((('panel', box, panel), lambda layer: ImageDraw.Draw(layer).rounded_rectangle(box, radius=radius, fill=panel), 1.0, 0, 0))
+
+    def shown(part_step: int) -> float:
+        return 1.0 if part_step < step else q if part_step == step else 0.0
+
+    focus, release = graphic.focus_dim, release_step(graphic)
+    def now_boxes(s):
+        return {n.id for n in nodes.values() if n.step == s or n.resolve_step == s}
+
+    def lit(part_step, ids, s):
+        return s == release or part_step == s or bool(ids & now_boxes(s))
+
+    def bright(part_step, ids=frozenset()) -> float:
+        if focus is None:
+            return 1.0
+        now = 1.0 if lit(part_step, ids, step) else focus
+        before = 1.0 if part_step == step or step == 0 or lit(part_step, ids, step - 1) else focus
+        return before + (now - before) * q
+
+    for index, group in enumerate(graphic.diagram_groups or []):
+        amount = shown(group.step)
+        if amount <= 0:
+            continue
+        def paint(layer, group=group):
+            colour = tuple(int(group.color[k:k + 2], 16) for k in (1, 3, 5)) if group.color else GROUP
+            rect = (left + (group.x - group.w / 2) * width_px, top + (group.y - group.h / 2) * height_px,
+                    left + (group.x + group.w / 2) * width_px, top + (group.y + group.h / 2) * height_px)
+            pen = ImageDraw.Draw(layer)
+            pen.rounded_rectangle(rect, radius=max(6, fmt.height * 0.012), fill=colour + (18,))
+            if group.dashed:
+                _dashed_box(pen, rect, colour + (200,), max(2, line - 1), max(8, line * 4))
+            else:
+                pen.rounded_rectangle(rect, radius=max(6, fmt.height * 0.012), outline=colour + (200,), width=max(2, line - 1))
+            size = max(small, round(fmt.height * 0.022))
+            x, y = rect[0] + size * 0.6, rect[1] + size * 0.5
+            if (group.icon or group.logo) and _glyph(layer, pen, group, x, y - size * 0.1, size * 1.3, colour + (255,)):
+                x += size * 1.7
+            font, box, said = _fit(pen, group.label, size, (rect[2] - x) * 0.95, size * 1.6, small, 'semi')
+            pen.text((x - box[0], y + size * 0.58 - (box[1] + box[3]) / 2), said, font=font, fill=colour + (255,))
+        parts.append((('group', index), paint, amount, 0, 0))
+
+    lines, dimmed, labels = [], [], []
+    for index, edge in enumerate(graphic.diagram_edges or []):
+        amount = shown(edge.step)
+        if amount <= 0:
+            continue
+        factor = bright(edge.step, {edge.source, edge.target})
+        path = _route(rects[edge.source], rects[edge.target], edge.route == 'elbow')
+        length = _length(path)
+        colour = (hue[edge.target] + (235,)) if cards else accent if edge.step == step else main[:3] + (215,)
+        head = max(8, line * 4.5)
+        drawn = round(amount, 4)
+        def paint(layer, edge=edge, path=path, length=length, colour=colour, drawn=drawn):
+            pen = ImageDraw.Draw(layer)
+            reach = length * drawn
+            if edge.dashed:
+                dash, at = max(6, line * 4), 0.0
+                while at < reach:
+                    pen.line(_slice(path, at, min(reach, at + dash)), fill=colour, width=line)
+                    at += dash * 2
+            else:
+                pen.line(_slice(path, 0, reach), fill=colour, width=line, joint='curve')
+            if drawn > 0.92:
+                _arrowhead(pen, path[-1], path[-2], head, colour)
+                if edge.both:
+                    _arrowhead(pen, path[0], path[1], head, colour)
+        (lines if factor >= 0.999 else dimmed).append((('edge', index, drawn, colour), paint, factor, 0, 0))
+        if edge.flow and amount >= 1 and phase >= 0:
+            dot = (tint(hue[edge.target], (255, 255, 255), .45) + (255,)) if cards else accent
+            def dots(layer, path=path, length=length, dot=dot, phase=phase):
+                pen = ImageDraw.Draw(layer)
+                spacing, radius = max(24.0, fmt.height * 0.05), max(3, line * 1.5)
+                at = spacing * phase / FLOW_PHASES + head
+                while at < length - head * 1.2:
+                    px, py = _at(path, at)
+                    pen.ellipse((px - radius, py - radius, px + radius, py + radius), fill=dot)
+                    at += spacing
+            (lines if factor >= 0.999 else dimmed).append((('dots', index, phase, dot), dots, factor, 0, 0))
+        if edge.label and amount > 0.6:
+            mid = _at(path, length / 2)
+            def paint_label(layer, edge=edge, mid=mid):
+                pen = ImageDraw.Draw(layer)
+                font, box, text = _fit(pen, edge.label, max(small, round(fmt.height * 0.022)), width_px * 0.4, fmt.height * 0.05, small, 'semi')
+                tw, th = box[2] - box[0], box[3] - box[1]
+                pad = max(4, round(fmt.height * 0.006))
+                pen.rounded_rectangle((mid[0] - tw / 2 - pad, mid[1] - th / 2 - pad, mid[0] + tw / 2 + pad, mid[1] + th / 2 + pad), radius=pad, fill=(12, 14, 18, 225), outline=(hue[edge.target] + (220,)) if cards else None, width=max(1, line // 2))
+                pen.text((mid[0] - tw / 2 - box[0], mid[1] - th / 2 - box[1]), text, font=font, fill=(255, 255, 255, 255))
+            labels.append((('label', index), paint_label, min(1.0, (amount - 0.6) / 0.4) * factor, 0, 0))
+    # As _draw: the arrows at full strength first, then the dimmed ones over them, grouped by how dim.
+    parts += lines + sorted(dimmed, key=lambda p: [round(d[2], 3) for d in dimmed].index(round(p[2], 3)))
+
+    for node in nodes.values():
+        amount = shown(node.step)
+        if amount <= 0:
+            continue
+        r = 0.0 if node.resolve_step is None or step < node.resolve_step else (q if step == node.resolve_step else 1.0)
+        r = round(r, 4)
+        wrong, right = node.resolve == 'wrong' and r > 0, node.resolve == 'right' and r > 0
+        strength = amount * bright(node.step, {node.id}) * (1 - 0.62 * r if node.resolve == 'wrong' else 1.0)
+        rest = rects[node.id]
+        brick, piece = node.shape == 'brick', node.shape == 'puzzle'
+        lift = -(1 - amount) * (rest[3] - rest[1]) * 1.1 if brick else 0 if piece else (1 - amount) * fmt.height * 0.01
+        shift = (1 - amount) * (rest[2] - rest[0]) * 0.5 if piece else 0
+        if piece and node.resolve == 'wrong':
+            lift += r * (rest[3] - rest[1]) * 1.2
+            shift += r * (rest[2] - rest[0]) * 0.05
+        current = node.step == step
+        mix = r if node.resolve == 'right' else 0.0
+        def paint(layer, node=node, rect=rest, current=current, mix=mix, wrong=wrong, right=right):
+            _node(layer, node, rect, current, mix, wrong, right, hue[node.id], cards, fill, main, accent, words, quiet, line, small, fmt)
+        parts.append((('node', node.id, current, mix, wrong, right), paint, strength, shift, lift))
+        if node.resolve and r > 0:
+            def mark(layer, node=node, rect=rest, current=current, mix=mix, wrong=wrong, right=right):
+                reason = (lambda target: _node(target, node, rect, current, mix, wrong, right, hue[node.id], cards, fill, main, accent, words, quiet, line, small, fmt, reason_only=True)) if wrong and node.resolve_note else None
+                _mark(layer, node, rect, fmt, small, reason)
+            parts.append((('mark', node.id, current, mix, wrong), mark, r * amount * bright(node.step, {node.id}) ** 0.5, shift, lift))
+    return parts + labels
+
+
+def _draw_parts(item: Text, fmt: Format, progress: float) -> Image.Image:
+    """The CPU picture of one state, from its parts (the same layers the GPU engine lays as sprites)."""
+    from app.services.sprite_parts import compose
+    return compose(_parts(item, fmt, progress), (fmt.width, fmt.height))
+
+
+def _node(target, node, rect, current, mix, wrong, right, hue, cards, fill, main, accent, words, quiet, line, small, fmt, reason_only=False):
+    """One box at rest, as _draw draws it. A ruled-out box's reason is drawn apart (reason_only), with its mark over the
+    faded box: then the box itself goes to a scratch layer and only the reason to `target`."""
+    layer = Image.new('RGBA', target.size) if reason_only else target
+    pen = ImageDraw.Draw(layer)
+    colour = _mix(hue, EMERALD, mix) if node.resolve == 'right' else hue
+    brick, piece, tile = node.shape == 'brick', node.shape == 'puzzle', node.shape == 'tile'
+    glowing = current or right
+    outline = (EMERALD + (255,)) if right else accent if current else main
+    left_in, ink_words = 0.0, None
+    if brick or piece:
+        base = _mix(colour, EMERALD, mix) if right else colour
+        glow = (EMERALD + (255,)) if right else (tint(base, (255, 255, 255), .7) + (255,)) if current else None
+        ink_words = _brick(pen, rect, base, glow, line) if brick else _puzzle(layer, rect, base, glow, line)
+    elif cards:
+        left_in = card(layer, rect, colour, glowing, max(2, round(line * 0.9)), node.shape == 'round')
+        pen = ImageDraw.Draw(layer)
+    else:
+        _shape(pen, node if not tile else node.model_copy(update={'shape': 'round'}), rect, fill, outline, max(2, round(line * 0.9)))
+    inner_w = (rect[2] - rect[0]) * (0.62 if node.shape == 'person' and not cards else 0.86)
+    inner_x = rect[0] + (rect[2] - rect[0]) * (0.34 if node.shape == 'person' and not cards else 0.07)
+    box_h = rect[3] - rect[1]
+    text_top = rect[1]
+    ink = ink_words if brick or piece else (colour + (255,)) if cards else outline
+    mark = box_h * 0.36 if node.resolve else 0
+    if tile:
+        size = min(box_h * 0.44, (rect[2] - rect[0]) * 0.42)
+        if _glyph(layer, pen, node, (rect[0] + rect[2]) / 2 - size / 2, rect[1] + box_h * 0.1, size, ink):
+            text_top = rect[1] + box_h * 0.1 + size
+    elif node.icon or node.logo:
+        gap = (rect[2] - rect[0]) * .05
+        size = min(box_h * .46, (rect[2] - rect[0]) * .2)
+        icon_x = rect[0] + left_in + gap
+        _glyph(layer, pen, node, icon_x, (rect[1] + rect[3]) / 2 - size / 2, size, ink)
+        inner_x = icon_x + size + gap * .8
+        inner_w = rect[2] - gap - inner_x
+    elif node.badge:
+        gap = (rect[2] - rect[0]) * .05
+        size = min(box_h * .5, (rect[2] - rect[0]) * .2)
+        cx, cy = rect[0] + left_in + gap + size / 2, (rect[1] + rect[3]) / 2
+        pen.ellipse((cx - size / 2, cy - size / 2, cx + size / 2, cy + size / 2), fill=(colour + (255,)) if cards else outline)
+        pen.text((cx, cy), node.badge, font=_font(node.badge, round(size * .56), 'semi'), fill=(11, 18, 32, 255), anchor='mm')
+        inner_x = cx + size / 2 + gap * .8
+        inner_w = rect[2] - gap - inner_x
+    elif left_in:
+        inner_x, inner_w = inner_x + left_in / 2, inner_w - left_in / 2
+    if piece:
+        inner_x = rect[0] + box_h * (PUZZLE_KNOB + 0.12)
+        inner_w = rect[2] - (rect[2] - rect[0]) * 0.04 - inner_x
+    inner_w -= mark
+    area = rect[3] - text_top
+    sub = node.resolve_note if wrong and node.resolve_note else node.sub
+    sub_font, sub_lines = _wrap(pen, sub, max(small, round(box_h * (0.13 if tile else 0.17 if cards else 0.2))), inner_w, area * 0.4, small) if sub else (None, [])
+    room = area * (0.86 if not sub_lines else 0.78 - 0.17 * len(sub_lines))
+    if node.label_size:
+        font, label_lines = _wrap_fixed(pen, node.label, max(small, round(node.label_size * fmt.height / 1080)), inner_w, 'semi')
+    else:
+        font, label_lines = _wrap(pen, node.label, max(small, round(box_h * (0.16 if tile else 0.27 if cards else 0.3))), inner_w, room, small, 'semi')
+    left = cards and bool(node.icon or node.logo or node.badge) and not tile and not brick and not piece
+    rows = [(said, font.size, 'semi', ink_words or words, False) for said, _ in label_lines]
+    sub_fill = ink_words[:3] + (215,) if brick or piece else (tint(colour, (255, 255, 255), .55) + (255,)) if cards else quiet
+    rows += [(said, sub_font.size, 'regular', sub_fill, wrong and bool(node.resolve_note)) for said, _ in sub_lines]
+    heights = [size * 1.18 for _, size, _, _, _ in rows]
+    gap = box_h * 0.05 if sub_lines else 0
+    text_bottom = rect[3] - box_h * 0.15 if brick or piece else rect[3]
+    y = text_top + (text_bottom - text_top) / 2 - (sum(heights) + gap) / 2
+    words_pen = ImageDraw.Draw(target)
+    for index, ((said, size, weight, colour_of_row, on_top), height) in enumerate(zip(rows, heights)):
+        if index == len(label_lines):
+            y += gap
+        if on_top == reason_only:  # A ruled-out box's reason is drawn with its mark, at full strength over the faded box.
+            words_pen.text((inner_x if left else inner_x + inner_w / 2, y + height / 2), said, font=_font(said, size, weight), fill=(253, 164, 175, 255) if on_top else colour_of_row, anchor='lm' if left else 'mm')
+        y += height
+
+
+def _mark(layer, node, rect, fmt, small, reason=None):
+    """A reveal's cross or tick at the box's right (and, for a ruled-out box, its reason: `reason` draws it)."""
+    if reason:
+        reason(layer)
+    pen = ImageDraw.Draw(layer)
+    box_h = rect[3] - rect[1]
+    mark = box_h * 0.36
+    d = mark * 0.82
+    cx, cy = rect[2] - mark * 0.62, (rect[1] + rect[3]) / 2
+    tone = CORAL if node.resolve == 'wrong' else EMERALD
+    pen.ellipse((cx - d / 2, cy - d / 2, cx + d / 2, cy + d / 2), fill=tone + (255,))
+    draw_icon(pen, 'cross' if node.resolve == 'wrong' else 'tick', cx - d * 0.36, cy - d * 0.36, d * 0.72, (11, 18, 32, 255), max(2, round(d * 0.1)))
+
+
+
+def sprite_sheet(item: Text, fmt: Format, fps: int, total: int, folder, prefix: str) -> dict:
+    """The GPU engine's diagram (sprite_parts.sheet): each distinct box, arrow and word drawn once as a small sprite."""
+    from app.services import explainer_graphics as eg
+    from app.services.sprite_parts import post_for, sheet
+    item = eg._clocked(item)
+    return sheet(item, fmt, fps, total, folder, prefix, _parts, eg.state_count, eg.state_at, post_for(item.graphic, fmt))

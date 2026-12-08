@@ -215,36 +215,10 @@ def _render(item: Text, fmt: Format, target: Path, progress: float = 1) -> None:
         from app.services.visualizer_graphics import render_visualizer
         image = render_visualizer(item, fmt, progress)
     elif graphic.kind == 'chapter-card':
-        full = graphic.card_mode == 'full'; q = progress
-        if full:
-            shade = Image.new('RGBA', image.size, (0, 0, 0, round(165 * q)))
-            image = Image.alpha_composite(image, shade); draw = ImageDraw.Draw(image)
-            panel_w, panel_h = round(fmt.width * .76), round(fmt.height * .28)
-            x0, y0 = round((fmt.width-panel_w)/2), round((fmt.height-panel_h)/2)
-        else:
-            panel_w, panel_h = round(graphic.width*fmt.width), round(graphic.height*fmt.height)
-            x0, y0 = round(graphic.to[0]*fmt.width), round(graphic.to[1]*fmt.height)
-            x0 = min(fmt.width-panel_w-width*2, max(width*2, x0)); y0 = min(fmt.height-panel_h-width*2, max(width*2, y0))
-        accent = (245, 193, 27, 255) if graphic.style == 'documentary' else colour
-        if not full or graphic.style in ('dark-band', 'bold-colour', 'documentary'):
-            fill = (12, 15, 21, round(238*q)) if graphic.style == 'dark-band' else (44, 38, 18, round(238*q)) if graphic.style == 'documentary' else (58, 70, 180, round(238*q)) if graphic.style == 'bold-colour' else (12, 15, 21, round(210*q))
-            draw.rounded_rectangle((x0, y0, x0+panel_w, y0+panel_h), radius=max(8, round(panel_h*.06)), fill=fill)
-        line_q = min(1, q/.35)
-        draw.line((x0+round(panel_w*.08), y0+round(panel_h*.78), x0+round(panel_w*(.08+.84*line_q)), y0+round(panel_h*.78)), fill=accent, width=max(width, round(fmt.height*.008)))
-        if q > .25:
-            shown = min(1, (q-.25)/.75); opacity = round(255*shown); slide = round((1-shown)*panel_w*.1)
-            # Full screen: a title, about a third of the panel tall (Text size scales it); a corner card uses Text size as is.
-            # Either way it shrinks until it fits the panel, so a long chapter name never runs off.
-            face = 'Arima-Bold.ttf' if _tamil(item.text) else 'Inter-Bold.ttf'
-            size = round(panel_h * .3 * item.size / 44) if full else round(item.size * fmt.height / 1080)
-            size = max(12, size); font = _font(face, size)
-            bounds = draw.textbbox((0, 0), item.text, font=font)
-            while size > 12 and (bounds[2]-bounds[0] > panel_w * .84 or bounds[3]-bounds[1] > panel_h * .55):
-                size = max(12, round(size * .9)); font = _font(face, size); bounds = draw.textbbox((0, 0), item.text, font=font)
-            tw, th = bounds[2]-bounds[0], bounds[3]-bounds[1]
-            ink = (245, 193, 27, opacity) if graphic.style == 'documentary' else (255, 255, 255, opacity)
-            tx = x0 + (panel_w-tw)//2 - slide; ty = y0 + (panel_h-th)//2 - bounds[1] - round(panel_h*.05)
-            draw.text((tx, ty), item.text, font=font, fill=ink)
+        # Drawn from the same parts the GPU engine lays (_chapter_parts), at twice the size, so preview and export agree.
+        from app.services.sprite_parts import compose
+        big = Format(width=fmt.width * 2, height=fmt.height * 2, fps=fmt.fps)
+        image = compose(_chapter_parts(item, big, progress), (big.width, big.height)).convert('RGBa').resize((fmt.width, fmt.height), Image.Resampling.BOX).convert('RGBA')
     elif graphic.kind == 'count-up':
         value = count_value(graphic, progress)
         number = f'{graphic.prefix}{format_count(value, graphic.indian_grouping, graphic.tamil_numerals)}{graphic.suffix}'
@@ -392,3 +366,71 @@ def frames(item: Text, fmt: Format, fps: int, total: int, folder: Path, prefix: 
         paths.append(target)
     by_state = {int(path.stem.rsplit('-', 1)[1]): index for index, path in enumerate(paths)}
     return paths, [by_state[state] for state in shown]
+
+
+def _chapter_parts(item: Text, fmt: Format, progress: float) -> list:
+    """A chapter card as parts (sprite_parts), laid as _render draws it: the shade and panel fading in, the line drawn
+    out (cut where it has reached) and the name sliding in."""
+    graphic = item.graphic
+    q = min(1, max(0, progress))
+    value = item.color.lstrip('#')
+    colour = tuple(int(value[index:index + 2], 16) for index in (0, 2, 4)) + (255,)
+    width = max(2, round(graphic.line_width * fmt.height))
+    full = graphic.card_mode == 'full'
+    if full:
+        panel_w, panel_h = round(fmt.width * .76), round(fmt.height * .28)
+        x0, y0 = round((fmt.width - panel_w) / 2), round((fmt.height - panel_h) / 2)
+    else:
+        panel_w, panel_h = round(graphic.width * fmt.width), round(graphic.height * fmt.height)
+        x0, y0 = round(graphic.to[0] * fmt.width), round(graphic.to[1] * fmt.height)
+        x0 = min(fmt.width - panel_w - width * 2, max(width * 2, x0)); y0 = min(fmt.height - panel_h - width * 2, max(width * 2, y0))
+    accent = (245, 193, 27, 255) if graphic.style == 'documentary' else colour
+    parts = []
+    if full:
+        parts.append((('shade',), lambda layer: layer.paste((0, 0, 0, 165), (0, 0, fmt.width, fmt.height)), q, 0, 0))
+    if not full or graphic.style in ('dark-band', 'bold-colour', 'documentary'):
+        fill = (12, 15, 21, 238) if graphic.style == 'dark-band' else (44, 38, 18, 238) if graphic.style == 'documentary' else (58, 70, 180, 238) if graphic.style == 'bold-colour' else (12, 15, 21, 210)
+        def panel(layer):
+            ImageDraw.Draw(layer).rounded_rectangle((x0, y0, x0 + panel_w, y0 + panel_h), radius=max(8, round(panel_h * .06)), fill=fill)
+        parts.append((('panel',), panel, q, 0, 0))
+    line_q = min(1, q / .35)
+    line_y, line_w = y0 + round(panel_h * .78), max(width, round(fmt.height * .008))
+    def line(layer):
+        ImageDraw.Draw(layer).line((x0 + round(panel_w * .08), line_y, x0 + round(panel_w * .92), line_y), fill=accent, width=line_w)
+    reach = x0 + round(panel_w * (.08 + .84 * line_q))
+    parts.append((('line',), line, 1.0, 0, 0, None if line_q >= 1 else reach + 1))
+    if q > .25:
+        shown = min(1, (q - .25) / .75); slide = round((1 - shown) * panel_w * .1)
+        def words(layer):
+            draw = ImageDraw.Draw(layer)
+            face = 'Arima-Bold.ttf' if _tamil(item.text) else 'Inter-Bold.ttf'
+            size = round(panel_h * .3 * item.size / 44) if full else round(item.size * fmt.height / 1080)
+            size = max(12, size); font = _font(face, size)
+            bounds = draw.textbbox((0, 0), item.text, font=font)
+            while size > 12 and (bounds[2] - bounds[0] > panel_w * .84 or bounds[3] - bounds[1] > panel_h * .55):
+                size = max(12, round(size * .9)); font = _font(face, size); bounds = draw.textbbox((0, 0), item.text, font=font)
+            tw, th = bounds[2] - bounds[0], bounds[3] - bounds[1]
+            ink = (245, 193, 27, 255) if graphic.style == 'documentary' else (255, 255, 255, 255)
+            draw.text((x0 + (panel_w - tw) // 2, y0 + (panel_h - th) // 2 - bounds[1] - round(panel_h * .05)), item.text, font=font, fill=ink)
+        parts.append((('words',), words, shown, -slide, 0))
+    return parts
+
+
+def _source_parts(item: Text, fmt: Format, progress: float) -> list:
+    """A source note is one still picture (source_graphics._draw_source): one part."""
+    from app.services.source_graphics import _draw_source
+    return [(('source',), lambda layer: layer.alpha_composite(_draw_source(item, fmt, progress)), 1.0, 0, 0)]
+
+
+SPRITE_KINDS = ('chapter-card', 'source')
+
+
+def sprite_sheet(item: Text, fmt: Format, fps: int, total: int, folder: Path, prefix: str) -> dict:
+    """The GPU engine's chapter card or source note (sprite_parts.sheet): each piece drawn once, laid per frame on the GPU."""
+    from app.services.sprite_parts import sheet
+    item = _clocked(item)
+    parts = _chapter_parts if item.graphic.kind == 'chapter-card' else _source_parts
+    post = {'glow': max(3, max(2, round(item.graphic.line_width * fmt.height)) * 1.6)} if item.graphic.style == 'neon' else None
+    if item.graphic.kind == 'source' and item.graphic.style == 'clean':
+        post = {'shadow': [max(1, fmt.height * .0018), max(2, fmt.height * .006)]}
+    return sheet(item, fmt, fps, total, folder, prefix, parts, state_count, state_at, post)

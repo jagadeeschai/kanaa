@@ -18,6 +18,7 @@ struct MusicBars: Decodable {
 }
 
 struct Item: Decodable {
+    let sprites: Sprites?  // A diagram laid from small sprites per state (diagram_graphics.sprite_sheet); `shown` picks the state.
     let bars: MusicBars?
     let particles: [[Double]]?  // Per frame [mode, progress]: 1 particle-form, 2 magic, 3 write-on (particle_frames).
     let titleSurface: TitleSurface?
@@ -51,6 +52,22 @@ struct Item: Decodable {
     let blur: [Double]?
     let transition: Transition?  // Mixes this item with the one before it (same layer) over its first frames.
 }
+
+struct Sprites: Decodable {
+    struct Post: Decodable { let shadow: [Double]?; let glow: Double? }
+    let paths: [String]
+    let origins: [[Double]]  // Each sprite's top left in the frame (pixels, y down).
+    let states: [[[Double]]]  // Per state, bottom to top: [sprite, strength, dx, dy].
+    let post: Post?  // Over the whole diagram: the clean style's shadow (chart_graphics.shadowed) or neon's glow.
+}
+
+// The clean style's shadow (chart_graphics.shadowed): black, as opaque as the tighter or the softer blur of the ink.
+let shadeKernel = CIColorKernel(source: """
+kernel vec4 shade(__sample tight, __sample soft) {
+    float a = max(tight.a * 0.85, min(1.0, soft.a * 1.4));
+    return vec4(0.0, 0.0, 0.0, a);
+}
+""")!
 
 struct Colour: Decodable {
     let tint: [Double]
@@ -592,11 +609,48 @@ func musicBars(_ bars: MusicBars, _ k: Int) -> CIImage {
     return ink.composited(over: CIImage(color: .clear).cropped(to: frameRect)).cropped(to: frameRect)
 }
 
+var spriteSheets: [Int: [CIImage]] = [:]
+
+/// One state of a sprite diagram: its sprites laid bottom to top on a clear frame, each at its strength and offset.
+func laidSprites(_ index: Int, _ sheet: Sprites, _ state: Int) -> CIImage {
+    if spriteSheets[index] == nil {
+        spriteSheets[index] = sheet.paths.map { path in
+            guard let picture = CIImage(contentsOf: URL(fileURLWithPath: path), options: [.colorSpace: NSNull()]) else { fail("Could not read \(path)") }
+            return picture
+        }
+    }
+    let pictures = spriteSheets[index]!
+    var canvas = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: frameRect)
+    for part in sheet.states[min(state, sheet.states.count - 1)] {
+        let n = Int(part[0])
+        let picture = pictures[n], origin = sheet.origins[n]
+        let x = origin[0] + part[2], top = origin[1] + part[3]
+        var placed = picture.transformed(by: CGAffineTransform(translationX: x - picture.extent.minX, y: Double(H) - top - picture.extent.height - picture.extent.minY))
+        if part.count > 4 && part[4] >= 0 {  // Words being typed: only what lies left of the cut (frame pixels, before the move).
+            placed = placed.cropped(to: CGRect(x: -1e6, y: -1e6, width: 1e6 + part[4] + part[2], height: 2e6))
+        }
+        canvas = weighted(placed, part[1]).composited(over: canvas)
+    }
+    canvas = canvas.cropped(to: frameRect)
+    if let radius = sheet.post?.glow {
+        let glow = canvas.clampedToExtent().applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: radius]).cropped(to: frameRect)
+        canvas = canvas.composited(over: glow)
+    } else if let radii = sheet.post?.shadow {
+        let grown = canvas.applyingFilter("CIMorphologyMaximum", parameters: [kCIInputRadiusKey: 1])
+        let tight = grown.clampedToExtent().applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: radii[0]]).cropped(to: frameRect)
+        let soft = canvas.clampedToExtent().applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: radii[1]]).cropped(to: frameRect)
+        canvas = canvas.composited(over: shadeKernel.apply(extent: frameRect, arguments: [tight, soft])!)
+    }
+    return canvas
+}
+
 func posed(_ index: Int, _ k: Int) -> CIImage? {
     let item = plan.items[index]
     var picture: CIImage?
     if let bars = item.bars {
         picture = musicBars(bars, k)
+    } else if let sheet = item.sprites {
+        picture = laidSprites(index, sheet, item.shown![min(k, item.shown!.count - 1)])
     } else if item.kind == "image" {
         let path = item.paths.map { $0[item.shown![k]] } ?? item.path
         if item.paths != nil, let previous = changingPictures[index], previous != path {

@@ -227,3 +227,127 @@ def _result(draw, result, area, appear: float, fmt, window, code_size: int):
 
 def render_code(item: Text, fmt: Format, progress: float):
     return _smooth(_draw, item, fmt, progress)
+
+
+def _draw_parts(item: Text, fmt: Format, progress: float):
+    from app.services.sprite_parts import compose
+    return compose(_parts(item, fmt, progress), (fmt.width, fmt.height))
+
+
+def sprite_sheet(item: Text, fmt: Format, fps: int, total: int, folder, prefix: str) -> dict:
+    """The GPU engine's code window (sprite_parts.sheet): the window, each line, its number and the caret drawn once."""
+    from app.services import explainer_graphics as eg
+    from app.services.sprite_parts import post_for, sheet
+    item = eg._clocked(item)
+    return sheet(item, fmt, fps, total, folder, prefix, _parts, eg.state_count, eg.state_at, post_for(item.graphic, fmt))
+
+
+def _parts(item: Text, fmt: Format, progress: float) -> list:
+    """One state as parts (sprite_parts), laid as _draw draws it: the window, then each line shown (its band and bar
+    while current, its number and its words at the line's brightness, the words cut where the typing has reached, the
+    caret), then the result sliding up."""
+    graphic, _, _, (left, top, right, bottom), panel, main, accent = _frame(item, fmt)
+    table = states(item)
+    step, q = table[min(len(table) - 1, max(0, round(progress * (len(table) - 1))))]
+    ends = code_steps(graphic)
+    shown_before = ends[step - 1] if step else 0
+    shown_now = ends[step]
+    typed = (q + 1) / TYPE_STATES
+    lines = graphic.code_lines or []
+    width, height = right - left, bottom - top
+    result_step, release = special_steps(graphic)
+    window = (15, 18, 25)
+    focus = graphic.focus_dim
+
+    def lit_line(n, s):
+        if s == release:
+            return True
+        if s == result_step:
+            return False
+        return (ends[s - 1] if s else 0) <= n < ends[s]
+
+    def bright(n) -> float:
+        if focus is None:
+            return 1.0
+        now = 1.0 if lit_line(n, step) else focus
+        before = 1.0 if step == 0 or lit_line(n, step - 1) or n >= (ends[step - 1] if step else 0) else focus
+        return before + (now - before) * (q / (TYPE_STATES - 1))
+
+    parts = []
+    if panel:
+        box, round_by = (left, top, right, bottom), max(5, (bottom - top) // 24)
+        parts.append((('panel', box, panel), lambda layer: ImageDraw.Draw(layer).rounded_rectangle(box, radius=round_by, fill=panel), 1.0, 0, 0))
+    radius = max(6, round(fmt.height * 0.012))
+    bar = max(round(fmt.height * 0.04), 18)
+
+    def frame(layer):
+        draw = ImageDraw.Draw(layer)
+        draw.rounded_rectangle((left, top, right, bottom), radius=radius, fill=(15, 18, 25, 246), outline=(60, 66, 80, 255), width=max(1, round(fmt.height * 0.0012)))
+        draw.rounded_rectangle((left, top, right, top + bar), radius=radius, fill=(28, 32, 42, 255))
+        draw.rectangle((left, top + bar - radius, right, top + bar), fill=(28, 32, 42, 255))
+        dot = bar * 0.28
+        for n, colour in enumerate(((255, 95, 86), (255, 189, 46), (39, 201, 63))):
+            cx = left + bar * 0.6 + n * dot * 2.8
+            draw.ellipse((cx - dot / 2, top + bar / 2 - dot / 2, cx + dot / 2, top + bar / 2 + dot / 2), fill=colour)
+        if graphic.code_title:
+            font, box, title = _fit(draw, graphic.code_title, max(least(fmt), round(bar * 0.45)), width * 0.5, bar * 0.7, least(fmt))
+            draw.text((left + (width - (box[2] - box[0])) / 2 - box[0], top + (bar - (box[3] - box[1])) / 2 - box[1]), title, font=font, fill=(170, 178, 192, 255))
+    parts.append((('window',), frame, 1.0, 0, 0))
+    rows = max(len(lines), 4)
+    code_h = (height - bar) * (0.6 if graphic.code_result else 1.0)
+    line_h = code_h / (rows + 1.2)
+    longest = max((len(line) for line in lines), default=1) + 5
+    size = int(min(line_h * 0.72, width / longest / 0.62))
+    font = _mono(max(8, size))
+    gutter = left + width * 0.02 + font.getlength('00 ')
+    typing = q < TYPE_STATES - 1
+    step_chars = sum(len(l) for l in lines[shown_before:shown_now])
+    left_to_type = round(step_chars * typed) if typing else None
+    for n, line in enumerate(lines[:shown_now]):
+        y = top + bar + line_h * (0.6 + n)
+        current = shown_before <= n < shown_now
+        visible, caret = line, False
+        if current and typing:
+            if left_to_type <= 0 and line:
+                break
+            visible = line[:left_to_type]
+            caret = left_to_type <= len(line)
+            left_to_type -= len(line)
+        if current:
+            def band(layer, y=y):
+                pen = ImageDraw.Draw(layer)
+                pen.rectangle((left + 2, y - line_h * 0.12, right - 2, y + line_h * 0.88), fill=(255, 255, 255, 18))
+            def mark(layer, y=y):
+                ImageDraw.Draw(layer).rectangle((left + 2, y - line_h * 0.12, left + 2 + max(2, round(fmt.height * 0.003)), y + line_h * 0.88), fill=accent)
+            parts.append((('band', n), band, 1.0, 0, 0))
+            parts.append((('bar', n), mark, 1.0, 0, 0))
+        f = bright(n)
+        def number(layer, n=n, y=y):
+            ImageDraw.Draw(layer).text((left + width * 0.02, y), f'{n + 1:>2}', font=font, fill=(90, 98, 112, 255))
+        parts.append((('number', n), number, f, 0, 0))
+        x, budget = gutter, len(visible)
+        for text, kind in tokens(line, graphic.code_language):
+            if budget <= 0:
+                break
+            text = text[:budget]
+            budget -= len(text)
+            x += font.getlength(text)
+        def words(layer, line=line, y=y):
+            pen, at = ImageDraw.Draw(layer), gutter
+            for text, kind in tokens(line, graphic.code_language):
+                pen.text((at, y), text, font=font, fill=COLOURS[kind] + (255,))
+                at += font.getlength(text)
+        parts.append((('line', n), words, f, 0, 0, None if len(visible) == len(line) else x))
+        if caret:
+            def caret_at(layer, x=x, y=y):
+                ImageDraw.Draw(layer).rectangle((x + 1, y, x + max(2, size * 0.12), y + size * 1.05), fill=accent)
+            parts.append((('caret', n, round(x)), caret_at, 1.0, 0, 0))
+            break
+    if graphic.code_result and result_step is not None and step >= result_step:
+        appear = q / (TYPE_STATES - 1) if step == result_step else 1.0
+        count = len(graphic.code_result.rows) + 1
+        row_h = min((bottom - (top + bar + code_h)) * 0.86 / (count + 0.9), size * 1.7)
+        def result(layer):
+            _result(ImageDraw.Draw(layer), graphic.code_result, (left, top + bar + code_h, right, bottom), 1.0, fmt, window, size)
+        parts.append((('result',), result, appear, 0, (1 - appear) * row_h * 0.6))
+    return parts
