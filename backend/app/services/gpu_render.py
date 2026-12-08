@@ -215,13 +215,14 @@ def _title(item, fmt, folder: Path, name: str, pin_at=None) -> dict:
                 **_frames(item.transform, None if item.enter and item.enter.preset == 'reveal' else item.enter,
                           item.exit, frames/fps, frames, fps)}
     from app.services.board_graphics import STYLES as BOARDS
-    if item.graphic and (item.graphic.kind in ('diagram', 'step-list', 'chapter-card', 'source') and item.graphic.style not in BOARDS or item.graphic.kind == 'code'):
+    if item.graphic and (item.graphic.kind in ('diagram', 'step-list', 'chapter-card', 'source', 'count-up') and item.graphic.style not in BOARDS
+                         or item.graphic.kind == 'code' or item.graphic.kind == 'backlight' and item.graphic.style not in BOARDS + ('neon',)):
         # Each distinct box, arrow, step, line of code and word drawn once as a small sprite; the engine lays them per frame on the GPU.
         if item.graphic.kind == 'code':
             from app.services.code_graphics import sprite_sheet
         elif item.graphic.kind == 'step-list':
             from app.services.step_graphics import sprite_sheet
-        elif item.graphic.kind in ('chapter-card', 'source'):
+        elif item.graphic.kind in ('chapter-card', 'source', 'count-up', 'backlight'):
             from app.services.explainer_graphics import sprite_sheet
         else:
             from app.services.diagram_graphics import sprite_sheet
@@ -229,12 +230,12 @@ def _title(item, fmt, folder: Path, name: str, pin_at=None) -> dict:
         return {'kind': 'image', 'path': '', 'sprites': {k: sheet[k] for k in ('paths', 'origins', 'states', 'post')}, 'shown': sheet['shown'],
                 'start': round(item.start * fps), 'frames': frames, 'source_in': 0, 'speed': 1,
                 **_frames(item.transform, item.enter if item.enter and item.enter.preset != 'reveal' else None, item.exit, frames / fps, frames, fps)}
-    render_text_image(item, fmt, image)
     if item.graphic and (item.graphic.kind in ('step-list', 'timeline-bar', 'compare-divider', 'visualizer', 'diagram', 'code') or item.enter and item.enter.preset == 'reveal'):
         from app.services import explainer_graphics
         paths, shown = explainer_graphics.frames(item, fmt, fps, frames, folder, f'{name}-graphic')
         return {'kind': 'image', 'path': str(paths[0]), 'paths': [str(path) for path in paths], 'shown': shown, 'start': round(item.start * fps), 'frames': frames, 'source_in': 0, 'speed': 1,
                 **_frames(item.transform, item.enter if item.enter and item.enter.preset != 'reveal' else None, item.exit, frames / fps, frames, fps)}
+    render_text_image(item, fmt, image)
     from app.services import zoom_reveal
     if zoom_reveal.needs_frames(item):
         paths, shown = zoom_reveal.frames(item, image, (fmt.width, fmt.height), fps, frames, folder, name)

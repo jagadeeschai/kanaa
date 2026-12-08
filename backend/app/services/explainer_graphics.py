@@ -220,29 +220,10 @@ def _render(item: Text, fmt: Format, target: Path, progress: float = 1) -> None:
         big = Format(width=fmt.width * 2, height=fmt.height * 2, fps=fmt.fps)
         image = compose(_chapter_parts(item, big, progress), (big.width, big.height)).convert('RGBa').resize((fmt.width, fmt.height), Image.Resampling.BOX).convert('RGBA')
     elif graphic.kind == 'count-up':
-        value = count_value(graphic, progress)
-        number = f'{graphic.prefix}{format_count(value, graphic.indian_grouping, graphic.tamil_numerals)}{graphic.suffix}'
-        label = graphic.label or ''
-        number_size = max(22, round(item.size * 1.45 * fmt.height / 1080)); label_size = max(12, round(number_size * .42))
-        font_name = 'Arima-Bold.ttf' if graphic.tamil_numerals or _tamil(number + label) else 'Inter-Bold.ttf'
-        number_font, label_font = _font(font_name, number_size), _font('Arima-Bold.ttf' if _tamil(label) else 'Inter-Bold.ttf', label_size)
-        number_box = draw.textbbox((0, 0), number, font=number_font); label_box = draw.textbbox((0, 0), label or ' ', font=label_font)
-        pad = max(8, round(fmt.height * .018))
-        room = fmt.width * .9 - 2 * pad
-        if max(number_box[2], label_box[2]) > room:
-            # A long label (or a big number) shrinks with its number, so the whole panel stays inside the frame.
-            factor = room / max(number_box[2], label_box[2])
-            number_size = max(8, int(number_size * factor)); label_size = max(6, int(label_size * factor))
-            number_font, label_font = _font(font_name, number_size), _font('Arima-Bold.ttf' if _tamil(label) else 'Inter-Bold.ttf', label_size)
-            number_box = draw.textbbox((0, 0), number, font=number_font); label_box = draw.textbbox((0, 0), label or ' ', font=label_font)
-        tw = max(number_box[2], label_box[2]); th = number_box[3] - number_box[1] + (label_box[3] - label_box[1] if label else 0) + round(label_size * .35)
-        x0 = round(min(fmt.width - tw - pad * 2, max(pad * 2, b[0] - tw / 2))); y0 = round(min(fmt.height - th - pad * 2, max(pad * 2, b[1] - th / 2)))
-        if graphic.style in ('dark-band', 'bold-colour', 'documentary'):
-            fill = (12, 15, 21, 235) if graphic.style == 'dark-band' else (44, 38, 18, 240) if graphic.style == 'documentary' else (58, 70, 180, 240)
-            draw.rounded_rectangle((x0-pad, y0-pad, x0+tw+pad, y0+th+pad), radius=pad, fill=fill)
-        ink = (245, 193, 27, 255) if graphic.style == 'documentary' else (255, 255, 255, 255) if graphic.style == 'bold-colour' else colour
-        draw.text((x0 + (tw-number_box[2])/2, y0-number_box[1]), number, font=number_font, fill=ink)
-        if label: draw.text((x0 + (tw-label_box[2])/2, y0 + number_box[3]-number_box[1] + round(label_size*.35)-label_box[1]), label, font=label_font, fill=ink)
+        # Drawn from the same parts the GPU engine lays (_count_parts), at twice the size, so preview and export agree.
+        from app.services.sprite_parts import compose
+        big = Format(width=fmt.width * 2, height=fmt.height * 2, fps=fmt.fps)
+        image = compose(_count_parts(item, big, progress), (big.width, big.height)).convert('RGBa').resize((fmt.width, fmt.height), Image.Resampling.BOX).convert('RGBA')
     elif graphic.kind == 'lower-third':
         name_size = max(16, round(item.size * fmt.height / 1080)); role_size = max(12, round(name_size * .58))
         name_font = _font('Arima-Bold.ttf' if _tamil(item.text) else 'Inter-Bold.ttf', name_size)
@@ -422,14 +403,88 @@ def _source_parts(item: Text, fmt: Format, progress: float) -> list:
     return [(('source',), lambda layer: layer.alpha_composite(_draw_source(item, fmt, progress)), 1.0, 0, 0)]
 
 
-SPRITE_KINDS = ('chapter-card', 'source')
+def _count_parts(item: Text, fmt: Format, progress: float) -> list:
+    """A count-up as parts (sprite_parts): its panel, then the number letter by letter (each letter drawn once, so the
+    GPU engine lays a changing number from a handful of sprites) and its label."""
+    graphic = item.graphic
+    value = item.color.lstrip('#')
+    colour = tuple(int(value[index:index + 2], 16) for index in (0, 2, 4)) + (255,)
+    b = (round(graphic.to[0] * fmt.width), round(graphic.to[1] * fmt.height))
+    draw = ImageDraw.Draw(Image.new('RGBA', (1, 1)))
+    number = f'{graphic.prefix}{format_count(count_value(graphic, progress), graphic.indian_grouping, graphic.tamil_numerals)}{graphic.suffix}'
+    label = graphic.label or ''
+    number_size = max(22, round(item.size * 1.45 * fmt.height / 1080)); label_size = max(12, round(number_size * .42))
+    font_name = 'Arima-Bold.ttf' if graphic.tamil_numerals or _tamil(number + label) else 'Inter-Bold.ttf'
+    label_name = 'Arima-Bold.ttf' if _tamil(label) else 'Inter-Bold.ttf'
+    number_font, label_font = _font(font_name, number_size), _font(label_name, label_size)
+    number_box = draw.textbbox((0, 0), number, font=number_font); label_box = draw.textbbox((0, 0), label or ' ', font=label_font)
+    pad = max(8, round(fmt.height * .018))
+    room = fmt.width * .9 - 2 * pad
+    if max(number_box[2], label_box[2]) > room:
+        # A long label (or a big number) shrinks with its number, so the whole panel stays inside the frame.
+        factor = room / max(number_box[2], label_box[2])
+        number_size = max(8, int(number_size * factor)); label_size = max(6, int(label_size * factor))
+        number_font, label_font = _font(font_name, number_size), _font(label_name, label_size)
+        number_box = draw.textbbox((0, 0), number, font=number_font); label_box = draw.textbbox((0, 0), label or ' ', font=label_font)
+    tw = max(number_box[2], label_box[2]); th = number_box[3] - number_box[1] + (label_box[3] - label_box[1] if label else 0) + round(label_size * .35)
+    x0 = round(min(fmt.width - tw - pad * 2, max(pad * 2, b[0] - tw / 2))); y0 = round(min(fmt.height - th - pad * 2, max(pad * 2, b[1] - th / 2)))
+    ink = (245, 193, 27, 255) if graphic.style == 'documentary' else (255, 255, 255, 255) if graphic.style == 'bold-colour' else colour
+    parts = []
+    if graphic.style in ('dark-band', 'bold-colour', 'documentary'):
+        fill = (12, 15, 21, 235) if graphic.style == 'dark-band' else (44, 38, 18, 240) if graphic.style == 'documentary' else (58, 70, 180, 240)
+        box = (x0 - pad, y0 - pad, x0 + tw + pad, y0 + th + pad)
+        parts.append((('panel', box), lambda layer: ImageDraw.Draw(layer).rounded_rectangle(box, radius=pad, fill=fill), 1.0, 0, 0))
+    # Each letter where the whole number puts it (kerning included), drawn at a fixed spot and moved there.
+    left, top = x0 + (tw - number_box[2]) / 2, y0 - number_box[1]
+    home = fmt.width // 4 * 2, fmt.height // 4 * 2
+    for index, letter in enumerate(number):
+        if letter.isspace():
+            continue
+        at = number_font.getlength(number[:index + 1]) - number_font.getlength(letter)
+        x, y = left + at, top
+        # Snapped to whole pixels of the finished frame (even ones here, drawn at twice the size), so each letter is
+        # drawn once and the GPU reuses it.
+        dx, dy = round((x - home[0]) / 2) * 2, round((y - home[1]) / 2) * 2
+        fx, fy = home
+        def paint(layer, letter=letter, fx=fx, fy=fy):
+            ImageDraw.Draw(layer).text((fx, fy), letter, font=number_font, fill=ink)
+        parts.append((('letter', letter, font_name, number_size, fx, fy), paint, 1.0, dx, dy))
+    if label:
+        position = (x0 + (tw - label_box[2]) / 2, y0 + number_box[3] - number_box[1] + round(label_size * .35) - label_box[1])
+        parts.append((('label', position, label_size), lambda layer: ImageDraw.Draw(layer).text(position, label, font=label_font, fill=ink), 1.0, 0, 0))
+    return parts
+
+
+def _backlight_parts(item: Text, fmt: Format, progress: float) -> list:
+    """A backlight as one part: its ellipse, hard-edged at the light's strength; the engine softens it (post 'blur')."""
+    graphic = item.graphic
+    value = item.color.lstrip('#')
+    colour = tuple(int(value[index:index + 2], 16) for index in (0, 2, 4))
+    b = (round(graphic.to[0] * fmt.width), round(graphic.to[1] * fmt.height))
+    half_w, half_h = graphic.width * fmt.width / 2, graphic.height * fmt.height / 2
+    def paint(layer):
+        ImageDraw.Draw(layer).ellipse((round(b[0]-half_w), round(b[1]-half_h), round(b[0]+half_w), round(b[1]+half_h)), fill=(*colour, 255))
+    return [(('light',), paint, graphic.dim * min(1, max(0, progress)), 0, 0)]
+
+
+def backlight_blur(item: Text, fmt: Format) -> float:
+    graphic = item.graphic
+    return max(4, min(graphic.width * fmt.width / 2, graphic.height * fmt.height / 2) * .4)
+
+
+SPRITE_KINDS = ('chapter-card', 'source', 'count-up')
 
 
 def sprite_sheet(item: Text, fmt: Format, fps: int, total: int, folder: Path, prefix: str) -> dict:
     """The GPU engine's chapter card or source note (sprite_parts.sheet): each piece drawn once, laid per frame on the GPU."""
     from app.services.sprite_parts import sheet
     item = _clocked(item)
-    parts = _chapter_parts if item.graphic.kind == 'chapter-card' else _source_parts
+    if item.graphic.kind == 'backlight':
+        # Without a reveal the light is one still picture (as render_text_image draws it); with one it comes up.
+        revealed = item.enter and item.enter.preset == 'reveal'
+        count, at = (state_count, state_at) if revealed else (lambda item, fps: 2, lambda item, local, fps=24: 1)
+        return sheet(item, fmt, fps, total, folder, prefix, _backlight_parts, count, at, {'blur': backlight_blur(item, fmt)})
+    parts = {'chapter-card': _chapter_parts, 'count-up': _count_parts}.get(item.graphic.kind, _source_parts)
     post = {'glow': max(3, max(2, round(item.graphic.line_width * fmt.height)) * 1.6)} if item.graphic.style == 'neon' else None
     if item.graphic.kind == 'source' and item.graphic.style == 'clean':
         post = {'shadow': [max(1, fmt.height * .0018), max(2, fmt.height * .006)]}

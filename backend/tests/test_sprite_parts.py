@@ -23,6 +23,9 @@ CODE = {'id': 'c', 'start': 0, 'length': 6, 'text': 'Code', 'color': '#ffffff',
 STEPS = {'id': 's', 'start': 0, 'length': 4, 'text': 'Steps', 'color': '#ffffff',
          'graphic': {'kind': 'step-list', 'style': 'cards', 'from': [.5, .5], 'to': [.5, .5], 'width': .7, 'height': .6,
                      'steps': ['Clarify the ask', 'Assess what is there', '3 Recommend a design'], 'step_times': [0, 1, 2], 'highlight_current': True}}
+COUNT = {'id': 'n', 'start': 0, 'length': 3, 'text': 'n', 'color': '#7cc8f0', 'enter': {'preset': 'reveal', 'duration': 1.5},
+         'graphic': {'kind': 'count-up', 'style': 'dark-band', 'from': [.5, .5], 'to': [.5, .4], 'width': .3, 'height': .2,
+                     'count_from': 0, 'count_to': 1250000, 'prefix': '₹', 'suffix': '+', 'label': 'credits saved', 'indian_grouping': True}}
 CHAPTER = {'id': 'h', 'start': 0, 'length': 3, 'text': 'The blocks', 'color': '#7cc8f0', 'enter': {'preset': 'reveal', 'duration': .8},
            'graphic': {'kind': 'chapter-card', 'style': 'dark-band', 'card_mode': 'full', 'from': [.5, .5], 'to': [.5, .5], 'width': .5, 'height': .3}}
 
@@ -85,6 +88,37 @@ class SpriteParts(unittest.TestCase):
                 eg.render(item, FMT, target, progress)
                 return Image.open(target).copy()
         self.check(text(CHAPTER), eg.sprite_sheet, old, lambda count: sorted({0, count // 4, count // 2, count - 1}))
+
+    def test_count_up_from_letters(self):
+        # The number is laid letter by letter, each letter drawn once; within half a pixel of the whole number drawn.
+        def old(item, progress):
+            with tempfile.TemporaryDirectory() as folder:
+                target = Path(folder) / 'n.png'
+                eg.render(item, FMT, target, progress)
+                return Image.open(target).copy()
+        for style in ('dark-band', 'clean'):
+            self.check(text(COUNT, style=style), eg.sprite_sheet, old, lambda count: sorted({0, 4, count // 2, count - 1}))
+        with tempfile.TemporaryDirectory() as folder:
+            sheet = eg.sprite_sheet(text(COUNT, style='clean'), FMT, FMT.fps, 90, folder, 'n')
+            self.assertLess(len(sheet['paths']), 20)  # Ten digits, the comma, ₹, + and the label, not a picture per state.
+
+
+class SpritesOnTheGpu(unittest.TestCase):
+    """The engine's sprites against the ffmpeg export of the same CPU pictures (Mac only)."""
+    def test_backlight_softened_on_the_gpu(self):
+        import sys
+        sys.path.insert(0, str(Path(__file__).parent))
+        from test_sequence_graphics import compare_gpu
+        for size in (.4, 1.0):  # A full-frame light is softened out past the frame's edges as Pillow does.
+            light = lambda size=size: text({'id': 'b', 'start': 0, 'length': 1.5, 'text': 'b', 'color': '#5aa0e6', 'enter': {'preset': 'fade', 'duration': .3},
+                                            'graphic': {'kind': 'backlight', 'style': 'clean', 'from': [.5, .5], 'to': [.5, .5], 'width': size, 'height': size, 'dim': .45}})
+            self.assertGreater(compare_gpu(light, 'clean', 480, 270)[0], 42)
+
+    def test_count_up_on_the_gpu(self):
+        import sys
+        sys.path.insert(0, str(Path(__file__).parent))
+        from test_sequence_graphics import compare_gpu
+        self.assertGreater(compare_gpu(lambda: text(COUNT), 'dark-band', 480, 270)[0], 36)
 
 
 if __name__ == '__main__':

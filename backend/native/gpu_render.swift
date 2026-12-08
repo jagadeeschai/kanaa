@@ -54,11 +54,11 @@ struct Item: Decodable {
 }
 
 struct Sprites: Decodable {
-    struct Post: Decodable { let shadow: [Double]?; let glow: Double? }
+    struct Post: Decodable { let shadow: [Double]?; let glow: Double?; let blur: Double? }
     let paths: [String]
     let origins: [[Double]]  // Each sprite's top left in the frame (pixels, y down).
-    let states: [[[Double]]]  // Per state, bottom to top: [sprite, strength, dx, dy].
-    let post: Post?  // Over the whole diagram: the clean style's shadow (chart_graphics.shadowed) or neon's glow.
+    let states: [[[Double]]]  // Per state, bottom to top: [sprite, strength, dx, dy, clip x (-1: none)].
+    let post: Post?  // Over the whole graphic: the clean style's shadow (chart_graphics.shadowed), neon's glow, or a backlight's softening blur.
 }
 
 // The clean style's shadow (chart_graphics.shadowed): black, as opaque as the tighter or the softer blur of the ink.
@@ -612,6 +612,18 @@ func musicBars(_ bars: MusicBars, _ k: Int) -> CIImage {
 var spriteSheets: [Int: [CIImage]] = [:]
 
 /// One state of a sprite diagram: its sprites laid bottom to top on a clear frame, each at its strength and offset.
+/// Pillow's GaussianBlur (three box blurs, edges extended), so a very soft light fades out at the frame's edges as
+/// the CPU picture does; CIGaussianBlur differs there. CIBoxBlur's radius is the box's whole width.
+func boxGaussian(_ image: CIImage, _ radius: Double) -> CIImage {
+    let s2 = radius * radius / 3, wide = (12 * s2 + 1).squareRoot(), l = ((wide - 1) / 2).rounded(.down)
+    let box = l + (2 * l + 1) * (l * (l + 1) - 3 * s2) / (6 * (s2 - (l + 1) * (l + 1)))
+    var blurred = image
+    for _ in 0..<3 {
+        blurred = blurred.clampedToExtent().applyingFilter("CIBoxBlur", parameters: [kCIInputRadiusKey: box * 2 + 1]).cropped(to: frameRect)
+    }
+    return blurred
+}
+
 func laidSprites(_ index: Int, _ sheet: Sprites, _ state: Int) -> CIImage {
     if spriteSheets[index] == nil {
         spriteSheets[index] = sheet.paths.map { path in
@@ -632,7 +644,9 @@ func laidSprites(_ index: Int, _ sheet: Sprites, _ state: Int) -> CIImage {
         canvas = weighted(placed, part[1]).composited(over: canvas)
     }
     canvas = canvas.cropped(to: frameRect)
-    if let radius = sheet.post?.glow {
+    if let radius = sheet.post?.blur {
+        canvas = boxGaussian(canvas, radius)
+    } else if let radius = sheet.post?.glow {
         let glow = canvas.clampedToExtent().applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: radius]).cropped(to: frameRect)
         canvas = canvas.composited(over: glow)
     } else if let radii = sheet.post?.shadow {
