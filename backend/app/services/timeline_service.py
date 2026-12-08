@@ -903,12 +903,36 @@ def render_text_image(item: Text, fmt: Format, target: Path, layer: CaptionLayer
             from PIL import Image
             Image.fromarray(np.dstack([colour, alpha]).round().astype(np.uint8), 'RGBA').save(target)
             return
+        from app.services import ass_masks
+        if ass_masks.available():
+            # libass inside Kanaa, laid exactly as ffmpeg's ass filter lays it (ass_masks.compose): the same picture.
+            from PIL import Image
+            found = ass_masks.masks((folder / 'lyrics.ass').read_text(), fonts_dir(), (fmt.width, fmt.height))
+            Image.fromarray(ass_masks.compose(found, (fmt.width, fmt.height)), 'RGBA').save(target)
+            return
         result = subprocess.run([shutil.which('ffmpeg'), '-nostdin', '-v', 'error', '-y', '-f', 'lavfi', '-i', f'color=c=black@0:s={fmt.width}x{fmt.height}:r=30:d=0.5,format=rgba',
                                  '-vf', 'ass=filename=lyrics.ass:shaping=complex:fontsdir=fonts:alpha=1', '-frames:v', '1', '-update', '1', str(target)],
                                 cwd=folder, capture_output=True, text=True)
     if result.returncode:
         logger.error('Text render failed: %s', result.stderr[-800:])
         raise RuntimeError('Could not render the text on this timeline.')
+
+
+def title_masks(item: Text, fmt: Format, lit: int | None = None):
+    """A plain title's letters as libass draws them (ass_masks.masks), for the GPU engine to colour and lay; None for
+    titles drawn another way (graphics, designs, knockout or filled letters) or without libass here."""
+    from app.services import ass_masks
+    if item.graphic or item.design or item.knockout or (item.fill and not item.karaoke) or not ass_masks.available():
+        return None
+    with tempfile.TemporaryDirectory() as folder:
+        script = Path(folder) / 'lyrics.ass'
+        if item.designed:
+            write_title(script, item, fmt, lit=lit)
+        else:
+            edit = VideoEditRequest(canvas='original', lyric_style='shadow' if item.style == 'plain' else item.style, lyric_size=max(20, item.size),
+                                    lyric_position=item.position, lyric_color=item.color, lyrics=[{'start': 0, 'end': 1, 'text': item.text}])
+            write_lyrics(script, edit, Path('/dev/null'), size=(fmt.width, fmt.height), marks=None, mark_color=None)
+        return ass_masks.masks(script.read_text(), fonts_dir(), (fmt.width, fmt.height))
 
 
 def scene_track_source(facts: MediaFacts) -> Path:

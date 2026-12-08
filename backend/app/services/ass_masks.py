@@ -1,0 +1,130 @@
+"""Titles straight from libass, inside Kanaa: the letters libass lays out and draws (shadow, outline, fill) as grey masks
+with a colour each, in drawing order, as ffmpeg's `ass` filter gets them. `compose` lays them as that filter does
+(ff_blend_mask into a clear RGBA frame, alpha=1), so the picture is the one an ffmpeg run gave; the GPU engine gets the
+masks themselves and lays them with the same maths (gpu_render.swift, assKernel).
+
+libass is set up as vf_subtitles sets it up (fonts folder, complex shaping, autodetected system fonts): the library
+once per fonts folder, a renderer per title (as each ffmpeg run), under a lock."""
+from __future__ import annotations
+
+import ctypes
+import ctypes.util
+import threading
+from pathlib import Path
+
+import numpy as np
+
+_LIBRARY_PATHS = ('/opt/homebrew/lib/libass.dylib', '/usr/local/lib/libass.dylib', ctypes.util.find_library('ass'))
+SHAPING_COMPLEX = 1
+FONT_PROVIDER_AUTODETECT = 1
+
+
+class _Image(ctypes.Structure):
+    pass
+
+
+_Image._fields_ = [('w', ctypes.c_int), ('h', ctypes.c_int), ('stride', ctypes.c_int), ('bitmap', ctypes.POINTER(ctypes.c_ubyte)),
+                   ('color', ctypes.c_uint32), ('dst_x', ctypes.c_int), ('dst_y', ctypes.c_int), ('next', ctypes.POINTER(_Image)),
+                   ('type', ctypes.c_int)]
+
+_MESSAGES = ctypes.CFUNCTYPE(None, ctypes.c_int, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_void_p)
+_lock = threading.Lock()
+_state: dict = {}
+
+
+def _lib():
+    if 'lib' not in _state:
+        path = next((p for p in _LIBRARY_PATHS if p and Path(p).exists()), None)
+        if not path:
+            raise RuntimeError('libass is not installed')
+        lib = ctypes.CDLL(path)
+        lib.ass_library_init.restype = ctypes.c_void_p
+        lib.ass_renderer_init.restype = ctypes.c_void_p
+        lib.ass_renderer_init.argtypes = [ctypes.c_void_p]
+        lib.ass_set_fonts_dir.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+        lib.ass_set_extract_fonts.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        lib.ass_set_frame_size.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int]
+        lib.ass_set_shaper.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        lib.ass_set_fonts.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_int]
+        lib.ass_read_memory.restype = ctypes.c_void_p
+        lib.ass_read_memory.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p]
+        lib.ass_render_frame.restype = ctypes.POINTER(_Image)
+        lib.ass_render_frame.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_longlong, ctypes.POINTER(ctypes.c_int)]
+        lib.ass_free_track.argtypes = [ctypes.c_void_p]
+        lib.ass_renderer_done.argtypes = [ctypes.c_void_p]
+        lib.ass_set_message_cb.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
+        _state['lib'] = lib
+        _state['quiet'] = _MESSAGES(lambda level, text, args, data: None)  # Kept alive: libass calls it.
+    return _state['lib']
+
+
+def available() -> bool:
+    try:
+        _lib()
+        return True
+    except (OSError, RuntimeError):
+        return False
+
+
+def _library(fonts: Path):
+    """One libass library per fonts folder (its fonts are read once); each title gets its own renderer, as each ffmpeg
+    run does, so a fallback font found for one title (a symbol the title fonts lack) never decides the next one's."""
+    lib = _lib()
+    key = str(fonts)
+    if _state.get('fonts') != key:
+        library = lib.ass_library_init()
+        lib.ass_set_message_cb(library, ctypes.cast(_state['quiet'], ctypes.c_void_p), None)
+        lib.ass_set_fonts_dir(library, key.encode())
+        lib.ass_set_extract_fonts(library, 1)
+        _state.update(fonts=key, library=library)
+    return _state['library']
+
+
+def masks(script: str, fonts: Path, size: tuple[int, int], at_ms: int = 0) -> list[tuple[np.ndarray, tuple[int, int, int, int], int, int]]:
+    """Each image libass draws for the script at `at_ms`, in order: (mask h×w uint8, (r, g, b, a), x, y), the colour as
+    ffmpeg reads it (a = 255 - libass's transparency)."""
+    lib = _lib()
+    data = script.encode('utf-8')
+    with _lock:
+        library = _library(Path(fonts))
+        renderer = lib.ass_renderer_init(library)
+        lib.ass_set_frame_size(renderer, size[0], size[1])
+        lib.ass_set_shaper(renderer, SHAPING_COMPLEX)
+        lib.ass_set_fonts(renderer, None, None, FONT_PROVIDER_AUTODETECT, None, 1)
+        track = lib.ass_read_memory(library, data, len(data), None)
+        if not track:
+            lib.ass_renderer_done(renderer)
+            raise RuntimeError('libass could not read the title')
+        try:
+            found = []
+            change = ctypes.c_int(0)
+            image = lib.ass_render_frame(renderer, track, at_ms, ctypes.byref(change))
+            while image:
+                part = image.contents
+                if part.w > 0 and part.h > 0:
+                    rows = np.ctypeslib.as_array(part.bitmap, shape=(part.h * part.stride,)).reshape(part.h, part.stride)[:, :part.w].copy()
+                    c = part.color
+                    found.append((rows, (c >> 24, (c >> 16) & 255, (c >> 8) & 255, (255 - c) & 255), part.dst_x, part.dst_y))
+                image = part.next
+            return found
+        finally:
+            lib.ass_free_track(track)
+            lib.ass_renderer_done(renderer)
+
+
+def compose(found, size: tuple[int, int]) -> np.ndarray:
+    """The picture ffmpeg's `ass` filter (alpha=1) gives on a clear frame: each mask laid by ff_blend_mask's integer maths
+    on every channel, alpha included (a lerp towards the colour's alpha)."""
+    width, height = size
+    frame = np.zeros((height, width, 4), np.uint32)
+    for mask, colour, x, y in found:
+        x0, y0, x1, y1 = max(0, x), max(0, y), min(width, x + mask.shape[1]), min(height, y + mask.shape[0])
+        if x0 >= x1 or y0 >= y1:
+            continue
+        m = mask[y0 - y:y1 - y, x0 - x:x1 - x].astype(np.uint32)
+        alpha = m * np.uint32((0x10307 * colour[3] + 3) >> 8)
+        area = frame[y0:y1, x0:x1]
+        source = np.array(colour, np.uint32)
+        with np.errstate(over='ignore'):
+            area[:] = (((np.uint32(0x1010101) - alpha)[..., None] * area + alpha[..., None] * source) >> np.uint32(24)) & np.uint32(255)
+    return frame.astype(np.uint8)

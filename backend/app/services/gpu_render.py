@@ -235,14 +235,20 @@ def _title(item, fmt, folder: Path, name: str, pin_at=None) -> dict:
         paths, shown = explainer_graphics.frames(item, fmt, fps, frames, folder, f'{name}-graphic')
         return {'kind': 'image', 'path': str(paths[0]), 'paths': [str(path) for path in paths], 'shown': shown, 'start': round(item.start * fps), 'frames': frames, 'source_in': 0, 'speed': 1,
                 **_frames(item.transform, item.enter if item.enter and item.enter.preset != 'reveal' else None, item.exit, frames / fps, frames, fps)}
-    render_text_image(item, fmt, image)
-    from app.services import zoom_reveal
+    from app.services import gpu_title, zoom_reveal
+    native_title = title3d.is_3d(item) and gpu_title.supported(item)
+    karaoke = bool(item.karaoke and item.karaoke.words and not item.design)
+    letters = None
+    if not (title3d.is_3d(item) or zoom_reveal.needs_frames(item) or karaoke):
+        # A plain title: libass's letter masks, coloured and laid by the engine (assPicture), no picture drawn here.
+        from app.services.timeline_service import title_masks
+        letters = title_masks(item, fmt)
+    if letters is None:
+        render_text_image(item, fmt, image)
     if zoom_reveal.needs_frames(item):
         paths, shown = zoom_reveal.frames(item, image, (fmt.width, fmt.height), fps, frames, folder, name)
         return {'kind': 'image', 'path': paths[0], 'paths': paths, 'shown': shown, 'start': round(item.start * fps), 'frames': frames, 'source_in': 0, 'speed': 1,
                 'x': [0.5] * frames, 'y': [0.5] * frames, 'scale': [1.0] * frames, 'opacity': [1.0] * frames}
-    from app.services import gpu_title
-    native_title = title3d.is_3d(item) and gpu_title.supported(item)
     if title3d.is_3d(item) and not native_title:
         # Depth, tilt and the letter tricks (pop-letters, reveal, line...): the export's own frames, already in place,
         # each different one drawn once (title3d_render.render_title_sequence).
@@ -260,7 +266,15 @@ def _title(item, fmt, folder: Path, name: str, pin_at=None) -> dict:
                 'x': [0.5] * frames, 'y': [0.5] * frames, 'scale': [1.0] * frames, 'opacity': [1.0] * frames}
     found = {'kind': 'image', 'path': str(image), 'start': round(item.start * fps), 'frames': frames, 'source_in': 0, 'speed': 1,
              **_frames(item.transform, item.enter, item.exit, frames / fps, frames, fps)}
-    if item.karaoke and item.karaoke.words and not item.design:
+    if letters is not None:
+        from PIL import Image
+        masks = []
+        for number, (mask, _, _, _) in enumerate(letters):
+            path = folder / f'{name}-ass-{number:02d}.png'
+            Image.fromarray(mask, 'L').save(path, compress_level=1)
+            masks.append(str(path))
+        found.update(path='', ass={'masks': masks, 'colours': [list(colour) for _, colour, _, _ in letters], 'origins': [[x, y] for _, _, x, y in letters]})
+    if karaoke:
         states = karaoke_states(item)
         paths = []
         for number, (_, _, lit) in enumerate(states):

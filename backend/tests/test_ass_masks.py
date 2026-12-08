@@ -1,0 +1,114 @@
+"""Titles through libass inside Kanaa (ass_masks): the same picture ffmpeg's ass filter gave, and on the GPU engine the
+letter masks coloured and laid by assPicture, against the ffmpeg export of the same title."""
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import numpy as np
+from PIL import Image
+
+from app.services import ass_masks
+from app.services.font_service import fonts_dir
+from app.services.timeline_schema import Format, Text, Timeline
+from app.services.timeline_service import title_masks
+
+FMT = Format(width=640, height=360, fps=24)
+TITLES = [
+    {'text': 'Snowflake Building Blocks', 'style': 'plain', 'size': 64, 'color': '#ffffff'},
+    {'text': 'தமிழ் தலைப்பு வணக்கம்', 'style': 'shadow', 'size': 60, 'color': '#f4d35e'},
+    {'text': 'Band title · பட்டை', 'style': 'band', 'size': 52, 'color': '#ffffff'},
+    {'text': 'Outline ▼ symbols ▲', 'style': 'outline', 'size': 56, 'color': '#7cc8f0'},
+]
+
+
+def title(number, **extra):
+    data = {'id': f't{number}', 'start': 0, 'length': 1.5, 'position': 'center', **TITLES[number], **extra}
+    return Text.model_validate(data)
+
+
+def ffmpeg_picture(item, fmt) -> np.ndarray:
+    """The old way: the title's script through ffmpeg's ass filter on a clear frame."""
+    from app.api.schemas import VideoEditRequest
+    from app.services.timeline_service import write_lyrics, write_title
+    with tempfile.TemporaryDirectory() as folder:
+        folder = Path(folder)
+        if item.designed:
+            write_title(folder / 'l.ass', item, fmt)
+        else:
+            edit = VideoEditRequest(canvas='original', lyric_style='shadow' if item.style == 'plain' else item.style, lyric_size=max(20, item.size),
+                                    lyric_position=item.position, lyric_color=item.color, lyrics=[{'start': 0, 'end': 1, 'text': item.text}])
+            write_lyrics(folder / 'l.ass', edit, Path('/dev/null'), size=(fmt.width, fmt.height), marks=None, mark_color=None)
+        (folder / 'fonts').symlink_to(fonts_dir())
+        subprocess.run([shutil.which('ffmpeg'), '-nostdin', '-v', 'error', '-y', '-f', 'lavfi', '-i', f'color=c=black@0:s={fmt.width}x{fmt.height}:r=30:d=0.5,format=rgba',
+                        '-vf', 'ass=filename=l.ass:shaping=complex:fontsdir=fonts:alpha=1', '-frames:v', '1', '-update', '1', 'out.png'], cwd=folder, check=True)
+        return np.asarray(Image.open(folder / 'out.png').convert('RGBA'))
+
+
+@unittest.skipUnless(ass_masks.available() and shutil.which('ffmpeg'), 'libass and ffmpeg are needed')
+class AssMasks(unittest.TestCase):
+    def test_same_picture_as_ffmpeg(self):
+        for number in range(len(TITLES)):
+            item = title(number)
+            found = title_masks(item, FMT)
+            self.assertTrue(found, item.text)
+            ours = ass_masks.compose(found, (FMT.width, FMT.height))
+            self.assertEqual(np.abs(ours.astype(int) - ffmpeg_picture(item, FMT)).max(), 0, item.text)
+
+    def test_each_title_starts_fresh(self):
+        # A fallback font found for one title's symbols must not change how a later title is laid out.
+        first = ass_masks.compose(title_masks(title(3), FMT), (FMT.width, FMT.height))
+        title_masks(title(1), FMT)
+        again = ass_masks.compose(title_masks(title(3), FMT), (FMT.width, FMT.height))
+        self.assertTrue((first == again).all())
+
+    def test_titles_drawn_another_way_have_no_masks(self):
+        self.assertIsNone(title_masks(title(0, knockout='#000000'), FMT))
+
+
+class AssOnTheGpu(unittest.TestCase):
+    def test_gpu_lays_the_masks_as_the_export(self):
+        if not (sys.platform == 'darwin' and shutil.which('swiftc') and ass_masks.available()):
+            raise unittest.SkipTest('Metal and libass require the Mac')
+        from app.services import gpu_render
+        from app.services.cutout_service import helper
+        from app.services.media_probe import MediaFacts
+        from app.services.timeline_service import render_timeline
+        width, height = FMT.width, FMT.height
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, {'KANAA_GPU_RENDER': '0'}):
+            root = Path(root); base = root / 'base.png'
+            yy, xx = np.mgrid[:height, :width]
+            Image.fromarray(np.stack([xx * 255 // width, yy * 255 // height, np.full_like(xx, 140)], 2).astype(np.uint8)).save(base)
+            facts = {1: MediaFacts(path=base, media_type='image', width=width, height=height)}
+            items = [title(n, start=n * 1.5).model_dump(by_alias=True) for n in range(len(TITLES))]
+            timeline = Timeline.model_validate({'format': {'width': width, 'height': height, 'fps': 24}, 'layers': [
+                {'id': 'main', 'kind': 'video', 'items': [{'id': 'base', 'media_id': 1, 'start': 0, 'in': 0, 'out': 1.5 * len(TITLES)}]},
+                {'id': 'titles', 'kind': 'text', 'items': items}]})
+            self.assertFalse(gpu_render.unsupported(timeline, facts.__getitem__))
+            plan = gpu_render.plan(timeline, facts.__getitem__, root / 'p.mp4', 4_000_000, folder=root)
+            self.assertTrue(all(item.get('ass') for item in plan['items'] if item.get('kind') == 'image' and item.get('path') == ''))
+            cpu = root / 'cpu.mp4'; render_timeline(timeline, facts.__getitem__, lambda _: None, cpu, lambda _: None, hardware=False)
+            with patch('app.services.cutout_service.settings') as settings:
+                settings.data_dir = root; tool = helper(gpu_render.SOURCE)
+            gpu = root / 'gpu.mp4'; gpu_render.render(timeline, facts.__getitem__, gpu, tool=tool)
+            with patch('app.services.timeline_service.title_masks', lambda *args, **kwargs: None):
+                pictures = root / 'pictures.mp4'; gpu_render.render(timeline, facts.__getitem__, pictures, tool=tool)
+
+            def read(path):
+                return np.frombuffer(subprocess.run(['ffmpeg', '-v', 'error', '-i', str(path), '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
+                                                    capture_output=True, check=True).stdout, np.uint8).reshape(-1, height, width, 3).astype(float)
+
+            def psnr(a, b):
+                mse = ((a - b) ** 2).mean(axis=(1, 2, 3))
+                return float((10 * np.log10(255 ** 2 / np.maximum(mse, 1e-10))).min())
+            # Against the engine's old way (the libass picture as a PNG) the masks give the same frames; against the ffmpeg
+            # export the engine stays where it was (about 36 dB on these small frames, from how titles fade and scale).
+            self.assertGreater(psnr(read(gpu), read(pictures)), 60)
+            self.assertGreater(psnr(read(gpu), read(cpu)), 35)
+
+if __name__ == '__main__':
+    unittest.main()

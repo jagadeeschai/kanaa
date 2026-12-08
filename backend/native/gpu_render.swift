@@ -18,6 +18,7 @@ struct MusicBars: Decodable {
 }
 
 struct Item: Decodable {
+    let ass: AssTitle?  // A plain title as libass's letter masks (ass_masks), coloured and laid here (assPicture).
     let sprites: Sprites?  // A diagram laid from small sprites per state (diagram_graphics.sprite_sheet); `shown` picks the state.
     let bars: MusicBars?
     let particles: [[Double]]?  // Per frame [mode, progress]: 1 particle-form, 2 magic, 3 write-on (particle_frames).
@@ -51,6 +52,12 @@ struct Item: Decodable {
     let zoom: [Double]?
     let blur: [Double]?
     let transition: Transition?  // Mixes this item with the one before it (same layer) over its first frames.
+}
+
+struct AssTitle: Decodable {
+    let masks: [String]  // Grey PNGs, in libass's drawing order (shadow, outline, fill).
+    let colours: [[Double]]  // Each mask's colour, 0-255, alpha as ffmpeg reads it (255 - libass's transparency).
+    let origins: [[Double]]  // Each mask's top left in the frame (pixels, y down).
 }
 
 struct Sprites: Decodable {
@@ -624,6 +631,39 @@ func boxGaussian(_ image: CIImage, _ radius: Double) -> CIImage {
     return blurred
 }
 
+// ffmpeg's ass filter (ff_blend_mask, alpha=1), step for step in its 8-bit integers: every channel, alpha too, moves
+// towards the colour by mask × alpha, with its 32-bit unsigned wrap. The values held here are straight (not
+// premultiplied) as in ffmpeg's frame; assPicture premultiplies at the end.
+let assKernel = CIColorKernel(source: """
+kernel vec4 assBlend(__sample dst, __sample mask, vec4 colour, float alphaScale) {
+    float a = floor(mask.r * 255.0 + 0.5) * alphaScale;
+    vec4 d = floor(dst * 255.0 + 0.5);
+    vec4 v = d * (16843009.0 - a) + colour * a;
+    v = v + step(v, vec4(-0.5)) * 4294967296.0;
+    return mod(floor(v / 16777216.0), 256.0) / 255.0;
+}
+""")!
+let premultiplyKernel = CIColorKernel(source: """
+kernel vec4 premultiplyStraight(__sample s) { return vec4(s.rgb * s.a, s.a); }
+""")!
+var assPictures: [Int: CIImage] = [:]
+
+func assPicture(_ index: Int, _ title: AssTitle) -> CIImage {
+    if let done = assPictures[index] { return done }
+    var frame = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: frameRect)
+    for (n, path) in title.masks.enumerated() {
+        guard let mask = CIImage(contentsOf: URL(fileURLWithPath: path), options: [.colorSpace: NSNull()]) else { fail("Could not read \(path)") }
+        let origin = title.origins[n], c = title.colours[n]
+        let placed = mask.transformed(by: CGAffineTransform(translationX: origin[0] - mask.extent.minX, y: Double(H) - origin[1] - mask.extent.height - mask.extent.minY))
+        // ff_blend_mask's alpha: mask (0-255) × ((0x10307 × alpha + 3) >> 8); the colour in 0-255.
+        let scale = Double((0x10307 * Int(c[3]) + 3) >> 8)
+        frame = assKernel.apply(extent: frameRect, arguments: [frame, placed, CIVector(x: c[0], y: c[1], z: c[2], w: c[3]), scale])!
+    }
+    let picture = premultiplyKernel.apply(extent: frameRect, arguments: [frame])!
+    assPictures[index] = picture
+    return picture
+}
+
 func laidSprites(_ index: Int, _ sheet: Sprites, _ state: Int) -> CIImage {
     if spriteSheets[index] == nil {
         spriteSheets[index] = sheet.paths.map { path in
@@ -663,6 +703,8 @@ func posed(_ index: Int, _ k: Int) -> CIImage? {
     var picture: CIImage?
     if let bars = item.bars {
         picture = musicBars(bars, k)
+    } else if let title = item.ass {
+        picture = assPicture(index, title)
     } else if let sheet = item.sprites {
         picture = laidSprites(index, sheet, item.shown![min(k, item.shown!.count - 1)])
     } else if item.kind == "image" {
