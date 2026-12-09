@@ -34,7 +34,6 @@ TRANSITIONS = {'crossfade', 'cross-blur', 'dip', 'flash', 'light-wipe', 'split',
 def unsupported(timeline: Timeline, media: Callable[[int], MediaFacts]) -> list[str]:
     """What in `timeline` the engine cannot draw yet; empty when it can draw all of it."""
     found: set[str] = set()
-    compared = {item.graphic.compare_clip for layer in timeline.layers if layer.kind == 'text' and not layer.hidden for item in layer.items if item.graphic and item.graphic.kind == 'compare-divider'}
     for layer in timeline.layers:
         if layer.hidden or layer.kind == 'audio':
             continue
@@ -76,8 +75,6 @@ def unsupported(timeline: Timeline, media: Callable[[int], MediaFacts]) -> list[
                 found.add('old film scratches, dust or weave')
             if clip.composite and (clip.composite.choke or clip.composite.wrap or clip.composite.match):
                 found.add('edge tightening, light wrap or colour match')
-            if clip.id in compared:
-                found.add('before / after split')
             if clip.stabilise or clip.shape_mask:
                 found.add('stabilisation or shape mask')
             if clip.transition_in and clip.transition_in.kind not in TRANSITIONS:
@@ -201,6 +198,17 @@ def _pin(timeline, media, item):
     return pin_for(timeline, media, timeline.format, item)
 
 
+def _dividers(timeline) -> dict:
+    """Overlay clips revealed by a before / after divider, each with the divider's text item (timeline_service.compare_dividers)."""
+    found = {}
+    for layer in timeline.layers:
+        if layer.kind == 'text' and not layer.hidden:
+            for item in layer.items:
+                if item.graphic and item.graphic.kind == 'compare-divider' and item.graphic.compare_clip:
+                    found.setdefault(item.graphic.compare_clip, item)
+    return found
+
+
 def ass_plan(letters, folder: Path, name: str, cover: bool = False, finish: dict | None = None) -> dict:
     """libass's masks (ass_masks.masks) for the engine: each saved as a grey PNG, with its colour and place. `cover`:
     a caption, laid over black and white and its cover taken from the two (ass_masks.cover), not on a clear frame."""
@@ -247,7 +255,8 @@ def _title(item, fmt, folder: Path, name: str, pin_at=None) -> dict:
         return {'kind': 'image', 'path': '', 'strokes': strokes, 'shown': shown, 'start': round(item.start * fps), 'frames': frames, 'source_in': 0, 'speed': 1,
                 **_frames(item.transform, item.enter if item.enter and item.enter.preset != 'reveal' else None, item.exit, frames / fps, frames, fps)}
     if item.graphic and (item.graphic.kind == 'compare-divider' or item.enter and item.enter.preset == 'reveal'):
-        # Still whole pictures per state: maps, count-ups and charts with the reveal entrance and the compare divider.
+        # A safety net only: every graphic kind is drawn above (sprites, strokes, the visualizer); a new kind that is
+        # neither would come as whole pictures per state until it gets `_parts`.
         paths, shown = explainer_graphics.frames(item, fmt, fps, frames, folder, f'{name}-graphic')
         return {'kind': 'image', 'path': str(paths[0]), 'paths': [str(path) for path in paths], 'shown': shown, 'start': round(item.start * fps), 'frames': frames, 'source_in': 0, 'speed': 1,
                 **_frames(item.transform, item.enter if item.enter and item.enter.preset != 'reveal' else None, item.exit, frames / fps, frames, fps)}
@@ -523,6 +532,7 @@ def plan(timeline: Timeline, media: Callable[[int], MediaFacts], output: Path, b
             continue
         clips = sorted((clip for clip in layer.items if clip.enabled), key=lambda clip: clip.start)
         halves = _halves(clips, fps)
+        dividers = _dividers(timeline)
         for number, clip in enumerate(clips):
             head, tail = halves[number], halves[number + 1] if number + 1 < len(clips) else 0
             first, base = clip_frames(clip, fps)
@@ -563,6 +573,12 @@ def plan(timeline: Timeline, media: Callable[[int], MediaFacts], output: Path, b
                     phase = max(0, t - pulse.offset) % (60 / pulse.bpm)
                     amount = max(0, 1 - phase / .18) if t >= pulse.offset else 0
                     items[-1]['scale'][k] *= 1 + pulse.size * pulse.strength * amount
+            if clip.id in dividers:
+                # As timeline_service.compare: only what lies right of the divider shows, stepped as the divider is drawn.
+                from app.services.compare_graphics import split_at
+                divider = dividers[clip.id]
+                offset = (round(divider.start * fps) - (first - head)) / fps
+                items[-1]['split_left'] = [math.floor(timeline.format.width * split_at(divider.graphic, k / fps - offset, fps) + .5) for k in range(base + head + tail)]
             if head:
                 items[-1]['transition'] = _transition(clip.transition_in, 2 * head, timeline.format.height, timeline.format.width)
     if brand_from is not None:

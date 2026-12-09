@@ -68,6 +68,7 @@ struct Item: Decodable {
     let zoom: [Double]?
     let blur: [Double]?
     let transition: Transition?  // Mixes this item with the one before it (same layer) over its first frames.
+    let splitLeft: [Double]?  // Per frame: only what lies right of this x shows (pixels; a before / after divider's compared clip).
 }
 
 struct AssTitle: Decodable {
@@ -107,11 +108,11 @@ struct DesignTitle: Decodable {
 }
 
 struct Sprites: Decodable {
-    struct Post: Decodable { let shadow: [Double]?; let glow: Double?; let blur: Double?; let chalk: String?; let board: String? }
+    struct Post: Decodable { let shadow: [Double]?; let glow: Double?; let blur: Double?; let chalk: String?; let board: String?; let crop: [Double]? }
     let paths: [String]
     let origins: [[Double]]  // Each sprite's top left in the frame (pixels, y down).
     let states: [[[Double]]]  // Per state, bottom to top: [sprite, strength, dx, dy, clip x (-1: none)], and optionally
-                              // [mode, a, b, c, d]: 1 a rect clip, 2 written on to a soft edge, 3 a sweep (sprite_parts._encoded).
+                              // [mode, a, b, c, d]: 1 a rect clip, 2 written on to a soft edge, 3 a sweep, 4 enlarged and moved (sprite_parts._encoded).
     let post: Post?  // Over the whole graphic: a backlight's softening blur, neon's glow, the clean style's shadow (chart_graphics.shadowed);
                      // on a board the chalk's grain and the board under it (sprite_parts.board_post).
 }
@@ -1045,7 +1046,10 @@ func laidSprites(_ index: Int, _ sheet: Sprites, _ state: Int) -> CIImage {
         }
         if part.count > 9 {
             let mode = part[5], dx = part[2], dy = part[3]
-            if mode == 1 {  // Only what lies inside a rectangle (left, top, right, bottom).
+            if mode == 4 {  // A map's land drawn at a nearby zoom: edge coordinates (y down) e go to k·e + t (sprite_parts 'scaled').
+                let k = part[6]
+                placed = placed.transformed(by: CGAffineTransform(a: k, b: 0, c: 0, d: k, tx: part[7], ty: Double(H) * (1 - k) - part[8]))
+            } else if mode == 1 {  // Only what lies inside a rectangle (left, top, right, bottom).
                 placed = placed.cropped(to: CGRect(x: part[6] + dx, y: Double(H) - part[9] - dy, width: max(0, part[8] - part[6]), height: max(0, part[9] - part[7])))
             } else {
                 let v = mode == 2 ? CIVector(x: part[6] + dx, y: part[7], z: 0, w: 0) : CIVector(x: part[6] + dx, y: part[7] + dy, z: part[8], w: part[9])
@@ -1056,6 +1060,11 @@ func laidSprites(_ index: Int, _ sheet: Sprites, _ state: Int) -> CIImage {
         canvas = weighted(placed, part[1]).composited(over: canvas)
     }
     canvas = canvas.cropped(to: frameRect)
+    // A map shows only its own box (map_graphics.crop_box): after the clean style's shadow, before neon's glow.
+    let cropBox = sheet.post?.crop.map { CGRect(x: $0[0], y: Double(H) - $0[3], width: $0[2] - $0[0], height: $0[3] - $0[1]) }
+    // The picture keeps the frame's extent, so the item is not fitted to the box.
+    let clear = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: frameRect)
+    if let box = cropBox, sheet.post?.shadow == nil { canvas = canvas.cropped(to: box).composited(over: clear) }
     if let radius = sheet.post?.blur {
         canvas = boxGaussian(canvas, radius)
     }
@@ -1067,6 +1076,7 @@ func laidSprites(_ index: Int, _ sheet: Sprites, _ state: Int) -> CIImage {
         let tight = grown.clampedToExtent().applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: radii[0]]).cropped(to: frameRect)
         let soft = canvas.clampedToExtent().applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: radii[1]]).cropped(to: frameRect)
         canvas = canvas.composited(over: shadeKernel.apply(extent: frameRect, arguments: [tight, soft])!)
+        if let box = cropBox { canvas = canvas.cropped(to: box).composited(over: clear) }
     }
     if let boardPath = sheet.post?.board {
         if spriteBoards[index] == nil {
@@ -1735,6 +1745,10 @@ func posed(_ index: Int, _ k: Int) -> CIImage? {
     shown = shown.transformed(by: CGAffineTransform(translationX: -Double(W) / 2, y: -Double(H) / 2))
         .transformed(by: CGAffineTransform(scaleX: zoom, y: zoom))
         .transformed(by: CGAffineTransform(translationX: Double(W) * (0.5 + (item.dx?[k] ?? 0)), y: Double(H) * (0.5 - (item.dy?[k] ?? 0))))
+    if let left = item.splitLeft {  // As timeline_service.compare: the posed clip kept right of the divider.
+        let x = left[min(k, left.count - 1)]
+        shown = shown.cropped(to: CGRect(x: x, y: -1e7, width: Double(W) - x + 1e7, height: 2e7))
+    }
     return shown.cropped(to: frameRect)
 }
 

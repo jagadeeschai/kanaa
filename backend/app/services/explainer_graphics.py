@@ -504,8 +504,8 @@ def backlight_blur(item: Text, fmt: Format) -> float:
 
 
 SPRITE_KINDS = ('diagram', 'step-list', 'code', 'chapter-card', 'source', 'count-up', 'backlight', 'lower-third', 'timeline-bar',
-                'bar-chart', 'line-chart', 'pie-chart')
-SHADOWED = ('diagram', 'step-list', 'code', 'source', 'timeline-bar', 'bar-chart', 'line-chart', 'pie-chart')  # Drawn through _smooth.
+                'bar-chart', 'line-chart', 'pie-chart', 'map', 'compare-divider')
+SHADOWED = ('diagram', 'step-list', 'code', 'source', 'timeline-bar', 'bar-chart', 'line-chart', 'pie-chart', 'map', 'compare-divider')  # Drawn through _smooth.
 
 
 def _parts_for(kind: str):
@@ -520,6 +520,10 @@ def _parts_for(kind: str):
     elif kind in ('bar-chart', 'line-chart', 'pie-chart'):
         from app.services.chart_graphics import CHART_PARTS
         _parts = CHART_PARTS[kind]
+    elif kind == 'map':
+        from app.services.map_graphics import _map_parts as _parts
+    elif kind == 'compare-divider':
+        from app.services.compare_graphics import _compare_parts as _parts
     else:
         _parts = {'chapter-card': _chapter_parts, 'count-up': _count_parts, 'source': _source_parts, 'backlight': _backlight_parts,
                   'lower-third': _lower_parts}[kind]
@@ -552,6 +556,9 @@ def sprite_sheet(item: Text, fmt: Format, fps: int, total: int, folder: Path, pr
         post['glow'] = max(3, max(2, round(graphic.line_width * fmt.height)) * 1.6)
     elif graphic.style == 'clean' and graphic.kind in SHADOWED:
         post['shadow'] = [max(1, fmt.height * .0018), max(2, fmt.height * .006)]
+    if graphic.kind == 'map':
+        from app.services.map_graphics import crop_box
+        post['crop'] = list(crop_box(item, fmt))  # After the shadow, before neon's glow, as render_map and _render do.
     return sheet(item, fmt, fps, total, folder, prefix, parts, count, at, post or None)
 
 

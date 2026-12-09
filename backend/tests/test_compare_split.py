@@ -47,9 +47,9 @@ class CompareSplit(unittest.TestCase):
             alpha = np.asarray(render_compare(item, Format(width=W, height=H, fps=FPS), 1))[:, :, 3]
             self.assertLess(np.count_nonzero(alpha) / alpha.size, .08, style)   # only the line, handle and two labels
 
-    def test_gpu_engine_hands_a_split_to_ffmpeg(self):
+    def test_gpu_engine_draws_the_split_itself(self):
         facts = {1: MediaFacts(path=Path('a.png'), media_type='image', width=W, height=H), 2: MediaFacts(path=Path('b.png'), media_type='image', width=W, height=H)}
-        self.assertIn('before / after split', gpu_render.unsupported(timeline(), facts.__getitem__))
+        self.assertNotIn('before / after split', gpu_render.unsupported(timeline(), facts.__getitem__))
 
     @unittest.skipUnless(shutil.which('ffmpeg'), 'ffmpeg required')
     def test_export_reveals_the_after_clip_exactly_right_of_the_line(self):

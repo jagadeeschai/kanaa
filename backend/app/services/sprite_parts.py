@@ -9,7 +9,9 @@ parts with one key draw the same pixels), paint(layer) draws into a clear layer 
 it (pixels), and clip keeps only what lies left of that x (pixels, before the move). A clip may also be
 ('rect', x0, y0, x1, y1): only what lies inside; ('soft', edge, soft): written on up to `edge` with a soft edge
 (board_graphics.write_mask); or ('sweep', cx, cy, start, span): only what lies within `span` degrees clockwise of
-`start` about (cx, cy), as Pillow's pieslice measures angles. All in pixels before the move."""
+`start` about (cx, cy), as Pillow's pieslice measures angles; or ('scaled', k, tx, ty): enlarged by k and moved, edge
+coordinates (a pixel i spans i to i + 1) going to k·e + t (a map's land drawn at a nearby zoom). All in pixels before
+the move."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -58,6 +60,13 @@ def _clipped(layer: Image.Image, clip: tuple) -> Image.Image:
         if x1 > x0 and y1 > y0:
             keep.paste(255, (max(0, x0), max(0, y0), min(width, x1), min(height, y1)))
         factor = np.asarray(keep, np.float32) / 255
+    elif kind == 'scaled':
+        # As the engine does it: the layer at the finished frame's size (half this), enlarged there with bilinear
+        # sampling, and each of its pixels made a 2×2 block again, so scaling the whole picture down returns it.
+        k, tx, ty = values
+        small = layer.convert('RGBa').resize((width // 2, height // 2), Image.Resampling.BOX)
+        moved = small.transform(small.size, Image.Transform.AFFINE, (1 / k, 0, -tx / 2 / k, 0, 1 / k, -ty / 2 / k), Image.Resampling.BILINEAR)
+        return moved.resize((width, height), Image.Resampling.NEAREST).convert('RGBA')
     elif kind == 'soft':
         edge, soft = values
         xs = np.arange(width, dtype=np.float32)
@@ -83,6 +92,8 @@ def _encoded(clip) -> list:
         return [-1, 1] + [max(-1e5, min(1e5, v)) / 2 for v in values]
     if kind == 'soft':
         return [-1, 2, values[0] / 2, values[1] / 2, 0, 0]
+    if kind == 'scaled':
+        return [-1, 4, round(values[0], 6), round(values[1] / 2, 4), round(values[2] / 2, 4), 0]
     return [-1, 3, values[0] / 2, values[1] / 2, values[2], values[3]]
 
 
