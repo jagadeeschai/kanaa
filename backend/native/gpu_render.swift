@@ -35,6 +35,7 @@ struct Item: Decodable {
     let assStates: [AssTitle]?  // A caption as libass's masks per highlight state (gpu_documentary.caption); `shown` picks the state.
     let design: DesignTitle?  // A laid-out title (title_design.gpu_plan): its words as masks over a backing drawn here (designPicture).
     let sprites: Sprites?  // A diagram laid from small sprites per state (diagram_graphics.sprite_sheet); `shown` picks the state.
+    let strokes: Strokes?  // Arrows, circles, boxes, callouts, spotlights, outlines and icons as shapes per state (stroke_graphics.plan).
     let bars: MusicBars?
     let particles: [[Double]]?  // Per frame [mode, progress]: 1 particle-form, 2 magic, 3 write-on (particle_frames).
     let titleSurface: TitleSurface?
@@ -1422,6 +1423,149 @@ func knockoutPosed(_ card: CIImage, _ around: [Double], _ item: Item, _ k: Int) 
     return weighted(laid, item.opacity[k])
 }
 
+// Strokes and icons (stroke_graphics): each state's layers drawn by a compute kernel from each pixel centre's distance
+// to the shape (lines as capsules round every segment, discs, rings, rounded panels, a spotlight's hole), laid bottom to
+// top premultiplied, as stroke_graphics.laid works it out; then the callout's words, the glows, the clean shadow and a
+// board, and the whole state kept in a texture until the next state.
+struct Strokes: Decodable {
+    struct State: Decodable { let layers: [Double]; let segments: [Double]; let hole: [Double]?; let shade: Double; let label: Double }
+    struct Words: Decodable { let path: String; let origin: [Double] }
+    let states: [State]
+    let glow: [Double]?
+    let shadow: [Double]?
+    let holeBlur: Double?
+    let label: Words?
+    let chalk: String?
+    let board: String?
+}
+
+let strokeSource = """
+#include <metal_stdlib>
+using namespace metal;
+kernel void strokes(texture2d<float, access::write> out [[texture(0)]], constant float4 *layers [[buffer(0)]],
+                    constant float4 *segments [[buffer(1)]], constant uint &count [[buffer(2)]], uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= out.get_width() || gid.y >= out.get_height()) return;
+    float2 p = float2(gid) + 0.5;
+    float4 acc = float4(0.0);
+    for (uint l = 0; l < count; l++) {
+        float4 head = layers[4 * l], colour = layers[4 * l + 1], box = layers[4 * l + 2], v = layers[4 * l + 3];
+        int kind = int(head.x);
+        if (kind != 2 && (p.x < box.x || p.y < box.y || p.x > box.z || p.y > box.w)) continue;
+        float cover = 0.0;
+        if (kind == 0) {
+            float d = 1e9;
+            int first = int(head.y), n = int(head.z);
+            for (int s = first; s < first + n; s++) {
+                float4 g = segments[s];
+                float2 a = g.xy, e = g.zw - g.xy;
+                float t = clamp(dot(p - a, e) / max(dot(e, e), 1e-12), 0.0, 1.0);
+                d = min(d, length(p - a - e * t));
+            }
+            cover = head.w + 0.5 - d;
+        } else if (kind == 1) {
+            cover = v.z + 0.5 - distance(p, v.xy);
+        } else if (kind == 2) {
+            float2 q = (p - v.xy) / v.zw;
+            cover = dot(q, q) > 1.0 ? 1.0 : 0.0;
+        } else if (kind == 3) {
+            float2 c = (v.xy + v.zw) * 0.5, e = (v.zw - v.xy) * 0.5 - head.w;
+            float2 q = abs(p - c) - e;
+            cover = 0.5 - (length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - head.w);
+        } else {
+            cover = head.w + 0.5 - abs(distance(p, v.xy) - v.z);
+        }
+        float4 c = float4(colour.rgb * colour.a, colour.a) * clamp(cover, 0.0, 1.0);
+        acc = c + acc * (1.0 - c.a);
+    }
+    out.write(acc, uint2(gid.x, out.get_height() - 1 - gid.y));
+}
+"""
+
+let strokePipeline: MTLComputePipelineState = {
+    do {
+        let library = try device.makeLibrary(source: strokeSource, options: nil)
+        return try device.makeComputePipelineState(function: library.makeFunction(name: "strokes")!)
+    } catch { fail("Could not build the stroke kernel: \(error)") }
+}()
+var strokePictures: [Int: (state: Int, picture: CIImage)] = [:]
+var strokeWords: [Int: CIImage] = [:]
+var strokeBoards: [Int: (chalk: CIImage?, board: CIImage)] = [:]
+
+func keptTexture(_ draw: (MTLTexture, MTLCommandBuffer) -> Void) -> CIImage {
+    let description = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: W, height: H, mipmapped: false)
+    description.usage = [.shaderRead, .shaderWrite, .renderTarget]
+    description.storageMode = .private
+    guard let texture = device.makeTexture(descriptor: description), let commands = designQueue?.makeCommandBuffer() else { fail("Could not draw strokes on the GPU") }
+    draw(texture, commands)
+    commands.commit()
+    commands.waitUntilCompleted()
+    guard let drawn = CIImage(mtlTexture: texture, options: [.colorSpace: NSNull()]) else { fail("Could not read strokes back") }
+    return drawn
+}
+
+/// One state's layers (16 numbers each) and segments drawn by the stroke kernel into a frame-sized texture.
+func strokeLayers(_ layers: [Double], _ segments: [Double]) -> CIImage {
+    return keptTexture { texture, commands in
+        guard let encoder = commands.makeComputeCommandEncoder() else { fail("Could not draw strokes on the GPU") }
+        encoder.setComputePipelineState(strokePipeline)
+        encoder.setTexture(texture, index: 0)
+        let layerData = (layers.isEmpty ? [0, 0, 0, 0] : layers).map { Float($0) }
+        let segmentData = (segments.isEmpty ? [0, 0, 0, 0] : segments).map { Float($0) }
+        encoder.setBytes(layerData, length: layerData.count * 4, index: 0)
+        encoder.setBuffer(device.makeBuffer(bytes: segmentData, length: segmentData.count * 4), offset: 0, index: 1)
+        var count = UInt32(layers.count / 16)
+        encoder.setBytes(&count, length: 4, index: 2)
+        let group = MTLSize(width: 16, height: 16, depth: 1)
+        encoder.dispatchThreadgroups(MTLSize(width: (W + 15) / 16, height: (H + 15) / 16, depth: 1), threadsPerThreadgroup: group)
+        encoder.endEncoding()
+    }
+}
+
+func strokePicture(_ index: Int, _ strokes: Strokes, _ state: Int, at frame: Int) -> CIImage {
+    if let kept = strokePictures[index], kept.state == state { return kept.picture }
+    // A frame-sized texture each: those of graphics already over are let go.
+    strokePictures = strokePictures.filter { plan.items[$0.key].start + plan.items[$0.key].frames > frame }
+    let read = { (path: String) -> CIImage in
+        guard let picture = CIImage(contentsOf: URL(fileURLWithPath: path), options: [.colorSpace: NSNull()]) else { fail("Could not read \(path)") }
+        return picture
+    }
+    let now = strokes.states[min(state, strokes.states.count - 1)]
+    var canvas = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: frameRect)
+    if let hole = now.hole, now.shade > 0 {  // A spotlight's shade: the frame bar the light's ellipse, softened.
+        let shape = strokeLayers([2, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0] + hole, [])
+        canvas = weighted(boxGaussian(shape, strokes.holeBlur ?? 2), now.shade)
+    }
+    canvas = strokeLayers(now.layers, now.segments).composited(over: canvas)
+    if let words = strokes.label, now.label > 0 {
+        if strokeWords[index] == nil { strokeWords[index] = read(words.path) }
+        let picture = strokeWords[index]!
+        let placed = picture.transformed(by: CGAffineTransform(translationX: words.origin[0] - picture.extent.minX, y: Double(H) - words.origin[1] - picture.extent.height - picture.extent.minY))
+        canvas = weighted(placed, now.label).composited(over: canvas)
+    }
+    canvas = canvas.cropped(to: frameRect)
+    for radius in strokes.glow ?? [] {
+        canvas = canvas.composited(over: boxGaussian(canvas, radius)).cropped(to: frameRect)
+    }
+    if let radii = strokes.shadow {  // As chart_graphics.shadowed (laidSprites lays the same).
+        let grown = canvas.applyingFilter("CIMorphologyMaximum", parameters: [kCIInputRadiusKey: 1])
+        let tight = grown.clampedToExtent().applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: radii[0]]).cropped(to: frameRect)
+        let soft = canvas.clampedToExtent().applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: radii[1]]).cropped(to: frameRect)
+        canvas = canvas.composited(over: shadeKernel.apply(extent: frameRect, arguments: [tight, soft])!)
+    }
+    if let boardPath = strokes.board {
+        if strokeBoards[index] == nil { strokeBoards[index] = (strokes.chalk.map(read), read(boardPath)) }
+        let (grain, board) = strokeBoards[index]!
+        if let grain = grain { canvas = chalkKernel.apply(extent: frameRect, arguments: [canvas, grain])! }
+        canvas = canvas.composited(over: board)
+    }
+    let finished = canvas.cropped(to: frameRect)
+    let kept = keptTexture { texture, commands in
+        context.render(finished, to: texture, commandBuffer: commands, bounds: frameRect, colorSpace: CGColorSpaceCreateDeviceRGB())
+    }
+    strokePictures[index] = (state, kept)
+    return kept
+}
+
 func posed(_ index: Int, _ k: Int) -> CIImage? {
     let item = plan.items[index]
     var picture: CIImage?
@@ -1436,6 +1580,8 @@ func posed(_ index: Int, _ k: Int) -> CIImage? {
         picture = assPicture(index, titles[min(state, titles.count - 1)], state: state)
     } else if let sheet = item.sprites {
         picture = laidSprites(index, sheet, item.shown![min(k, item.shown!.count - 1)])
+    } else if let strokes = item.strokes {
+        picture = strokePicture(index, strokes, item.shown![min(k, item.shown!.count - 1)], at: item.start + k)
     } else if item.kind == "image" {
         let path = item.paths.map { $0[item.shown![k]] } ?? item.path
         if item.paths != nil, let previous = changingPictures[index], previous != path {

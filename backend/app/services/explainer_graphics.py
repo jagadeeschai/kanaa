@@ -144,6 +144,11 @@ def count_value(graphic, progress: float) -> int:
 
 
 def render(item: Text, fmt: Format, target: Path, progress: float = 1) -> None:
+    from app.services import stroke_graphics
+    if stroke_graphics.handles(item):
+        # Strokes and icons are shapes the GPU engine draws itself; this is the same drawing on the CPU.
+        stroke_graphics.picture(item, fmt, progress).save(target)
+        return
     from app.services.board_graphics import STYLES
     if item.graphic and item.graphic.style in STYLES:
         _on_board(item, fmt, target, progress)

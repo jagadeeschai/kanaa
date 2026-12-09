@@ -236,9 +236,15 @@ def _title(item, fmt, folder: Path, name: str, pin_at=None) -> dict:
         return {'kind': 'image', 'path': '', 'sprites': {k: sheet[k] for k in ('paths', 'origins', 'states', 'post')}, 'shown': sheet['shown'],
                 'start': round(item.start * fps), 'frames': frames, 'source_in': 0, 'speed': 1,
                 **_frames(item.transform, item.enter if item.enter and item.enter.preset != 'reveal' else None, item.exit, frames / fps, frames, fps)}
+    from app.services import stroke_graphics
+    if stroke_graphics.handles(item):
+        # Arrows, circles, boxes, callouts, spotlights, glow outlines and icons: their shapes per state as numbers,
+        # drawn by the engine (strokePicture); only a callout's words come as a picture, drawn once.
+        strokes, shown = stroke_graphics.plan(item, fmt, fps, frames, folder, f'{name}-strokes')
+        return {'kind': 'image', 'path': '', 'strokes': strokes, 'shown': shown, 'start': round(item.start * fps), 'frames': frames, 'source_in': 0, 'speed': 1,
+                **_frames(item.transform, item.enter if item.enter and item.enter.preset != 'reveal' else None, item.exit, frames / fps, frames, fps)}
     if item.graphic and (item.graphic.kind == 'compare-divider' or item.enter and item.enter.preset == 'reveal'):
-        # Still whole pictures per state: strokes (arrows, circles, boxes, outlines, spotlights, callouts), icons, maps
-        # and the compare divider.
+        # Still whole pictures per state: maps, count-ups and charts with the reveal entrance and the compare divider.
         paths, shown = explainer_graphics.frames(item, fmt, fps, frames, folder, f'{name}-graphic')
         return {'kind': 'image', 'path': str(paths[0]), 'paths': [str(path) for path in paths], 'shown': shown, 'start': round(item.start * fps), 'frames': frames, 'source_in': 0, 'speed': 1,
                 **_frames(item.transform, item.enter if item.enter and item.enter.preset != 'reveal' else None, item.exit, frames / fps, frames, fps)}
