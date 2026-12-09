@@ -50,8 +50,7 @@ def unsupported(timeline: Timeline, media: Callable[[int], MediaFacts]) -> list[
                     # Depth, tilt, pins, letter and picture tricks and fly-reveals are drawn by the engine (drawTitle,
                     # gpu_title.surface), on letters, designs and graphics alike.
                     continue
-                if set(item.transform.keyframes) - {'x', 'y', 'scale', 'opacity'} or item.transform.rotation:
-                    found.add('rotation and tilt')
+                # A flat title's turn is drawn by the engine about the picture's middle, as pose() rotates it (flat_title_rotation).
                 for move in (item.enter, item.exit):
                     if move and move.preset not in FADES:
                         found.add(f'{move.preset} animation')
@@ -79,18 +78,10 @@ def unsupported(timeline: Timeline, media: Callable[[int], MediaFacts]) -> list[
                 found.add('stabilisation or shape mask')
             if clip.transition_in and clip.transition_in.kind not in TRANSITIONS:
                 found.add(f'{clip.transition_in.kind} transition')
-            if clip.adjust.rotation or clip.adjust.flip_horizontal or clip.adjust.flip_vertical:
-                found.add('turn adjustments')
-            if clip.transform.tilt_x or clip.transform.tilt_y or set(clip.transform.keyframes) - {'x', 'y', 'scale', 'opacity', 'rotation', 'blur'}:
-                found.add('rotation and tilt')
+            # A clip's tilt (tilt_x, tilt_y) is for titles only: the export ignores it on clips, and so does the engine.
             # Every entrance and exit: a clip takes the title-only ones as their fade alone, as the export does (_clip_look).
-            facts = media(clip.media_id)
-            if facts.is_hdr:
-                found.add('HDR tone mapping')
-            if facts.media_type not in ('image', 'video'):
-                found.add(f'{facts.media_type} media')
-            if getattr(facts, 'rotation', 0):
-                found.add('rotated phone video')
+            # HDR (hdr_plan), a phone's turned video (stood upright by its display matrix, as ffmpeg's autorotate) and any
+            # other media type (read as a video, as the export reads it) are all drawn by the engine.
     return sorted(found)
 
 
@@ -157,6 +148,52 @@ def _canvas_fit(clip, enter, exit_, facts, fmt) -> float:
     scale = supersample(clip.transform, enter, exit_, facts, fmt)
     canvas_w, canvas_h = round(fmt.width * scale / 2) * 2, round(fmt.height * scale / 2) * 2
     return min(canvas_w / facts.width, canvas_h / facts.height)
+
+
+def turn_plan(adjust) -> list | None:
+    """A clip's own turn for the engine (`turned` in gpu_render.swift), in adjust_filters' order: quarter turns
+    clockwise, then flip across, then flip up and down. None when it is not turned."""
+    if not (adjust.rotation or adjust.flip_horizontal or adjust.flip_vertical):
+        return None
+    return [adjust.rotation % 360, int(adjust.flip_horizontal), int(adjust.flip_vertical)]
+
+
+def hdr_peak(path) -> float:
+    """tonemap's signal peak, as ff_determine_signal_peak finds it after HDR_TO_BT709's zscale: the content light level
+    (MaxCLL) or the mastering display's peak, over 100 nits; 10 when the video says neither."""
+    import shutil
+    try:
+        found = subprocess.run([shutil.which('ffprobe') or 'ffprobe', '-v', 'error', '-select_streams', 'v:0', '-read_intervals', '%+#1', '-show_frames',
+                                '-show_entries', 'frame=side_data_list', '-of', 'json', str(path)], capture_output=True, text=True, timeout=30)
+        frames = json.loads(found.stdout or '{}').get('frames') or [{}]
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return 10.0
+    side = frames[0].get('side_data_list') or []
+    for data in side:
+        if data.get('max_content'):
+            return float(data['max_content']) / 100
+    for data in side:
+        if data.get('max_luminance'):
+            from fractions import Fraction
+            return float(Fraction(str(data['max_luminance']))) / 100
+    return 10.0
+
+
+def hdr_plan(facts) -> dict | None:
+    """An HDR video's tone map for the engine (hdrKernel), as HDR_TO_BT709 maps it. None for anything else."""
+    if facts.media_type != 'video' or not facts.is_hdr:
+        return None
+    return {'transfer': 'pq' if facts.color_transfer == 'smpte2084' else 'hlg', 'peak': round(hdr_peak(facts.path), 6)}
+
+
+def flat_title_rotation(item, fps: int) -> list | None:
+    """A flat title's turn per frame (degrees), as pose() rotates its picture about the middle; None when it does not
+    turn, or when its frames are drawn already in place (3D, zooming through the letters), as the export leaves them."""
+    from app.services import title3d, zoom_reveal
+    if not (item.transform.rotation or 'rotation' in item.transform.keyframes) or title3d.is_3d(item) or zoom_reveal.needs_frames(item):
+        return None
+    frames = max(1, round(item.length * fps))
+    return [value_at(item.transform, 'rotation', k / fps) for k in range(frames)]
 
 
 def _frames(transform, enter, exit_, length: float, frames: int, fps: int, lead: int = 0, as_clip: bool = False) -> dict:
@@ -547,6 +584,8 @@ def plan(timeline: Timeline, media: Callable[[int], MediaFacts], output: Path, b
                 if not shows(item.start, item.length):
                     continue  # Outside the stretch being drawn: its picture (and any particle frames) need not be made.
                 items.append(_title(item, timeline.format, folder or output.parent, f'title-{position}-{number}', _pin(timeline, media, item)))
+                if (turning := flat_title_rotation(item, timeline.format.fps)) is not None:
+                    items[-1]['rotation'] = turning
             continue
         clips = sorted((clip for clip in layer.items if clip.enabled), key=lambda clip: clip.start)
         halves = _halves(clips, fps)
@@ -584,6 +623,8 @@ def plan(timeline: Timeline, media: Callable[[int], MediaFacts], output: Path, b
                 items[-1]['zoom_blur'] = {'scales': [round(1 + .22 * effect.intensity * k / 7, 6) for k in range(8)],
                                          'x': effect.center_x, 'y': effect.center_y}
             items[-1]['rotation'] = [value_at(clip.transform, 'rotation', (k - head) / fps) for k in range(base + head + tail)]
+            items[-1]['turn'] = turn_plan(clip.adjust)
+            items[-1]['hdr'] = hdr_plan(facts)
             if clip.beat_pulse:
                 pulse = clip.beat_pulse
                 for k in range(base + head + tail):

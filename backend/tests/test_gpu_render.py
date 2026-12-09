@@ -69,13 +69,13 @@ class Accepts(unittest.TestCase):
         self.assertLess(small, canvas)
         self.assertGreater(large, canvas)
 
-    def test_turns_remain_unsupported(self):
-        self.assertIn('turn adjustments', gpu_render.unsupported(timeline(adjust={'flip_horizontal': True}), self.facts))
+    def test_turns_are_drawn(self):
+        self.assertEqual(gpu_render.unsupported(timeline(adjust={'flip_horizontal': True, 'rotation': 90}), self.facts), [])
 
-    def test_zero_second_freeze_is_supported_and_hdr_keeps_reference_path(self):
+    def test_zero_second_freeze_and_hdr_are_drawn(self):
         self.assertEqual(gpu_render.unsupported(timeline(freeze=0), self.facts), [])
         hdr = lambda _: MediaFacts(path=Path('hdr.mp4'), media_type='video', width=640, height=360, color_transfer='smpte2084')
-        self.assertIn('HDR tone mapping', gpu_render.unsupported(timeline(), hdr))
+        self.assertEqual(gpu_render.unsupported(timeline(), hdr), [])  # Tone mapped by the engine (tests/test_gpu_geometry.py).
 
     def test_mask_blend_rotation_pulse_and_zoom_blur_reach_the_plan(self):
         from app.services.timeline_schema import BeatPulse, ZoomBlur

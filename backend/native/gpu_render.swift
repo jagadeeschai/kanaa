@@ -69,6 +69,8 @@ struct Item: Decodable {
     let blur: [Double]?
     let transition: Transition?  // Mixes this item with the one before it (same layer) over its first frames.
     let splitLeft: [Double]?  // Per frame: only what lies right of this x shows (pixels; a before / after divider's compared clip).
+    let turn: [Double]?  // The clip's own turn (adjust_filters): quarter turns clockwise (0, 90, 180, 270), then flip across, flip up and down (0 or 1).
+    let hdr: Hdr?  // An HDR video, tone mapped to BT.709 as the export's HDR_TO_BT709 does (hdrKernel).
 }
 
 struct AssTitle: Decodable {
@@ -334,14 +336,89 @@ struct Plan: Decodable {
     let items: [Item]  // Bottom to top.
 }
 
+struct Hdr: Decodable {
+    let transfer: String  // "pq" (smpte2084) or "hlg" (arib-std-b67).
+    let peak: Double  // tonemap's signal peak (ff_determine_signal_peak after zscale): MaxCLL or the mastering peak / 100, else 10.
+}
+
+/// The orientation that stands a track's frames upright, from its display matrix (ffmpeg's autorotate: transpose, flips).
+func uprightOrientation(_ t: CGAffineTransform) -> CGImagePropertyOrientation {
+    switch (t.a.rounded(), t.b.rounded(), t.c.rounded(), t.d.rounded()) {
+    case (0, 1, -1, 0): return .right
+    case (-1, 0, 0, -1): return .down
+    case (0, -1, 1, 0): return .left
+    case (-1, 0, 0, 1): return .upMirrored
+    case (1, 0, 0, -1): return .downMirrored
+    case (0, 1, 1, 0): return .leftMirrored
+    case (0, -1, -1, 0): return .rightMirrored
+    default: return .up
+    }
+}
+
+/// A picture turned by an orientation, whole pixels only, its corner put back at the origin.
+func upright(_ image: CIImage, _ orientation: CGImagePropertyOrientation) -> CIImage {
+    guard orientation != .up else { return image }
+    let turned = image.oriented(orientation)
+    return turned.transformed(by: CGAffineTransform(translationX: -turned.extent.minX, y: -turned.extent.minY))
+}
+
+/// A clip's own turn, in adjust_filters' order: transpose=clock (90), hflip+vflip (180) or transpose=cclock (270),
+/// then hflip, then vflip.
+func turned(_ image: CIImage, _ turn: [Double]) -> CIImage {
+    var shown = image
+    switch Int(turn[0]) { case 90: shown = upright(shown, .right); case 180: shown = upright(shown, .down); case 270: shown = upright(shown, .left); default: break }
+    if turn.count > 1, turn[1] > 0 { shown = upright(shown, .upMirrored) }
+    if turn.count > 2, turn[2] > 0 { shown = upright(shown, .downMirrored) }
+    return shown
+}
+
+// HDR_TO_BT709 (video_edit_service), as zimg and ffmpeg's tonemap compute it (measured against them): zscale to linear
+// light with npl=100 (PQ: 10000 nits is 100; HLG: each channel to the power 1.2 for a 1000-nit display, so 1000 nits
+// is 10), BT.2020 to BT.709 primaries, tonemap=hable:desat=0 (the brightest channel mapped, the colour scaled with it),
+// then zimg's "bt709" transfer, which is BT.1886's inverse (a 1/2.4 power, nothing below 0). Range and matrix are the reader's.
+let hdrKernel = CIColorKernel(source: """
+float hable(float x) { return (x * (x * 0.15 + 0.05) + 0.004) / (x * (x * 0.15 + 0.5) + 0.06) - 0.02 / 0.3; }
+float pq(float e) {
+    float p = pow(max(e, 0.0), 1.0 / 78.84375);
+    return pow(max(p - 0.8359375, 0.0) / (18.8515625 - 18.6875 * p), 1.0 / 0.1593017578125) * 100.0;
+}
+float hlg(float e) {
+    e = max(e, 0.0);
+    return e <= 0.5 ? e * e / 3.0 : (exp((e - 0.55991073) / 0.17883277) + 0.28466892) / 12.0;
+}
+kernel vec4 toneMap(__sample s, float transfer, float peak) {
+    vec3 e = s.rgb;
+    vec3 light;
+    if (transfer < 0.5) {
+        light = vec3(pq(e.r), pq(e.g), pq(e.b));
+    } else {
+        light = 10.0 * pow(vec3(hlg(e.r), hlg(e.g), hlg(e.b)), vec3(1.2));
+    }
+    vec3 c = vec3(dot(light, vec3(1.6604910, -0.5876411, -0.0728499)),
+                  dot(light, vec3(-0.1245505, 1.1328999, -0.0083494)),
+                  dot(light, vec3(-0.0181508, -0.1005789, 1.1187297)));
+    float sig = max(max(c.r, c.g), max(c.b, 1e-6));
+    c *= (hable(sig) / hable(peak)) / sig;
+    return vec4(clamp(pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)), 0.0, 1.0), 1.0);
+}
+""")!
+
+func toneMapped(_ image: CIImage, _ hdr: Hdr?) -> CIImage {
+    guard let hdr = hdr else { return image }
+    guard let mapped = hdrKernel.apply(extent: image.extent, arguments: [image, hdr.transfer == "hlg" ? 1.0 : 0.0, hdr.peak]) else { fail("GPU tone mapping failed") }
+    return mapped
+}
+
 /// Frames of one video clip, read forward once from the clip's in point.
 final class VideoSource {
     private let reader: AVAssetReader
     private let output: AVAssetReaderTrackOutput
     private var current: CIImage?
     private var waiting: CMSampleBuffer?
+    private let orientation: CGImagePropertyOrientation  // Stood upright as ffmpeg's autorotate does (the track's display matrix).
+    private let hdr: Hdr?
 
-    init(path: String, from: Double) throws {
+    init(path: String, from: Double, hdr: Hdr? = nil) throws {
         let asset = AVURLAsset(url: URL(fileURLWithPath: path))
         guard let track = asset.tracks(withMediaType: .video).first else {
             throw NSError(domain: "gpu_render", code: 2, userInfo: [NSLocalizedDescriptionKey: "No picture in \(path)"])
@@ -349,7 +426,10 @@ final class VideoSource {
         reader = try AVAssetReader(asset: asset)
         // Before the source starts (a transition's extra frames), its first frame is held.
         reader.timeRange = CMTimeRange(start: CMTime(seconds: max(0, from), preferredTimescale: 60000), duration: .positiveInfinity)
-        output = AVAssetReaderTrackOutput(track: track, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
+        orientation = uprightOrientation(track.preferredTransform)
+        self.hdr = hdr
+        // HDR is read as half floats, still in its own transfer and primaries (no colour matching), and mapped by hdrKernel.
+        output = AVAssetReaderTrackOutput(track: track, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: hdr == nil ? kCVPixelFormatType_32BGRA : kCVPixelFormatType_64RGBAHalf])
         output.alwaysCopiesSampleData = false
         reader.add(output)
         reader.startReading()
@@ -365,7 +445,7 @@ final class VideoSource {
             let shown = CMSampleBufferGetPresentationTimeStamp(waiting!).seconds
             if shown > t + 0.0005 && current != nil { return current }
             if let pixels = CMSampleBufferGetImageBuffer(waiting!) {
-                current = CIImage(cvPixelBuffer: pixels, options: [.colorSpace: NSNull()])
+                current = toneMapped(upright(CIImage(cvPixelBuffer: pixels, options: [.colorSpace: NSNull()]), orientation), hdr)
             }
             waiting = nil
             if shown > t + 0.0005 { return current }
@@ -1661,11 +1741,12 @@ func posed(_ index: Int, _ k: Int) -> CIImage? {
         picture = pictures[path]
     } else {
         if videos[index] == nil {
-            do { videos[index] = try VideoSource(path: item.path, from: item.sourceIn) } catch { fail("Could not read \(item.path): \(error)") }
+            do { videos[index] = try VideoSource(path: item.path, from: item.sourceIn, hdr: item.hdr) } catch { fail("Could not read \(item.path): \(error)") }
         }
         picture = videos[index]!.frame(at: sourceTime(item, k))
     }
     guard var shown = picture, item.opacity[k] > 0.001 else { return nil }
+    if let turn = item.turn { shown = turned(shown, turn) }
     if let around = item.around { return knockoutPosed(shown, around, item, k) }
     if let moment = item.particles?[min(k, item.particles!.count-1)], moment[0] > 0, moment[1] < 0.999 {
         let size = CIVector(x: shown.extent.width, y: shown.extent.height)
@@ -1689,7 +1770,8 @@ func posed(_ index: Int, _ k: Int) -> CIImage? {
         if masks[index] == nil {
             do { masks[index] = try VideoSource(path: path, from: item.sourceIn) } catch { fail("Could not read mask: \(error)") }
         }
-        guard let mask = masks[index]!.frame(at: sourceTime(item, k)) else { fail("Mask has no frames") }
+        guard var mask = masks[index]!.frame(at: sourceTime(item, k)) else { fail("Mask has no frames") }
+        if let turn = item.turn { mask = turned(mask, turn) }  // The export cuts at the source's own size, before the turn.
         let alpha = mask.transformed(by: CGAffineTransform(scaleX: shown.extent.width / mask.extent.width, y: shown.extent.height / mask.extent.height))
         shown = shown.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: CIImage.empty(), kCIInputMaskImageKey: alpha])
     }
