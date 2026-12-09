@@ -12,6 +12,10 @@ def caption(item,layer,fmt,folder,name):
     states=caption_states(item,bool(layer.highlight))
     frames=max(1,round(item.length*fmt.fps));shown=[max(0,sum(start<=k/fmt.fps+1e-8 for start,_,_ in states)-1) for k in range(frames)]
     found={'kind':'image','start':round(item.start*fmt.fps),'frames':frames,'source_in':0,'speed':1,'shown':shown,**_frames(text.transform,None,None,item.length,frames,fmt.fps)}
+    if layer.shared_images:
+        # The band and each word in each colour drawn once as small sprites, laid per highlight state (laidSprites).
+        from app.services.shared_captions import sheet
+        return {**found,'path':'','sprites':sheet(text,fmt,layer,[lit for _,_,lit in states],folder,name)}
     plans=[]
     for i,(_,_,lit) in enumerate(states):
         letters=caption_masks(text,fmt,layer,lit)
