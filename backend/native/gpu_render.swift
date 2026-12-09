@@ -479,8 +479,14 @@ struct TitleSurface: Decodable {
         let alpha, blur, sweep: Double
         let reveal: [Double]
         let glint: Double?  // The sparkle's pulse this frame (title_glint.glint_face); 0 or missing when the title has none.
+        let letters: [[Double]]?  // Each letter's [dx, dy (pixels, y down), scale, opacity] (animation.letter_looks); missing at rest.
+        let trick: [Double]?  // [split px, trick, reveal, soft, rise, line, streak px] (title3d_render.picture_tricks); missing when none.
+        let fly: [Double]?  // A fly-reveal's [opened, title] (fly_reveal.state_at); missing outside it.
     }
     let letters, bounds, colour, shades: [Double]
+    let lineColour: [Double]?
+    let labels: String?  // The letter map (title_letters.letters_for): a grey PNG, each pixel its letter's number (0: none).
+    let boxes: [[Double]]?  // Each letter's box, x0, y0, x1, y1 (pixels, y down, exclusive).
     let material: Int
     let bevel, shine: Double
     let states: [State]
@@ -494,7 +500,7 @@ kernel vec4 titleFace(sampler s, vec4 box, vec4 mat, vec2 anim, vec4 side, vec4 
     vec2 uv=vec2((p.x-box.x)/box.z,(box.y-p.y)/box.w);
     vec4 c=sample(s,samplerTransform(s,p));
     float a=c.a;
-    if(side.w>=0.) c=vec4(side.rgb*a,a);
+    if(side.w>=0. && side.w<2.) c=vec4(side.rgb*a,a);
     else if(mat.x>0.) {
         float r=max(1.,box.w*.025*mat.y);
         vec2 dx=vec2(r,0.), dy=vec2(0.,r);
@@ -517,6 +523,13 @@ kernel vec4 titleFace(sampler s, vec4 box, vec4 mat, vec2 anim, vec4 side, vec4 
             c+=vec4(mat.x==4. ? vec3(.12,.7,1.) : vec3(0.),1.)*halo*(1.-a);
         }
     }
+    if(glint.w>0. && side.w<0.) {
+        // The title's glint: three soft lobes at a fixed spot on the letters, pulsing; drawn over the front face only.
+        vec2 d=vec2((p.x-glint.x)/glint.z,(glint.y-p.y)/glint.z);
+        float spark=clamp((exp(-pow(d.x/.22,2.)-pow(d.y/.012,2.))+exp(-pow(d.x/.012,2.)-pow(d.y/.16,2.))+.4*exp(-pow(d.x/.07,2.)-pow(d.y/.07,2.)))*glint.w,0.,1.);
+        c.rgb=mix(c.rgb,vec3(1.,.92,.68),spark);
+        c.a=spark+c.a*(1.-spark);
+    }
     if(anim.x>0.) {
         float wave=.06*sin(uv.y*17.+3.*sin(uv.x*9.))+.035*sin(uv.x*43.+uv.y*29.);
         float field=uv.x+wave;
@@ -527,35 +540,179 @@ kernel vec4 titleFace(sampler s, vec4 box, vec4 mat, vec2 anim, vec4 side, vec4 
         if(anim.x==3. && side.w<0.) c.rgb=mix(c.rgb,c.a*vec3(1.,.33,.035),1.-smoothstep(0.,.10,abs(d)));
         c*=show;
     }
-    if(glint.w>0. && side.w<0.) {
-        // The title's glint: three soft lobes at a fixed spot on the letters, pulsing; drawn over the front face only.
-        vec2 d=vec2((p.x-glint.x)/glint.z,(glint.y-p.y)/glint.z);
-        float spark=clamp((exp(-pow(d.x/.22,2.)-pow(d.y/.012,2.))+exp(-pow(d.x/.012,2.)-pow(d.y/.16,2.))+.4*exp(-pow(d.x/.07,2.)-pow(d.y/.07,2.)))*glint.w,0.,1.);
-        c.rgb=mix(c.rgb,vec3(1.,.92,.68),spark);
-        c.a=spark+c.a*(1.-spark);
-    }
     return c;
 }
 """)
+
+// title3d_render.moving_letters: the picture with no letter's pixels, and one letter's pixels faded (label == n).
+let noLetterKernel = CIColorKernel(source: """
+kernel vec4 noLetter(__sample s, __sample labels) { return floor(labels.r*255.+.5) < .5 ? s : vec4(0.); }
+""")!
+let oneLetterKernel = CIColorKernel(source: """
+kernel vec4 oneLetter(__sample s, __sample labels, float n, float opacity) { return abs(floor(labels.r*255.+.5)-n) < .5 ? s*opacity : vec4(0.); }
+""")!
+// The sides in the depth colour, after the tricks: the shape's cover × colour × shade (premultiplied).
+let sideKernel = CIColorKernel(source: "kernel vec4 sideColour(__sample s, vec3 tint) { return vec4(tint*s.a, s.a); }")!
+// picture_tricks' sideways streak: STREAK_TAPS (8) samples either side, out to three widths, bell weighted.
+let streakKernel = CIKernel(source: """
+kernel vec4 streak(sampler s, float sigma) {
+    vec2 p=destCoord(); vec4 sum=vec4(0.); float total=0.;
+    for(int k=-8;k<=8;k++) {
+        float x=float(k)*3./8.; float w=exp(-.5*x*x);
+        sum+=w*sample(s,samplerTransform(s,p+vec2(x*sigma,0.)));
+        total+=w;
+    }
+    return sum/total;
+}
+""")!
+// picture_tricks' copies (1 chromatic, 2 prism, 3 echo) and wipes (reveal, soft edge, rise, line). box: the letters'
+// x0, y0 (down), width, height; copy: split pixels, trick, frame height, split share. y is turned to the picture's
+// (down) for the wipes; a copy moved by (dx, dy) down is sampled at (x − dx, y + dy) here.
+let trickKernel = CIKernel(source: """
+vec4 at(sampler s, vec2 p) { return sample(s,samplerTransform(s,p)); }
+kernel vec4 tricks(sampler s, vec4 box, vec4 copy, vec4 wipe, vec3 lineColour) {
+    vec2 p=destCoord();
+    vec4 c=at(s,p), o=c;
+    float d=copy.x;
+    if(copy.y==1.) {
+        vec4 red=at(s,p+vec2(d,0.)), blue=at(s,p-vec2(d,0.));
+        o=vec4(red.r,c.g,blue.b,max(max(red.a,c.a),blue.a));
+    } else if(copy.y==2.) {
+        float w=.7*min(1.,copy.w/.05);
+        for(int i=0;i<4;i++) {
+            float k=i==0 ? -2. : i==1 ? -1. : i==2 ? 1. : 2.;
+            vec3 tint=i==0 ? vec3(1.,.25,.25) : i==1 ? vec3(1.,.85,.2) : i==2 ? vec3(.2,.9,1.) : vec3(.6,.3,1.);
+            vec4 moved=at(s,p+vec2(-k*d*.94,k*d*.34));
+            o.rgb+=w*moved.rgb*tint; o.a+=w*moved.a;
+        }
+        o.a=clamp(o.a,0.,1.); o.rgb=min(o.rgb,vec3(o.a));
+    } else if(copy.y==3.) {
+        vec4 behind=vec4(0.);
+        for(int k=4;k>=1;k--) {
+            vec4 moved=at(s,p+vec2(0.,float(k)*d/4.))*pow(.5,float(k));
+            behind=moved+behind*(1.-moved.a);
+        }
+        o=c+behind*(1.-c.a);
+    }
+    float x=p.x, y=copy.z-p.y;
+    vec2 lo=box.xy, size=box.zw;
+    if(wipe.x<1.) {
+        float soft=max(wipe.y,.01), edge=wipe.x*(1.+soft);
+        o*=1.-smoothstep(edge-soft,edge,(x-lo.x)/size.x);
+    }
+    if(wipe.z<1.) {
+        float edge=wipe.z*1.02;
+        o*=1.-smoothstep(edge-.02,edge,1.-(y-lo.y)/size.y);
+    }
+    if(wipe.w>=0.) {
+        float thick=max(2.,.05*size.y), bottom=lo.y+size.y;
+        float across=clamp(wipe.w/2.*size.x-abs(x-(lo.x+size.x/2.))+.5,0.,1.);
+        float down=clamp(min(y-(bottom-thick),bottom-y)+.5,0.,1.);
+        float a=across*down;
+        o=vec4(lineColour.rgb*a,a)+o*(1.-a);
+    }
+    return o;
+}
+""")!
+// fly_reveal.overlay: the title faded to `title` over a black matte outside the letters' window until it opens.
+let flyKernel = CIColorKernel(source: """
+kernel vec4 flyMatte(__sample face, __sample window, float opened, float title) {
+    float a=face.a*title, black=(1.-window.a)*(1.-opened);
+    return vec4(face.rgb*title, a+black*(1.-a));
+}
+""")!
+var letterMaps: [String: CIImage] = [:]
+
+/// title3d_render.moving_letters on one face (a picture the size of `area`): each letter moved, sized about its
+/// middle and faded, laid in reading order over the pixels of no letter. cv2's warp maps pixel centres; so does this.
+func movedLetters(_ face: CIImage, _ surface: TitleSurface, _ looks: [[Double]], _ area: CGRect) -> CIImage {
+    guard let path = surface.labels, let boxes = surface.boxes else { return face }
+    if letterMaps[path] == nil {
+        guard let map = CIImage(contentsOf: URL(fileURLWithPath: path), options: [.colorSpace: NSNull()]) else { fail("Could not read \(path)") }
+        letterMaps[path] = map
+    }
+    let labels = letterMaps[path]!, h = Double(H)
+    var out = noLetterKernel.apply(extent: area, arguments: [face, labels])!.insertingIntermediate(cache: false)
+    for (n, box) in boxes.enumerated() where n < looks.count {
+        let look = looks[n]
+        if look[3] <= 0 || box[2] <= box[0] { continue }
+        let rect = CGRect(x: box[0] - 1, y: h - box[3] - 1, width: box[2] - box[0] + 2, height: box[3] - box[1] + 2).intersection(area)
+        if rect.isEmpty { continue }
+        // Made on the pixel grid first: the map must be read at pixel centres, not between them by the warp's sampling.
+        let mine = oneLetterKernel.apply(extent: rect, arguments: [face, labels, Double(n + 1), look[3]])!.insertingIntermediate(cache: false)
+        let cx = (box[0] + box[2]) / 2 + 0.5, cy = h - ((box[1] + box[3]) / 2 + 0.5), s = look[2]
+        let moved = mine.transformed(by: CGAffineTransform(a: s, b: 0, c: 0, d: s, tx: cx - s * cx + look[0], ty: cy - s * cy - look[1]))
+        out = moved.composited(over: out)
+    }
+    return out.cropped(to: area).insertingIntermediate(cache: false)
+}
+
+/// title3d_render.picture_tricks on one face: the streak, then the copies and wipes.
+func tricked(_ face: CIImage, _ surface: TitleSurface, _ t: [Double], _ area: CGRect) -> CIImage {
+    var out = face
+    if t[6] > 0 {
+        let reach = CGFloat(3 * t[6] + 2)
+        out = streakKernel.apply(extent: area, roiCallback: { _, rect in rect.insetBy(dx: -reach, dy: 0) }, arguments: [out, t[6]])!
+    }
+    let l = surface.letters, reach = CGFloat(2.2 * t[0] + 2), rgb = surface.lineColour ?? [1, 1, 1]
+    let lh = max(1, l[3] - l[1])
+    return trickKernel.apply(extent: area, roiCallback: { _, rect in rect.insetBy(dx: -reach, dy: -reach) },
+                             arguments: [out, CIVector(x: l[0], y: l[1], z: max(1, l[2] - l[0]), w: lh), CIVector(x: t[0], y: t[1], z: Double(H), w: t[0] / lh),
+                                         CIVector(x: t[2], y: t[3], z: t[4], w: t[5]), CIVector(x: rgb[0], y: rgb[1], z: rgb[2])])!.cropped(to: area)
+}
 
 func drawTitle(_ image: CIImage, _ surface: TitleSurface, _ k: Int) -> CIImage {
     let state = surface.states[k], b = surface.bounds, l = surface.letters
     let h = Double(plan.height)
     let bounds = CGRect(x: b[0], y: h-b[3], width: b[2]-b[0], height: b[3]-b[1])
+    // frame_at's crop: only the bounds' whole pixels of the picture, clear around them.
+    let area = CGRect(x: b[0].rounded(), y: h - b[3].rounded(), width: b[2].rounded() - b[0].rounded(), height: b[3].rounded() - b[1].rounded())
+    let source = image.cropped(to: area)
     let letters = CIVector(x: l[0], y: h-l[1], z: max(1,l[2]-l[0]), w: max(1,l[3]-l[1]))
     let material = CIVector(x: Double(surface.material), y: surface.bevel, z: surface.shine, w: state.sweep)
     let reveal = CIVector(x: state.reveal[0], y: state.reveal[1])
+    let none = CIVector(x: 0, y: 0, z: 0, w: 0)
+    let glintCentre = CIVector(x: l[2] - 0.12 * max(1, l[3] - l[1]), y: h - (l[1] + 0.2 * max(1, l[3] - l[1])), z: max(1, l[3] - l[1]), w: state.glint ?? 0)
+    let roi: CIKernelROICallback = { _, rect in rect.insetBy(dx: -ceil(letters.w * 0.05)-2, dy: -ceil(letters.w * 0.05)-2) }
+    guard var front = titleFaceKernel?.apply(extent: bounds, roiCallback: roi, arguments: [source, letters, material, reveal, CIVector(x: 0, y: 0, z: 0, w: -1), glintCentre]) else { fail("GPU title shader failed") }
+    // The plain picture (with its reveal) gives the sides and a fly-reveal's window.
+    var plain: CIImage? = nil
+    if state.corners.count > 1 || state.fly != nil {
+        plain = titleFaceKernel?.apply(extent: bounds, roiCallback: roi, arguments: [source, letters, none, reveal, CIVector(x: 0, y: 0, z: 0, w: 2), none])
+    }
+    if let looks = state.letters {
+        front = movedLetters(front, surface, looks, area)
+        plain = plain.map { movedLetters($0, surface, looks, area) }
+    }
+    if let t = state.trick {
+        front = tricked(front, surface, t, area)
+        plain = plain.map { tricked($0, surface, t, area) }
+    }
+    // CIPerspectiveTransform maps the input's extent to the corners: keep it the bounds.
+    let clear = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: bounds)
+    front = front.composited(over: clear).cropped(to: bounds)
+    plain = plain.map { $0.composited(over: clear).cropped(to: bounds) }
+    func warped(_ face: CIImage, _ corners: [[Double]]) -> CIImage {
+        let pts = corners.map { CIVector(x: $0[0], y: h-$0[1]) }
+        return face.applyingFilter("CIPerspectiveTransform", parameters: ["inputTopLeft": pts[0], "inputTopRight": pts[1], "inputBottomRight": pts[2], "inputBottomLeft": pts[3]])
+    }
     var result = CIImage.empty()
     for (i, corners) in state.corners.enumerated() {
-        let side = surface.shades[i], rgb = surface.colour
-        let tint = CIVector(x: rgb[0]*side, y: rgb[1]*side, z: rgb[2]*side, w: i == state.corners.count-1 ? -1 : 1)
-        let glintCentre = CIVector(x: l[2] - 0.12 * max(1, l[3] - l[1]), y: h - (l[1] + 0.2 * max(1, l[3] - l[1])), z: max(1, l[3] - l[1]), w: state.glint ?? 0)
-    guard let face = titleFaceKernel?.apply(extent: bounds, roiCallback: { _, rect in rect.insetBy(dx: -ceil(letters.w * 0.05)-2, dy: -ceil(letters.w * 0.05)-2) }, arguments: [image, letters, material, reveal, tint, glintCentre]) else { fail("GPU title shader failed") }
-        let pts = corners.map { CIVector(x: $0[0], y: h-$0[1]) }
-        let warped = face.applyingFilter("CIPerspectiveTransform", parameters: ["inputTopLeft": pts[0], "inputTopRight": pts[1], "inputBottomRight": pts[2], "inputBottomLeft": pts[3]])
-        result = weighted(warped, state.alpha).composited(over: result)
+        let face: CIImage
+        if i == state.corners.count - 1 {
+            face = front
+        } else {
+            let side = surface.shades[i], rgb = surface.colour
+            face = sideKernel.apply(extent: bounds, arguments: [plain!, CIVector(x: rgb[0]*side, y: rgb[1]*side, z: rgb[2]*side)])!
+        }
+        result = weighted(warped(face, corners), state.alpha).composited(over: result)
     }
     if state.blur > 0 { result = result.applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: state.blur]) }
+    if let fly = state.fly, let window = plain, let corners = state.corners.last {
+        var seen = weighted(warped(window, corners), state.alpha)
+        if state.blur > 0 { seen = seen.applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: state.blur]) }
+        result = flyKernel.apply(extent: frameRect, arguments: [result, seen, fly[0], fly[1]])!
+    }
     return result.cropped(to: frameRect)
 }
 

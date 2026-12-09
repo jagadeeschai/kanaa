@@ -48,8 +48,8 @@ def unsupported(timeline: Timeline, media: Callable[[int], MediaFacts]) -> list[
                     found.add('this combination of title material or reveal and title animation')
                 # Keep-clear and stay-with titles move by ordinary x, y and size keys (keepClear.ts, stayWith.ts).
                 if title3d.is_3d(item):
-                    # Drawn frame by frame by the export's own title renderer (title3d_render), then laid on as pictures;
-                    # a pinned title follows the camera there too (timeline_service.pin_for).
+                    # Depth, tilt, pins, letter and picture tricks and fly-reveals are drawn by the engine (drawTitle,
+                    # gpu_title.surface). Only a graphic in 3D still comes as title3d_render's pictures, laid in place.
                     continue
                 if set(item.transform.keyframes) - {'x', 'y', 'scale', 'opacity'} or item.transform.rotation:
                     found.add('rotation and tilt')
@@ -249,7 +249,8 @@ def _title(item, fmt, folder: Path, name: str, pin_at=None) -> dict:
         return {'kind': 'image', 'path': str(paths[0]), 'paths': [str(path) for path in paths], 'shown': shown, 'start': round(item.start * fps), 'frames': frames, 'source_in': 0, 'speed': 1,
                 **_frames(item.transform, item.enter if item.enter and item.enter.preset != 'reveal' else None, item.exit, frames / fps, frames, fps)}
     from app.services import gpu_title, zoom_reveal
-    native_title = title3d.is_3d(item) and gpu_title.supported(item)
+    if title3d.is_3d(item) and gpu_title.supported(item) and not zoom_reveal.needs_frames(item):
+        return _surface_title(item, fmt, folder, name, frames, pin_at)
     karaoke = bool(item.karaoke and item.karaoke.words and not item.design)
     letters = None
     if zoom_reveal.needs_frames(item) or not (title3d.is_3d(item) or karaoke):
@@ -276,9 +277,9 @@ def _title(item, fmt, folder: Path, name: str, pin_at=None) -> dict:
         paths, shown = zoom_reveal.frames(item, image, (fmt.width, fmt.height), fps, frames, folder, name)
         return {'kind': 'image', 'path': paths[0], 'paths': paths, 'shown': shown, 'start': round(item.start * fps), 'frames': frames, 'source_in': 0, 'speed': 1,
                 'x': [0.5] * frames, 'y': [0.5] * frames, 'scale': [1.0] * frames, 'opacity': [1.0] * frames}
-    if title3d.is_3d(item) and not native_title:
-        # Depth, tilt and the letter tricks (pop-letters, reveal, line...): the export's own frames, already in place,
-        # each different one drawn once (title3d_render.render_title_sequence).
+    if title3d.is_3d(item):
+        # A graphic in 3D: the export's own frames, already in place, each different one drawn once
+        # (title3d_render.render_title_sequence).
         from app.services.title3d_render import render_title_sequence
         states = None
         if item.karaoke and item.karaoke.words and not item.design:
@@ -312,11 +313,6 @@ def _title(item, fmt, folder: Path, name: str, pin_at=None) -> dict:
         # Each frame shows the state its moment falls in, as the concat reader and fps filter pick it.
         found['paths'] = paths
         found['shown'] = [max(n for n, (start, _, _) in enumerate(states) if start <= k / fps + 1e-6) for k in range(frames)]
-    if native_title:
-        found.update(title_surface=gpu_title.surface(item, image, fmt, frames, pin_at),
-                     x=[.5]*frames, y=[.5]*frames, scale=[1.]*frames, opacity=[1.]*frames,
-                     dx=None, dy=None, zoom=None, blur=None)
-        return found
     from app.services import particle_frames
     if particle_frames.has_particles(item):
         # The engine draws particle-form, magic and write-on itself (particleKernel / penKernel); each frame gets
@@ -327,6 +323,50 @@ def _title(item, fmt, folder: Path, name: str, pin_at=None) -> dict:
         # The source roll rounds its overlay offset. Keep it on those same scanlines rather than
         # interpolating the high-contrast panel between scanlines in Core Image.
         found['y']=[.5+math.floor((value_at(item.transform,'y',k/fps)-.5)*fmt.height+.5)/fmt.height for k in range(frames)]
+    return found
+
+
+def _surface_title(item, fmt, folder: Path, name: str, frames: int, pin_at=None) -> dict:
+    """A 3D title the engine draws itself (drawTitle): libass's masks, laid by the engine (per word sung for karaoke),
+    are the picture it poses, moves letter by letter, tricks and warps per depth layer (gpu_title.surface)."""
+    from app.services import ass_masks, gpu_title
+    from app.services.timeline_service import karaoke_states, render_text_image, title_finish, title_masks
+    fps = fmt.fps
+    found = {'kind': 'image', 'path': '', 'start': round(item.start * fps), 'frames': frames, 'source_in': 0, 'speed': 1,
+             'x': [.5] * frames, 'y': [.5] * frames, 'scale': [1.] * frames, 'opacity': [1.] * frames}
+    karaoke = bool(item.karaoke and item.karaoke.words and not item.design)
+    states = karaoke_states(item) if karaoke else []
+    letters = title_masks(item, fmt)
+    finish = title_finish(item, letters, fmt) if letters is not None else None
+    # A knockout card covers the frame: its letters' box is not the masks', so it keeps the picture.
+    sung = None
+    if letters is not None and not (finish and 'knockout' in finish) and karaoke:
+        sung = [title_masks(item, fmt, lit=lit) for _, _, lit in states]
+        if any(state is None for state in sung):
+            letters = sung = None
+    if letters is not None and not (finish and 'knockout' in finish):
+        from app.services.title3d_render import alpha_box
+        box = alpha_box(ass_masks.compose(letters, (fmt.width, fmt.height))[..., 3])  # Only measured; drawn on the GPU.
+        if sung is not None:
+            found['ass_states'] = [ass_plan(masks, folder, f'{name}-sung{number}', finish=title_finish(item, masks, fmt)) for number, masks in enumerate(sung)]
+            found['shown'] = [max(n for n, (start, _, _) in enumerate(states) if start <= k / fps + 1e-6) for k in range(frames)]
+        else:
+            found['ass'] = ass_plan(letters, folder, f'{name}-ass', finish=finish)
+    else:
+        image = folder / f'{name}.png'
+        render_text_image(item, fmt, image)
+        box = gpu_title.picture_box(image)
+        found['path'] = str(image)
+        if karaoke:
+            paths = []
+            for number, (_, _, lit) in enumerate(states):
+                picture = image if lit is None else folder / f'{name}-lit{number}.png'
+                if lit is not None:
+                    render_text_image(item, fmt, picture, lit=lit)
+                paths.append(str(picture))
+            found['paths'] = paths
+            found['shown'] = [max(n for n, (start, _, _) in enumerate(states) if start <= k / fps + 1e-6) for k in range(frames)]
+    found['title_surface'] = gpu_title.surface(item, box, fmt, frames, pin_at, folder, name)
     return found
 
 
