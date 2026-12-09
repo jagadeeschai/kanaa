@@ -129,8 +129,9 @@ class Accepts(unittest.TestCase):
     def test_anything_else_is_named_so_ffmpeg_keeps_it(self):
         # Every transition is drawn now (tests/test_gpu_transitions.py); a clip effect the engine lacks is still named.
         self.assertEqual(gpu_render.unsupported(timeline(look='warm', transition_in={'kind': 'zoom', 'duration': 0.6}), self.facts), [])
-        missing = gpu_render.unsupported(timeline(look='warm', mirror={}), self.facts)
-        self.assertEqual(missing, ['mirror'])
+        self.assertEqual(gpu_render.unsupported(timeline(look='warm', mirror={}), self.facts), [])  # Drawn (tests/test_gpu_fx.py).
+        with mock.patch.object(gpu_render, 'DRAWN', ()):
+            self.assertEqual(gpu_render.unsupported(timeline(look='warm', mirror={}), self.facts), ['mirror'])
 
     def test_a_transition_is_centred_on_the_cut(self):
         with mock.patch('app.services.timeline_service.render_text_image'):
