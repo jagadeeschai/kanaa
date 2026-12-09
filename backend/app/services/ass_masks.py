@@ -80,6 +80,11 @@ def _library(fonts: Path):
     return _state['library']
 
 
+class Found(list):
+    """masks()'s images, with `kinds`: libass's type for each (0 the letters, 1 their outline, 2 the shadow)."""
+    kinds: list[int]
+
+
 def masks(script: str, fonts: Path, size: tuple[int, int], at_ms: int = 0) -> list[tuple[np.ndarray, tuple[int, int, int, int], int, int]]:
     """Each image libass draws for the script at `at_ms`, in order: (mask h×w uint8, (r, g, b, a), x, y), the colour as
     ffmpeg reads it (a = 255 - libass's transparency)."""
@@ -96,7 +101,8 @@ def masks(script: str, fonts: Path, size: tuple[int, int], at_ms: int = 0) -> li
             lib.ass_renderer_done(renderer)
             raise RuntimeError('libass could not read the title')
         try:
-            found = []
+            found = Found()
+            found.kinds = []
             change = ctypes.c_int(0)
             image = lib.ass_render_frame(renderer, track, at_ms, ctypes.byref(change))
             while image:
@@ -105,11 +111,27 @@ def masks(script: str, fonts: Path, size: tuple[int, int], at_ms: int = 0) -> li
                     rows = np.ctypeslib.as_array(part.bitmap, shape=(part.h * part.stride,)).reshape(part.h, part.stride)[:, :part.w].copy()
                     c = part.color
                     found.append((rows, (c >> 24, (c >> 16) & 255, (c >> 8) & 255, (255 - c) & 255), part.dst_x, part.dst_y))
+                    found.kinds.append(part.type)
                 image = part.next
             return found
         finally:
             lib.ass_free_track(track)
             lib.ass_renderer_done(renderer)
+
+
+def letters_box(found) -> tuple[int, int, int, int] | None:
+    """The letters' own box (left, top, right, bottom, pixels inclusive): where the letters' masks are more than half
+    on, as text_fill finds the white body (more than half white) in the composed picture."""
+    boxes = []
+    for (mask, _, x, y), kind in zip(found, getattr(found, 'kinds', [0] * len(found))):
+        if kind != 0:
+            continue
+        rows, cols = np.nonzero(mask > 147)
+        if rows.size:
+            boxes.append((x + cols.min(), y + rows.min(), x + cols.max(), y + rows.max()))
+    if not boxes:
+        return None
+    return int(min(b[0] for b in boxes)), int(min(b[1] for b in boxes)), int(max(b[2] for b in boxes)), int(max(b[3] for b in boxes))
 
 
 def compose(found, size: tuple[int, int], ground: np.ndarray | None = None) -> np.ndarray:

@@ -201,7 +201,7 @@ def _pin(timeline, media, item):
     return pin_for(timeline, media, timeline.format, item)
 
 
-def ass_plan(letters, folder: Path, name: str, cover: bool = False) -> dict:
+def ass_plan(letters, folder: Path, name: str, cover: bool = False, finish: dict | None = None) -> dict:
     """libass's masks (ass_masks.masks) for the engine: each saved as a grey PNG, with its colour and place. `cover`:
     a caption, laid over black and white and its cover taken from the two (ass_masks.cover), not on a clear frame."""
     from PIL import Image
@@ -210,7 +210,8 @@ def ass_plan(letters, folder: Path, name: str, cover: bool = False) -> dict:
         path = folder / f'{name}-{number:02d}.png'
         Image.fromarray(mask, 'L').save(path, compress_level=1)
         masks.append(str(path))
-    return {'masks': masks, 'colours': [list(colour) for _, colour, _, _ in letters], 'origins': [[x, y] for _, _, x, y in letters], 'cover': cover}
+    return {'masks': masks, 'colours': [list(colour) for _, colour, _, _ in letters], 'origins': [[x, y] for _, _, x, y in letters], 'cover': cover,
+            **(finish or {})}
 
 
 def _title(item, fmt, folder: Path, name: str, pin_at=None) -> dict:
@@ -251,7 +252,7 @@ def _title(item, fmt, folder: Path, name: str, pin_at=None) -> dict:
     native_title = title3d.is_3d(item) and gpu_title.supported(item)
     karaoke = bool(item.karaoke and item.karaoke.words and not item.design)
     letters = None
-    if not (title3d.is_3d(item) or zoom_reveal.needs_frames(item) or karaoke):
+    if zoom_reveal.needs_frames(item) or not (title3d.is_3d(item) or karaoke):
         # A plain title: libass's letter masks, coloured and laid by the engine (assPicture), no picture drawn here.
         from app.services.timeline_service import title_masks
         letters = title_masks(item, fmt)
@@ -264,6 +265,13 @@ def _title(item, fmt, folder: Path, name: str, pin_at=None) -> dict:
             sung = None
     if letters is None and sung is None:
         render_text_image(item, fmt, image)
+    if zoom_reveal.needs_frames(item) and letters is not None:
+        # Video inside the words: the card made from the masks (knockoutKernel) and posed by the engine as
+        # zoom_reveal.frames poses it, its colour (or wash) filling the frame around it however far it flies.
+        from app.services.timeline_service import title_finish
+        around = [int(item.knockout[i:i + 2], 16) for i in (1, 3, 5)] + [round(255 * (item.knockout_wash or 1))]
+        return {'kind': 'image', 'path': '', 'ass': ass_plan(letters, folder, f'{name}-ass', finish=title_finish(item, letters, fmt)), 'around': around,
+                'start': round(item.start * fps), 'frames': frames, 'source_in': 0, 'speed': 1, **_frames(item.transform, item.enter, item.exit, frames / fps, frames, fps)}
     if zoom_reveal.needs_frames(item):
         paths, shown = zoom_reveal.frames(item, image, (fmt.width, fmt.height), fps, frames, folder, name)
         return {'kind': 'image', 'path': paths[0], 'paths': paths, 'shown': shown, 'start': round(item.start * fps), 'frames': frames, 'source_in': 0, 'speed': 1,
@@ -286,10 +294,12 @@ def _title(item, fmt, folder: Path, name: str, pin_at=None) -> dict:
     found = {'kind': 'image', 'path': str(image), 'start': round(item.start * fps), 'frames': frames, 'source_in': 0, 'speed': 1,
              **_frames(item.transform, item.enter, item.exit, frames / fps, frames, fps)}
     if letters is not None:
-        found.update(path='', ass=ass_plan(letters, folder, f'{name}-ass'))
+        from app.services.timeline_service import title_finish
+        found.update(path='', ass=ass_plan(letters, folder, f'{name}-ass', finish=title_finish(item, letters, fmt)))
     if sung is not None:
         states = karaoke_states(item)
-        found.update(path='', ass_states=[ass_plan(letters, folder, f'{name}-sung{number}') for number, letters in enumerate(sung)])
+        from app.services.timeline_service import title_finish
+        found.update(path='', ass_states=[ass_plan(letters, folder, f'{name}-sung{number}', finish=title_finish(item, letters, fmt)) for number, letters in enumerate(sung)])
         found['shown'] = [max(n for n, (start, _, _) in enumerate(states) if start <= k / fps + 1e-6) for k in range(frames)]
     elif karaoke:
         states = karaoke_states(item)

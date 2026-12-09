@@ -66,8 +66,8 @@ class AssMasks(unittest.TestCase):
         again = ass_masks.compose(title_masks(title(3), FMT), (FMT.width, FMT.height))
         self.assertTrue((first == again).all())
 
-    def test_titles_drawn_another_way_have_no_masks(self):
-        self.assertIsNone(title_masks(title(0, knockout='#000000'), FMT))
+    def test_designed_titles_have_no_masks(self):
+        self.assertIsNone(title_masks(title(0).model_copy(update={'design': {'kind': 'any'}}), FMT))
 
 
 class AssOnTheGpu(unittest.TestCase):
@@ -152,6 +152,52 @@ class AssOnTheGpu(unittest.TestCase):
             self.assertGreater(psnr(masks, old).min(), 48)
             # The export lights a line's first word a frame late (test_gpu_render): that frame aside, as close as titles.
             self.assertGreater(np.sort(psnr(masks, export))[2], 35)
+
+    def test_knockout_and_filled_titles(self):
+        if not (sys.platform == 'darwin' and shutil.which('swiftc') and ass_masks.available()):
+            raise unittest.SkipTest('Metal and libass require the Mac')
+        from app.services import gpu_render
+        from app.services.cutout_service import helper
+        from app.services.media_probe import MediaFacts
+        from app.services.timeline_service import render_timeline
+        width, height = FMT.width, FMT.height
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, {'KANAA_GPU_RENDER': '0'}):
+            root = Path(root); base, inside = root / 'base.png', root / 'inside.jpg'
+            yy, xx = np.mgrid[:height, :width]
+            Image.fromarray(np.stack([xx * 255 // width, yy * 255 // height, np.full_like(xx, 140)], 2).astype(np.uint8)).save(base)
+            # A photo-like picture (soft shapes); Core Image's Lanczos and Pillow's differ most on pixel-sharp patterns.
+            Image.fromarray(np.stack([128 + 100 * np.sin(xx / 23), 128 + 100 * np.cos(yy / 17), 128 + 90 * np.sin((xx + yy) / 31)], 2).astype(np.uint8)[:300, :500]).save(inside, quality=95)
+            facts = {1: MediaFacts(path=base, media_type='image', width=width, height=height)}
+            looks = [{'knockout': '#1b2a4a'}, {'knockout': '#f2f2f2', 'knockout_wash': 0.35}, {'fill': {'kind': 'gold'}},
+                     {'fill': {'kind': 'gradient', 'colours': ['#4fc3f7', '#b388ff']}}, {'fill': {'kind': 'picture', 'media_id': 9}}]
+            items = [{**title(n % 3).model_dump(by_alias=True, exclude_none=True), 'id': f'f{n}', 'start': n * 1.5, 'size': 80, **look} for n, look in enumerate(looks)]
+            timeline = Timeline.model_validate({'format': {'width': width, 'height': height, 'fps': 24}, 'layers': [
+                {'id': 'main', 'kind': 'video', 'items': [{'id': 'base', 'media_id': 1, 'start': 0, 'in': 0, 'out': 1.5 * len(looks)}]},
+                {'id': 'titles', 'kind': 'text', 'items': items}]})
+            row = {'media_type': 'image', 'absolute_path': str(inside)}
+            with patch('app.services.media_service.get_media', lambda media_id: row):
+                plan = gpu_render.plan(timeline, facts.__getitem__, root / 'p.mp4', 4_000_000, folder=root)
+                finished = [item['ass'] for item in plan['items'] if item.get('ass')]
+                self.assertEqual([('knockout' in a, 'fill' in a) for a in finished], [(True, False)] * 2 + [(False, True)] * 3)
+                cpu = root / 'cpu.mp4'; render_timeline(timeline, facts.__getitem__, lambda _: None, cpu, lambda _: None, hardware=False)
+                with patch('app.services.cutout_service.settings') as settings:
+                    settings.data_dir = root; tool = helper(gpu_render.SOURCE)
+                gpu = root / 'gpu.mp4'; gpu_render.render(timeline, facts.__getitem__, gpu, tool=tool)
+                with patch('app.services.timeline_service.title_masks', lambda *args, **kwargs: None):
+                    pictures = root / 'pictures.mp4'; gpu_render.render(timeline, facts.__getitem__, pictures, tool=tool)
+
+            def read(path):
+                return np.frombuffer(subprocess.run(['ffmpeg', '-v', 'error', '-i', str(path), '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
+                                                    capture_output=True, check=True).stdout, np.uint8).reshape(-1, height, width, 3).astype(float)
+
+            def psnr(a, b):
+                mse = ((a - b) ** 2).mean(axis=(1, 2, 3))
+                return 10 * np.log10(255 ** 2 / np.maximum(mse, 1e-10))
+            masks, old, export = read(gpu), read(pictures), read(cpu)
+            per = [round(float(psnr(masks[k * 36:(k + 1) * 36], old[k * 36:(k + 1) * 36]).min()), 1) for k in range(len(looks))]
+            print('knockout and fill: masks vs pictures', per, 'vs ffmpeg export', round(float(psnr(masks, export).min()), 1))
+            self.assertGreater(min(per), 40)
+            self.assertGreater(psnr(masks, export).min(), 30)
 
 if __name__ == '__main__':
     unittest.main()

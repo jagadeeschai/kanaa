@@ -925,11 +925,18 @@ def render_text_image(item: Text, fmt: Format, target: Path, layer: CaptionLayer
 
 
 def title_masks(item: Text, fmt: Format, lit: int | None = None):
-    """A plain title's letters as libass draws them (ass_masks.masks), for the GPU engine to colour and lay; None for
-    titles drawn another way (graphics, designs, knockout or filled letters) or without libass here."""
+    """A title's letters as libass draws them (ass_masks.masks), for the GPU engine to colour and lay, with
+    title_finish saying how a knockout card or a fill is made from them; None for titles drawn another way (graphics,
+    designs) or without libass here."""
     from app.services import ass_masks
-    if item.graphic or item.design or item.knockout or (item.fill and not item.karaoke) or not ass_masks.available():
+    if item.graphic or item.design or not ass_masks.available():
         return None
+    if item.knockout:
+        # The card is cut by the letters' cover alone (title_finish), as render_text_image cuts it.
+        return title_masks(item.model_copy(update={'knockout': None, 'fill': None}), fmt, lit)
+    if item.fill and not item.karaoke:
+        # White letters; the engine refills their body (title_finish), as render_text_image does.
+        return title_masks(item.model_copy(update={'fill': None, 'color': '#ffffff', 'subtitle_color': '#ffffff' if item.subtitle_color else None}), fmt, lit)
     with tempfile.TemporaryDirectory() as folder:
         script = Path(folder) / 'lyrics.ass'
         if item.designed:
@@ -939,6 +946,34 @@ def title_masks(item: Text, fmt: Format, lit: int | None = None):
                                     lyric_position=item.position, lyric_color=item.color, lyrics=[{'start': 0, 'end': 1, 'text': item.text}])
             write_lyrics(script, edit, Path('/dev/null'), size=(fmt.width, fmt.height), marks=None, mark_color=None)
         return ass_masks.masks(script.read_text(), fonts_dir(), (fmt.width, fmt.height))
+
+
+def title_finish(item: Text, letters, fmt: Format) -> dict | None:
+    """What the GPU engine does to a title's laid masks (title_masks) as render_text_image does to its picture: a
+    knockout card in its colour with the letters cut out (a wash and thin ring when soft), or the letters' white body
+    refilled with gold, a gradient or a picture across the letters' box."""
+    if item.graphic or item.design:
+        return None
+    if item.knockout:
+        return {'knockout': {'colour': [int(item.knockout[i:i + 2], 16) for i in (1, 3, 5)], 'wash': item.knockout_wash or 0,
+                             'ring': max(2, round(min(fmt.width, fmt.height) / 300))}}
+    if not (item.fill and not item.karaoke):
+        return None
+    from app.services import ass_masks
+    box = ass_masks.letters_box(letters) or (0, 0, fmt.width - 1, fmt.height - 1)
+    fill = {'kind': item.fill.kind, 'box': list(box), 'colours': [], 'picture': ''}
+    if item.fill.kind == 'gradient':
+        fill['colours'] = [[int(c[i:i + 2], 16) for i in (1, 3, 5)] for c in (item.fill.colours + ['#ffffff', '#ffffff'])[:2]]
+    elif item.fill.kind == 'picture':
+        from app.services.media_service import get_media
+        try:
+            row = get_media(item.fill.media_id) if item.fill.media_id is not None else None
+        except Exception:
+            row = None
+        if row is None or row['media_type'] != 'image':
+            return None  # text_fill leaves the letters white.
+        fill['picture'] = str(row['absolute_path'])
+    return {'fill': fill}
 
 
 def caption_masks(item: Text, fmt: Format, layer: CaptionLayer, lit: int | None = None):

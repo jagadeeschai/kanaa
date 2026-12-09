@@ -19,6 +19,7 @@ struct MusicBars: Decodable {
 
 struct Item: Decodable {
     let ass: AssTitle?  // A plain title as libass's letter masks (ass_masks), coloured and laid here (assPicture).
+    let around: [Double]?  // A knockout title's card colour and cover (0-255) past its edges: posed as zoom_reveal.frames (knockoutPosed).
     let assStates: [AssTitle]?  // A caption as libass's masks per highlight state (gpu_documentary.caption); `shown` picks the state.
     let sprites: Sprites?  // A diagram laid from small sprites per state (diagram_graphics.sprite_sheet); `shown` picks the state.
     let bars: MusicBars?
@@ -60,6 +61,10 @@ struct AssTitle: Decodable {
     let colours: [[Double]]  // Each mask's colour, 0-255, alpha as ffmpeg reads it (255 - libass's transparency).
     let origins: [[Double]]  // Each mask's top left in the frame (pixels, y down).
     let cover: Bool?  // A caption: laid over black and over white, its cover taken from the two (ass_masks.cover).
+    let knockout: Knockout?  // Video inside the words: a card in this colour, the letters cut out (title_finish).
+    let fill: Fill?  // Gold, a gradient or a picture refilling the white letters' body (title_finish, text_fill).
+    struct Knockout: Decodable { let colour: [Double]; let wash: Double; let ring: Double }
+    struct Fill: Decodable { let kind: String; let box: [Double]; let colours: [[Double]]; let picture: String }
 }
 
 struct Sprites: Decodable {
@@ -665,6 +670,66 @@ kernel vec4 assCover(__sample black, __sample white) {
     return vec4(c * a, a);
 }
 """)!
+// A knockout title (render_text_image): a card in the colour whose cover is 255 − the letters' cover, so what lies
+// under the title shows through them. Soft: the card's cover is the wash's share of that (truncated to 8 bits) or a
+// thin ring round each letter (the letters grown by `ring` less the letters), whichever is more. Premultiplied out.
+let knockoutKernel = CIColorKernel(source: """
+kernel vec4 knockout(__sample letters, __sample grown, vec3 colour, float wash) {
+    float hole = floor(letters.a * 255.0 + 0.5);
+    float a = 255.0 - hole;
+    if (wash > 0.0) {
+        float ring = clamp(floor(grown.a * 255.0 + 0.5) - hole, 0.0, 255.0);
+        a = max(floor(a * wash), ring);
+    }
+    a = a / 255.0;
+    return vec4(colour / 255.0 * a, a);
+}
+""")!
+
+// A filled title (text_fill): the white letters' body, (min channel − 40) / 215 where there is any cover, moves to the
+// fill's colour there; the dark outline and shadow stay. Gold is a ramp down the letters' box, a gradient leans 0.65
+// down and 0.35 across it, and a picture (`picture`, fitted into the box, white elsewhere) is taken as it is.
+let fillKernel = CIColorKernel(source: """
+vec3 goldAt(float y) {
+    vec3 c0 = vec3(122.0, 86.0, 18.0), c1 = vec3(247.0, 224.0, 138.0), c2 = vec3(201.0, 149.0, 43.0), c3 = vec3(255.0, 238.0, 170.0), c4 = vec3(140.0, 98.0, 22.0);
+    if (y < 0.38) return mix(c0, c1, y / 0.38);
+    if (y < 0.5) return mix(c1, c2, (y - 0.38) / 0.12);
+    if (y < 0.62) return mix(c2, c3, (y - 0.5) / 0.12);
+    return mix(c3, c4, (y - 0.62) / 0.38);
+}
+kernel vec4 fillLetters(__sample s, __sample picture, vec4 box, float mode, vec3 first, vec3 second, float height) {
+    vec2 d = destCoord();
+    float row = height - d.y - 0.5, col = d.x - 0.5;
+    float ys = clamp((row - box.y) / max(1.0, box.w - box.y), 0.0, 1.0);
+    float xs = clamp((col - box.x) / max(1.0, box.z - box.x), 0.0, 1.0);
+    vec3 fill = mode < 0.5 ? goldAt(ys) : (mode < 1.5 ? mix(first, second, clamp(0.65 * ys + 0.35 * xs, 0.0, 1.0)) : floor(picture.rgb * 255.0 + 0.5));
+    vec4 c = floor(s * 255.0 + 0.5);
+    float body = clamp((min(c.r, min(c.g, c.b)) - 40.0) / 215.0, 0.0, 1.0) * step(0.5, c.a);
+    vec3 rgb = floor(clamp(c.rgb + body * (fill - 255.0), 0.0, 255.0)) / 255.0;  // astype(uint8): truncated.
+    float a = c.a / 255.0;
+    return vec4(rgb * a, a);
+}
+""")!
+
+func filled(_ laid: CIImage, _ fill: AssTitle.Fill) -> CIImage {
+    let b = fill.box, white = CIImage(color: CIColor(red: 1, green: 1, blue: 1, alpha: 1)).cropped(to: frameRect)
+    var picture = white
+    if fill.kind == "picture", let source = CIImage(contentsOf: URL(fileURLWithPath: fill.picture), options: [.colorSpace: NSNull(), .applyOrientationProperty: true]) {
+        // ImageOps.fit: the middle of the picture at the box's shape, scaled (Lanczos) into the box.
+        let bw = b[2] - b[0] + 1, bh = b[3] - b[1] + 1, e = source.extent
+        let cw = min(e.width, e.height * bw / bh), ch = min(e.height, e.width * bh / bw)
+        let middle = source.cropped(to: CGRect(x: e.minX + (e.width - cw) / 2, y: e.minY + (e.height - ch) / 2, width: cw, height: ch))
+        let moved = middle.transformed(by: CGAffineTransform(translationX: -middle.extent.minX, y: -middle.extent.minY))
+        let scaled = moved.applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: bh / ch, kCIInputAspectRatioKey: (bw / cw) / (bh / ch)])
+        let placed = scaled.transformed(by: CGAffineTransform(translationX: b[0], y: Double(H) - b[1] - bh)).cropped(to: CGRect(x: b[0], y: Double(H) - b[1] - bh, width: bw, height: bh))
+        picture = placed.composited(over: white)
+    }
+    let mode: Double = fill.kind == "gold" ? 0 : (fill.kind == "gradient" ? 1 : 2)
+    let first = fill.colours.first ?? [255, 255, 255], second = fill.colours.count > 1 ? fill.colours[1] : [255, 255, 255]
+    return fillKernel.apply(extent: frameRect, arguments: [laid, picture, CIVector(x: b[0], y: b[1], z: b[2], w: b[3]), mode,
+                                                         CIVector(x: first[0], y: first[1], z: first[2]), CIVector(x: second[0], y: second[1], z: second[2]), Double(H)])!
+}
+
 var assPictures: [Int: (state: Int, picture: CIImage)] = [:]
 
 func assLaid(_ title: AssTitle, on ground: CIImage) -> CIImage {
@@ -688,7 +753,15 @@ func assPicture(_ index: Int, _ title: AssTitle, state: Int = 0) -> CIImage {
         let white = assLaid(title, on: CIImage(color: CIColor(red: 1, green: 1, blue: 1, alpha: 1)).cropped(to: frameRect))
         picture = coverKernel.apply(extent: frameRect, arguments: [black, white])!
     } else {
-        picture = premultiplyKernel.apply(extent: frameRect, arguments: [assLaid(title, on: CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: frameRect))])!
+        let laid = assLaid(title, on: CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: frameRect))
+        if let card = title.knockout {
+            let grown = card.wash > 0 ? laid.applyingFilter("CIMorphologyMaximum", parameters: [kCIInputRadiusKey: card.ring]).cropped(to: frameRect) : laid
+            picture = knockoutKernel.apply(extent: frameRect, arguments: [laid, grown, CIVector(x: card.colour[0], y: card.colour[1], z: card.colour[2]), card.wash])!
+        } else if let fill = title.fill {
+            picture = filled(laid, fill)
+        } else {
+            picture = premultiplyKernel.apply(extent: frameRect, arguments: [laid])!
+        }
     }
     assPictures[index] = (state, picture)  // One state kept per item: a caption moving to its next word drops the last.
     return picture
@@ -728,6 +801,21 @@ func laidSprites(_ index: Int, _ sheet: Sprites, _ state: Int) -> CIImage {
     return canvas
 }
 
+// zoom_reveal.frames: the card scaled by scale × zoom about its middle, put at the moved centre, the frame around it
+// filled with the card's colour (cv2's border), then faded. cv2 maps pixel centres (y down); here edges, y up.
+func knockoutPosed(_ card: CIImage, _ around: [Double], _ item: Item, _ k: Int) -> CIImage {
+    let w = Double(W), h = Double(H), zoom = item.zoom?[k] ?? 1, s = item.scale[k] * zoom
+    let cx = w / 2 + (item.x[k] * w - w / 2) * zoom + (item.dx?[k] ?? 0) * w
+    let cy = h / 2 + (item.y[k] * h - h / 2) * zoom + (item.dy?[k] ?? 0) * h
+    let tx = cx - s * w / 2 + 0.5 - 0.5 * s, ty = cy - s * h / 2 + 0.5 - 0.5 * s
+    let placed = card.transformed(by: CGAffineTransform(a: s, b: 0, c: 0, d: s, tx: tx, ty: h - s * h - ty))
+    let a = around[3] / 255
+    let fill = CIImage(color: CIColor(red: around[0] / 255 * a, green: around[1] / 255 * a, blue: around[2] / 255 * a, alpha: a)).cropped(to: frameRect)
+    let inside = CIImage(color: CIColor(red: 1, green: 1, blue: 1, alpha: 1)).cropped(to: placed.extent)
+    let laid = placed.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: fill, kCIInputMaskImageKey: inside]).cropped(to: frameRect)
+    return weighted(laid, item.opacity[k])
+}
+
 func posed(_ index: Int, _ k: Int) -> CIImage? {
     let item = plan.items[index]
     var picture: CIImage?
@@ -757,6 +845,7 @@ func posed(_ index: Int, _ k: Int) -> CIImage? {
         picture = videos[index]!.frame(at: sourceTime(item, k))
     }
     guard var shown = picture, item.opacity[k] > 0.001 else { return nil }
+    if let around = item.around { return knockoutPosed(shown, around, item, k) }
     if let moment = item.particles?[min(k, item.particles!.count-1)], moment[0] > 0, moment[1] < 0.999 {
         let size = CIVector(x: shown.extent.width, y: shown.extent.height)
         if moment[0] == 3 {
