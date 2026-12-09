@@ -404,11 +404,18 @@ def flat_graphic(item) -> bool:
 
 
 def _surface_source(item, fmt, folder: Path, name: str, frames: int) -> dict | None:
-    """What the engine draws for a 3D design or sprite graphic (designPicture, laidSprites), or None for a picture."""
+    """What the engine draws for a 3D design, sprite graphic or stroke (designPicture, laidSprites, strokePicture), or None
+    for a picture."""
     from app.services import explainer_graphics
     if item.graphic and explainer_graphics.on_sprites(item):
         sheet = explainer_graphics.sprite_sheet(item, fmt, fmt.fps, frames, folder, f'{name}-{item.graphic.kind}', still=True)
         return {'sprites': {k: sheet[k] for k in ('paths', 'origins', 'states', 'post')}, 'shown': sheet['shown']}
+    from app.services import stroke_graphics
+    if stroke_graphics.handles(item):
+        # A stroke or icon in 3D (still: a revealing one is laid flat, flat_graphic): its shapes drawn by the engine
+        # (strokePicture), which drawTitle then poses; no picture is drawn here.
+        strokes, shown = stroke_graphics.plan(item, fmt, fmt.fps, frames, folder, f'{name}-strokes')
+        return {'strokes': strokes, 'shown': shown}
     if item.design and not item.graphic:
         from app.services.title_design import gpu_plan
         design = gpu_plan(item, fmt, folder, f'{name}-design')

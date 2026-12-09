@@ -1,5 +1,5 @@
 """Graphics in 3D and laid-out titles with a knockout, a fill or 3D, drawn by the GPU engine itself: the graphic's
-sprites or the design's masks and shapes laid there (laidSprites, designPicture with designFinished), measured there
+sprites, strokes or the design's masks and shapes laid there (laidSprites, strokePicture, designPicture with designFinished), measured there
 (measureAndExit) and posed by drawTitle, against the ffmpeg export of the same timeline and the engine's old way (the
 CPU picture as a PNG)."""
 import os
@@ -41,6 +41,15 @@ ITEMS = [
     ('paper-fill-3d', {**WORDS, 'design': 'paper', 'fill': {'kind': 'gold'}, 'transform': TILT}),
     ('gradient-knockout', {**WORDS, 'design': 'gradient', 'size': 72, 'knockout': '#101820'}),
     ('organic-soft-knockout', {**WORDS, 'design': 'organic', 'size': 72, 'knockout': '#f5efe0', 'knockout_wash': .6}),
+    # Strokes and icons in 3D: their shapes drawn by the engine (strokePicture), then posed.
+    ('box-3d', {'text': 'Box', 'color': '#ffcc00', 'depth': {'amount': .3}, 'transform': TILT,
+                'graphic': {'kind': 'box', 'style': 'documentary', 'from': [.3, .3], 'to': [.7, .7], 'width': .4, 'height': .4}}),
+    ('arrow-neon-tilt', {'text': 'Arrow', 'color': '#40e0ff', 'transform': TILT,
+                         'graphic': {'kind': 'arrow-curved', 'style': 'neon', 'from': [.2, .7], 'to': [.7, .35], 'width': .3, 'height': .25}}),
+    ('icon-gear-3d', {'text': 'Gear', 'color': '#ffffff', 'depth': {'amount': .25, 'material': 'gold'},
+                      'graphic': {'kind': 'icon', 'style': 'dark-band', 'icon': 'gear', 'icon_badge': True, 'from': [.5, .5], 'to': [.5, .5], 'width': .3, 'height': .3}}),
+    ('callout-3d', {'text': 'Look here', 'color': '#ffcc00', 'transform': TILT,
+                    'graphic': {'kind': 'callout', 'style': 'documentary', 'from': [.2, .7], 'to': [.6, .4], 'width': .3, 'height': .25}}),
 ]
 
 
