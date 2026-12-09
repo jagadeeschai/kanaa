@@ -1,7 +1,10 @@
 """A look at one moment (render_window.cut) shows step lists, diagrams and code exactly as the whole timeline does at
 that moment: their steps keep their own clock when the start of the timeline is cut away."""
 import json
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 from app.services import explainer_graphics as eg
 from app.services.render_window import cut
@@ -44,3 +47,21 @@ class StepClock(unittest.TestCase):
         self.check(diagram, [24, 33.1, 45])
         code = json.loads(json.dumps(CODE)); code.update(start=20, length=30)
         self.check(code, [21.5, 23.3, 40])
+
+    def test_the_gpu_sprites_keep_the_clock_too(self):
+        # The engine lays these graphics from sprites (sprite_sheet): each frame's state must be the whole graphic's at
+        # that moment, not the graphic restarted where the look begins.
+        diagram = json.loads(json.dumps(SAMPLE)); diagram.update(start=20, length=30)
+        code = json.loads(json.dumps(CODE)); code.update(start=20, length=30)
+        for item, moments in ((STEPS, [31, 45]), (diagram, [33.1, 45]), (code, [23.3, 40])):
+            whole = timeline(item)
+            original = whole.layers[1].items[0]
+            for at in moments:
+                part, moved = cut(whole, at, at + 2)
+                shown = part.layers[1].items[0]
+                local_whole, local_part = at - original.start, at - moved - shown.start
+                seen = {}
+                with mock.patch('app.services.sprite_parts.sheet', side_effect=lambda *args, **_: seen.update(item=args[0], at=args[8])), \
+                        tempfile.TemporaryDirectory() as folder:
+                    eg.sprite_sheet(shown, whole.format, 30, 60, Path(folder), 'g')
+                self.assertEqual(seen['at'](seen['item'], local_part, 30), eg.state_at(original, local_whole, 30), f'{original.graphic.kind} at {at} s')

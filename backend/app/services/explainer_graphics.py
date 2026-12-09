@@ -536,6 +536,7 @@ def sprite_sheet(item: Text, fmt: Format, fps: int, total: int, folder: Path, pr
     a board the chalk's grain and the board itself under it. `still`: the finished graphic on every frame."""
     from app.services.board_graphics import STYLES
     from app.services.sprite_parts import board_post, on_board, sheet
+    offset = (item.graphic.clock_offset if item.graphic else 0) or 0
     item = _clocked(item)
     graphic = item.graphic
     parts = _parts_for(graphic.kind)
@@ -559,6 +560,11 @@ def sprite_sheet(item: Text, fmt: Format, fps: int, total: int, folder: Path, pr
     if graphic.kind == 'map':
         from app.services.map_graphics import crop_box
         post['crop'] = list(crop_box(item, fmt))  # After the shadow, before neon's glow, as render_map and _render do.
+    if offset:
+        # A graphic cut into its own clock (render_window): _clocked gave back its whole length, so each frame is the
+        # moment `offset` seconds later in that whole graphic, as state_at does for the picture path.
+        whole_at = at
+        at = lambda item, local, fps=24: whole_at(item, local + offset, fps)
     return sheet(item, fmt, fps, total, folder, prefix, parts, count, at, post or None)
 
 
