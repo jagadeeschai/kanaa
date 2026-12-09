@@ -74,6 +74,12 @@ struct Item: Decodable {
     let splitLeft: [Double]?  // Per frame: only what lies right of this x shows (pixels; a before / after divider's compared clip).
     let turn: [Double]?  // The clip's own turn (adjust_filters): quarter turns clockwise (0, 90, 180, 270), then flip across, flip up and down (0 or 1).
     let hdr: Hdr?  // An HDR video, tone mapped to BT.709 as the export's HDR_TO_BT709 does (hdrKernel).
+    let shape: ShapeCut?  // A shape mask: only the posed frame inside it shows (gpu_render.shape_plan, shapeCut).
+}
+
+struct ShapeCut: Decodable {
+    let points: [[Double]]  // Corners in frame pixels, y down.
+    let feather: Double  // The soft edge: a Gaussian's sigma in pixels.
 }
 
 struct AssTitle: Decodable {
@@ -2099,6 +2105,66 @@ func stylised(_ picture: CIImage, _ fx: Fx, _ k: Int) -> CIImage {
 }
 // MARK: End of stylised clip effects.
 
+// MARK: Shape masks (Builder.shape, write_shape_mask)
+
+// write_shape_mask fills the polygon at four times the size and shrinks it: here each pixel counts which of its 4×4
+// sample points lie inside (even-odd), written y down as the other kept textures are.
+let shapeSource = """
+#include <metal_stdlib>
+using namespace metal;
+kernel void shapeCover(texture2d<float, access::write> out [[texture(0)]], constant float2 *points [[buffer(0)]],
+                       constant uint &count [[buffer(1)]], uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= out.get_width() || gid.y >= out.get_height()) return;
+    float inside = 0.0;
+    for (uint sy = 0; sy < 4; sy++) {
+        for (uint sx = 0; sx < 4; sx++) {
+            float2 p = float2(gid) + (float2(sx, sy) + 0.5) / 4.0;
+            bool hit = false;
+            for (uint i = 0, j = count - 1; i < count; j = i++) {
+                float2 a = points[i], b = points[j];
+                if ((a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) hit = !hit;
+            }
+            inside += hit ? 1.0 : 0.0;
+        }
+    }
+    out.write(float4(inside / 16.0), uint2(gid.x, out.get_height() - 1 - gid.y));
+}
+"""
+
+let shapePipeline: MTLComputePipelineState = {
+    do {
+        let library = try device.makeLibrary(source: shapeSource, options: nil)
+        return try device.makeComputePipelineState(function: library.makeFunction(name: "shapeCover")!)
+    } catch { fail("Could not build the shape kernel: \(error)") }
+}()
+let alphaTimesKernel = CIColorKernel(source: "kernel vec4 alphaTimes(__sample s, __sample m) { return s * m.a; }")!
+var shapeCovers: [Int: CIImage] = [:]
+
+/// The posed frame kept only inside the clip's shape: its cover drawn once per clip on the GPU, softened by the feather.
+func shapeCut(_ index: Int, _ shape: ShapeCut, _ shown: CIImage) -> CIImage {
+    if shapeCovers[index] == nil {
+        var cover = keptTexture { texture, commands in
+            guard let encoder = commands.makeComputeCommandEncoder() else { fail("Could not draw a shape on the GPU") }
+            encoder.setComputePipelineState(shapePipeline)
+            encoder.setTexture(texture, index: 0)
+            let points = shape.points.flatMap { [Float($0[0]), Float($0[1])] }
+            encoder.setBuffer(device.makeBuffer(bytes: points, length: points.count * 4), offset: 0, index: 0)
+            var count = UInt32(shape.points.count)
+            encoder.setBytes(&count, length: 4, index: 1)
+            encoder.dispatchThreadgroups(MTLSize(width: (W + 15) / 16, height: (H + 15) / 16, depth: 1), threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
+            encoder.endEncoding()
+        }
+        if shape.feather > 0 {
+            let soft = cover.clampedToExtent().applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: shape.feather]).cropped(to: frameRect)
+            cover = keptTexture { texture, commands in
+                context.render(soft, to: texture, commandBuffer: commands, bounds: frameRect, colorSpace: CGColorSpaceCreateDeviceRGB())
+            }
+        }
+        shapeCovers[index] = cover
+    }
+    return alphaTimesKernel.apply(extent: frameRect, arguments: [shown.cropped(to: frameRect), shapeCovers[index]!])!
+}
+
 func posed(_ index: Int, _ k: Int) -> CIImage? {
     let item = plan.items[index]
     var picture: CIImage?
@@ -2215,6 +2281,7 @@ func posed(_ index: Int, _ k: Int) -> CIImage? {
     shown = shown.transformed(by: CGAffineTransform(translationX: -Double(W) / 2, y: -Double(H) / 2))
         .transformed(by: CGAffineTransform(scaleX: zoom, y: zoom))
         .transformed(by: CGAffineTransform(translationX: Double(W) * (0.5 + (item.dx?[k] ?? 0)), y: Double(H) * (0.5 - (item.dy?[k] ?? 0))))
+    if let cut = item.shape { shown = shapeCut(index, cut, shown) }  // As Builder.shape: after the pose.
     if let left = item.splitLeft {  // As timeline_service.compare: the posed clip kept right of the divider.
         let x = left[min(k, left.count - 1)]
         shown = shown.cropped(to: CGRect(x: x, y: -1e7, width: Double(W) - x + 1e7, height: 2e7))
@@ -2584,3 +2651,4 @@ writer.finishWriting { finished.signal() }
 finished.wait()
 guard writer.status == .completed else { fail("Could not finish the file: \(String(describing: writer.error))") }
 print("done")
+

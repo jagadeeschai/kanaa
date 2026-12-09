@@ -1256,7 +1256,10 @@ class Builder:
                     shape = make_space_mask(shape, clip.depth_gap)
                 mask = self.add_input(*reading, '-i', str(shape))
                 self.graph += [f"[{index}:v]{','.join(source_steps(facts))}[{label}_full]", f'[{mask}:v]format=gray[{label}_shape]',
-                               f'[{label}_shape][{label}_full]scale2ref=flags=bicubic[{label}_mask][{label}_sized]', f'[{label}_sized][{label}_mask]alphamerge[{label}_cut]',
+                               f'[{label}_shape][{label}_full]scale2ref=flags=bicubic[{label}_mask][{label}_sized]',
+                               # A frozen cut-out is one frame: fps= after alphamerge would drop it (the merge ends the
+                               # stream at that frame's own time), so it is doubled first and the clip held as any freeze.
+                               f"[{label}_sized][{label}_mask]alphamerge{',tpad=stop=1:stop_mode=clone' if frozen else ''}[{label}_cut]",
                                f'[{label}_cut]{clip_chain(clip, facts, canvas, fps, frames, held, timing, sourced=True, tag=label)}[{label}]']
             else:
                 self.graph.append(f'[{index}:v]{clip_chain(clip, facts, canvas, fps, frames, held, timing, tag=label)}[{label}]')

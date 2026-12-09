@@ -36,6 +36,7 @@ TRANSITIONS = {'crossfade', 'cross-blur', 'dip', 'flash', 'light-wipe', 'split',
                # Moving pixels (gpu_transitions.py): pieces laid by movedTransition, or zoom, circles and ripple per pixel.
                'wipe', 'slide', 'zoom', 'circle-open', 'circle-close', 'spin-in', 'spin-out', 'doorway', 'puzzle-left', 'puzzle-right',
                'mosaic', 'ripple', 'cube', 'swap', 'page-curl-left', 'page-curl-right'}
+PREPARED_EFFECTS = ('reverse', 'cutout', 'focus_pull', 'shape')  # Drawn by the engine from prepared copies and masks (_prepared_source).
 
 
 def unsupported(timeline: Timeline, media: Callable[[int], MediaFacts]) -> list[str]:
@@ -72,10 +73,9 @@ def unsupported(timeline: Timeline, media: Callable[[int], MediaFacts]) -> list[
             if not clip.enabled:
                 continue
             data = clip.model_dump()
-            if clip.freeze is not None and clip.cutout:found.add('frozen cut-out')
-            found.update(name.replace('_', ' ') for name in EFFECTS if data.get(name) and not (name == 'cutout' and clip.cutout == 'remove') and name not in DRAWN)
-            if clip.stabilise or clip.shape_mask:
-                found.add('stabilisation or shape mask')
+            # Reversed, steadied and background-blurred clips (focus pulls too) are read from their prepared copies, a
+            # cut-out (frozen or not) through its mask, and a shape mask is cut by the engine (shapeCut): PREPARED_EFFECTS.
+            found.update(name.replace('_', ' ') for name in EFFECTS if data.get(name) and name not in DRAWN and name not in PREPARED_EFFECTS)
             if clip.transition_in and clip.transition_in.kind not in TRANSITIONS:
                 found.add(f'{clip.transition_in.kind} transition')
             # A clip's tilt (tilt_x, tilt_y) is for titles only: the export ignores it on clips, and so does the engine.
@@ -516,6 +516,29 @@ def measure_boxes(items: list[dict], fmt, folder: Path, tool: Path | None = None
     return boxes
 
 
+def _prepared_source(clip, facts, prepared):
+    """The source a clip is read from and its first source second, as Builder.add_video_layer picks them: a steadied,
+    reversed or background-blurred (focus-pulled) video comes from its prepared copy; a reversed copy runs from the
+    source's end, so in..out maps to the mirrored stretch."""
+    if facts.media_type != 'video':
+        return facts, clip.in_
+    steady = clip.stabilise
+    backwards = clip.reverse and clip.freeze is None
+    portrait = (clip.cutout_pick, clip.blur_amount, clip.focus_pull) if clip.cutout == 'blur' else None
+    if not (steady or backwards or portrait):
+        return facts, clip.in_
+    if prepared is None:
+        raise ValueError('A steadied, reversed or background-blurred clip needs its prepared copy.')
+    source_in = max(0.0, (facts.duration or clip.out) - clip.out) if backwards else clip.in_
+    return prepared(clip.media_id, steady, backwards, portrait), source_in
+
+
+def shape_plan(mask, fmt) -> dict:
+    """A shape mask for the engine (shapeCut): its corners in frame pixels (y down) and its feather as a blur's sigma in
+    pixels, as write_shape_mask draws it (filled at four times the size, shrunk, then softened)."""
+    return {'points': [[round(x * fmt.width, 4), round(y * fmt.height, 4)] for x, y in mask.points], 'feather': round(mask.feather * fmt.height, 4)}
+
+
 def _halves(clips, fps: int) -> list[int]:
     """Frames either side of each clip's opening cut, as Builder.transition_frames (and transitionHalf in model.ts)."""
     halves = [0] * len(clips)
@@ -571,7 +594,7 @@ def _transition(transition, frames: int, height: int, width: int = 1920) -> dict
     return {**moved, 'slide': slide, 'zoom': zoom, 'screen': screen, 'split': split, 'split_shadow': max(2, round(height*.012)) if kind == 'split' and transition.split_style == 'shadow' else 0, 'kind': kind, 'frames': frames, 'weights': weights, 'blur': blur, 'fill': [int(colour[k:k + 2], 16) / 255 for k in (1, 3, 5)]}
 
 
-def plan(timeline: Timeline, media: Callable[[int], MediaFacts], output: Path, bitrate: int, folder: Path | None = None, masks=None, until: float | None = None, since: float = 0.0) -> dict:
+def plan(timeline: Timeline, media: Callable[[int], MediaFacts], output: Path, bitrate: int, folder: Path | None = None, masks=None, until: float | None = None, since: float = 0.0, prepared=None) -> dict:
     """The engine's plan for a timeline `unsupported` accepts. Title pictures are drawn into `folder`. `since` and
     `until`: only that stretch (seconds), for a look at one moment; frames before `since` are not drawn."""
     from app.services.timeline_service import playing_timeline
@@ -629,14 +652,18 @@ def plan(timeline: Timeline, media: Callable[[int], MediaFacts], output: Path, b
         for number, clip in enumerate(clips):
             head, tail = halves[number], halves[number + 1] if number + 1 < len(clips) else 0
             first, base = clip_frames(clip, fps)
-            facts = media(clip.media_id)
-            facts = gpu_documentary.frozen(clip,facts,timeline.format,folder or output.parent,f'clip-{position}-{number}')
+            facts, source_in = _prepared_source(clip, media(clip.media_id), prepared)
+            # A frozen cut-out is read from the video and its mask at the held moment (times below); any other freeze is
+            # that frame as a picture.
+            held_cut = clip.freeze is not None and clip.cutout == 'remove' and facts.media_type == 'video'
+            if not held_cut:
+                facts = gpu_documentary.frozen(clip,facts,timeline.format,folder or output.parent,f'clip-{position}-{number}')
             # As the export: a transition is centred on the cut. The clip before plays on for half of it and this one
             # starts half of it early (its first frame held where the source has nothing earlier); their entrances and
             # exits give way to it.
             enter, exit_ = None if head else clip.enter, None if tail else clip.exit
             items.append({'kind': facts.media_type, 'path': str(facts.path), 'start': first - head, 'frames': base + head + tail,
-                          'source_in': clip.in_ - head * clip.speed / fps, 'speed': clip.speed, 'colour': colour_constants(clip.adjust, clip.look), 'wheels': wheel_vectors(clip.wheels), 'film': film_constants(clip.old_film), 'glow': glow_constants(clip.dreamy_glow, _canvas_fit(clip, enter, exit_, facts, timeline.format)), 'key': key_constants(clip.chroma) if clip.chroma else None,
+                          'source_in': source_in - head * clip.speed / fps, 'speed': clip.speed, 'colour': colour_constants(clip.adjust, clip.look), 'wheels': wheel_vectors(clip.wheels), 'film': film_constants(clip.old_film), 'glow': glow_constants(clip.dreamy_glow, _canvas_fit(clip, enter, exit_, facts, timeline.format)), 'key': key_constants(clip.chroma) if clip.chroma else None,
                           **_frames(clip.transform, enter, exit_, base / fps, base + head + tail, fps, head, as_clip=True)})
             if clip.ramp and clip.freeze is None and facts.media_type == 'video':
                 # As the export retimes the source by the ramp (ramp.py): each frame shows the source second the ramp
@@ -645,8 +672,13 @@ def plan(timeline: Timeline, media: Callable[[int], MediaFacts], output: Path, b
                 span = clip.out - clip.in_
                 # The export keeps, for each frame, the source frame the ramp moves nearest to it; the engine shows the
                 # latest frame at or before a time. Asking half a frame later makes the two the same frame.
-                items[-1]['times'] = [round(clip.in_ + ramp_share(clip.ramp, (k - head + 0.5) / fps / clip.length) * span, 6) for k in range(base + head + tail)]
+                items[-1]['times'] = [round(source_in + ramp_share(clip.ramp, (k - head + 0.5) / fps / clip.length) * span, 6) for k in range(base + head + tail)]
                 items[-1]['source_in'] = items[-1]['times'][0]
+            if held_cut:
+                items[-1]['times'] = [round(clip.freeze, 6)] * (base + head + tail)
+                items[-1]['source_in'] = round(clip.freeze, 6)
+            if clip.shape_mask:
+                items[-1]['shape'] = shape_plan(clip.shape_mask, timeline.format)
             if clip.stretch != 1:
                 items[-1]['stretch'] = clip.stretch
             if clip.crop is not None:
@@ -728,7 +760,8 @@ def finish_plan(finish, width: int, height: int) -> dict | None:
 
 
 def render(timeline: Timeline, media: Callable[[int], MediaFacts], output: Path, on_progress: Callable[[int], None] = lambda _: None,
-           bitrate: int = 16_000_000, tool: Path | None = None, masks=None, should_cancel=lambda: False, until: float | None = None, since: float = 0.0) -> None:
+           bitrate: int = 16_000_000, tool: Path | None = None, masks=None, should_cancel=lambda: False, until: float | None = None, since: float = 0.0,
+           prepared=None) -> None:
     """A silent video of `timeline` drawn on the GPU. Raises ValueError naming what it cannot draw yet."""
     missing = unsupported(timeline, media)
     if missing:
@@ -738,7 +771,7 @@ def render(timeline: Timeline, media: Callable[[int], MediaFacts], output: Path,
         tool = helper(SOURCE)
     import tempfile
     pictures = tempfile.TemporaryDirectory(prefix='.gpu-titles-', dir=output.parent)
-    work = plan(timeline, media, output, bitrate, Path(pictures.name), masks, until, since)
+    work = plan(timeline, media, output, bitrate, Path(pictures.name), masks, until, since, prepared)
     plan_file = output.with_suffix('.plan.json')
     plan_file.write_text(json.dumps(work), encoding='utf-8')
     process = None
