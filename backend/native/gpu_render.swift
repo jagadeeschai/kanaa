@@ -2386,6 +2386,7 @@ func laid(_ shown: CIImage, over frame: CIImage, _ item: Item) -> CIImage {
     }
     if let c = item.composite { return compositeLayer(compositedClip(shown, over: frame, c), over: frame, mode: item.blend) }
     return compositeLayer(shown, over: frame, mode: item.blend)
+}
 
 // Moving transitions (gpu_transitions.py), as the ffmpeg export draws them: xfade's zoomin, circleopen and circleclose
 // and moving_transitions' ripple per pixel; everything else (wipes, slides, spins, doors, puzzle, mosaic, cube, swap,
