@@ -1,0 +1,128 @@
+"""GPU render engine: lyric particles, 3D titles, captions, diagrams, code and chalkboards, against the ffmpeg export."""
+import os
+import re
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+import unittest
+from unittest import mock
+
+from app.services import gpu_render
+
+from test_gpu_render import FPS, Rendered, timeline, titles  # noqa: F401
+
+class LyricParticles(Rendered):
+    """Particle-form, magic and write-on lyric entrances and exits drawn by the engine's own shaders (no per-frame
+    pictures from NumPy), against the ffmpeg export, which draws them with particle_frames."""
+
+    def test_particle_entrances_and_exits_match_ffmpeg(self):
+        from app.services.timeline_schema import Animation
+        work = timeline(25)
+        moves = [('particle-form', 'magic-vanish'), ('magic-form', 'particle-form'), ('write-on', 'magic-vanish'), ('write-on', None)]
+        self.assertEqual(len(work.layers[3].items), 4)
+        for item, (enter, exit) in zip(work.layers[3].items, moves):
+            item.enter = Animation(preset=enter, duration=.8)
+            item.exit = Animation(preset=exit, duration=.6) if exit else None
+        self.assertEqual(gpu_render.unsupported(work, self.facts.__getitem__), [])
+        with tempfile.TemporaryDirectory() as folder:
+            made = gpu_render.plan(work, self.facts.__getitem__, Path(folder) / 'x.mp4', 8_000_000, folder=Path(folder))
+            self.assertFalse(list(Path(folder).glob('*particle*')))  # Nothing drawn on the CPU.
+            self.assertTrue(any(item.get('particles') for item in made['items']))
+        values, *_ = self.compare(work, 'particles')
+        print(f'\nparticle lyrics PSNR: average {sum(values) / len(values):.1f} dB, worst {min(values):.1f} dB')
+        self.assertGreater(sum(values) / len(values), 35)
+        # Mid-flight the GPU's sin() hash (as the preview's WebGL one) sends some cells from other places than NumPy's
+        # float hash; the same effect, scattered differently. At rest both are the same picture.
+        self.assertGreater(min(values), 18)
+        self.assertGreater(sorted(values)[len(values) // 2], 35)
+
+
+    def test_3d_titles_match_ffmpeg(self):
+        from app.services.timeline_schema import Animation, TitleDepth as Depth
+        from app.services import gpu_title, title3d
+        work = timeline(25)
+        items = work.layers[3].items
+        items[0].enter = Animation(preset='rise-behind', duration=1.2)
+        items[1].enter = Animation(preset='push-through', duration=1.0)
+        items[2].depth = Depth(amount=.5)
+        items[3].transform.tilt_x = 20
+        items[3].glint = True
+        for item in items[:4]:
+            self.assertTrue(title3d.is_3d(item) and gpu_title.supported(item))
+        with tempfile.TemporaryDirectory() as folder:
+            made = gpu_render.plan(work, self.facts.__getitem__, Path(folder) / 'x.mp4', 8_000_000, folder=Path(folder))
+            self.assertFalse(list(Path(folder).glob('*-frame*')))  # No title3d_render pictures.
+        values, *_ = self.compare(work, 'titles3d')
+        print(f'\n3D titles PSNR: average {sum(values) / len(values):.1f} dB, worst {min(values):.1f} dB')
+        self.assertGreater(sum(values) / len(values), 33)
+        self.assertGreater(min(values), 25)
+
+
+    def test_caption_layers_match_ffmpeg(self):
+        """A captions layer (libass, karaoke highlight, one caption moved to the top) on the GPU as the export draws it."""
+        from app.services.timeline_schema import CaptionLayer
+        work = timeline(12)
+        words = lambda text: [{'s': i * .6, 'w': w} for i, w in enumerate(text.split())]
+        layer = CaptionLayer.model_validate({'id': 'cap', 'kind': 'captions', 'style': 'band', 'items': [
+            {'id': 'c1', 'start': 1, 'length': 4, 'words': words('வணக்கம் தமிழ் உலகம் இன்று')},
+            {'id': 'c2', 'start': 6, 'length': 4, 'position': 'top', 'words': words('Rise with the morning light')}]})
+        work.layers.append(layer)
+        self.assertEqual(gpu_render.unsupported(work, self.facts.__getitem__), [])
+        values, *_ = self.compare(work, 'captions')
+        print(f'\ncaptions PSNR: average {sum(values) / len(values):.1f} dB, worst {min(values):.1f} dB')
+        self.assertGreater(sum(values) / len(values), 35)
+        self.assertGreater(min(values), 28)
+
+
+    def test_diagram_matches_ffmpeg(self):
+        """A diagram (boxes, arrows drawing on, data flowing) on the GPU as the export draws it."""
+        import json
+        from app.services.timeline_schema import Text
+        from tests.diagram_sample import SAMPLE
+        work = timeline(12)
+        diagram = json.loads(json.dumps(SAMPLE))
+        diagram.update(start=1, length=10)
+        work.layers[3].items = [Text.model_validate(diagram)]
+        self.assertEqual(gpu_render.unsupported(work, self.facts.__getitem__), [])
+        values, *_ = self.compare(work, 'diagram')
+        print(f'\ndiagram PSNR: average {sum(values) / len(values):.1f} dB, worst {min(values):.1f} dB')
+        self.assertGreater(sum(values) / len(values), 35)
+        self.assertGreater(min(values), 28)
+
+
+    def test_code_matches_ffmpeg(self):
+        """Code typed in with syntax colours, on the GPU as the export draws it."""
+        import json
+        from app.services.timeline_schema import Text
+        from tests.test_code_graphics import SAMPLE
+        work = timeline(12)
+        code = json.loads(json.dumps(SAMPLE))
+        code.update(start=1, length=9)
+        work.layers[3].items = [Text.model_validate(code)]
+        self.assertEqual(gpu_render.unsupported(work, self.facts.__getitem__), [])
+        values, *_ = self.compare(work, 'code')
+        print(f'\ncode PSNR: average {sum(values) / len(values):.1f} dB, worst {min(values):.1f} dB')
+        self.assertGreater(sum(values) / len(values), 35)
+        self.assertGreater(min(values), 28)
+
+
+    def test_chalkboard_matches_ffmpeg(self):
+        """A step list written on a chalkboard and a diagram drawn on one, on the GPU as the export draws them."""
+        import json
+        from app.services.timeline_schema import Text
+        from tests.diagram_sample import SAMPLE
+        from tests.test_board_graphics import STEPS
+        work = timeline(14)
+        board_steps = json.loads(json.dumps(STEPS)); board_steps.update(start=0.5, length=6)
+        board_diagram = json.loads(json.dumps(SAMPLE)); board_diagram.update(start=7, length=6.5); board_diagram['graphic']['style'] = 'chalkboard'
+        work.layers[3].items = [Text.model_validate(board_steps), Text.model_validate(board_diagram)]
+        self.assertEqual(gpu_render.unsupported(work, self.facts.__getitem__), [])
+        values, *_ = self.compare(work, 'board')
+        print(f'\nchalkboard PSNR: average {sum(values) / len(values):.1f} dB, worst {min(values):.1f} dB')
+        self.assertGreater(sum(values) / len(values), 33)
+        self.assertGreater(min(values), 26)
+
+
+if __name__ == '__main__':
+    unittest.main()

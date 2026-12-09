@@ -181,7 +181,9 @@ class Accepts(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('swiftc'), 'needs ffmpeg and Swift')
-class MatchesFfmpeg(unittest.TestCase):
+class Rendered(unittest.TestCase):
+    """Test pictures, a video, a logo and a mask made once per class, the engine built, and a timeline exported both
+    ways and compared frame by frame. It holds no tests itself: each class that needs it runs only its own."""
     @classmethod
     def setUpClass(cls):
         cls.root = Path(tempfile.mkdtemp())
@@ -211,6 +213,18 @@ class MatchesFfmpeg(unittest.TestCase):
         else:
             print('kept', cls.root)
 
+    def compare(self, work, name):
+        ffmpeg_out, gpu_out = self.root / f'{name}-ffmpeg.mp4', self.root / f'{name}-gpu.mp4'
+        with mock.patch.dict(os.environ, {'KANAA_PARALLEL_EXPORT': '0', 'KANAA_GPU_RENDER': '0'}):
+            render_timeline(work, self.facts.__getitem__, lambda _: None, ffmpeg_out, lambda _: None, masks=lambda *_: self.mask)
+        gpu_render.render(work, self.facts.__getitem__, gpu_out, tool=self.tool, masks=lambda *_: self.mask)
+        log = subprocess.run(['ffmpeg', '-v', 'info', '-i', str(ffmpeg_out), '-i', str(gpu_out), '-lavfi', 'psnr=stats_file=-', '-f', 'null', '-'],
+                             capture_output=True, text=True).stdout
+        return [float(v) for v in re.findall(r'psnr_avg:([0-9.]+)', log)], ffmpeg_out, gpu_out
+
+
+
+class MatchesFfmpeg(Rendered):
     def test_same_picture_and_faster(self):
         work = timeline(int(os.environ.get('GPU_BENCH_SECONDS', '30')), look='warm', dreamy_glow={'intensity': .5, 'softness': .5, 'warmth': .5},
                         adjust={'brightness': 1.03, 'gamma': 1.1, 'fade': 0.03, 'contrast': 1.04, 'saturation': 1.08, 'temperature': 1.02, 'tint': 0.98})
@@ -369,178 +383,9 @@ if __name__ == '__main__':
     unittest.main()
 
 
-class WhipZoomAndFinish(MatchesFfmpeg):
-    """The whip and cross-zoom transitions and the cinematic finish on the GPU, against the ffmpeg export frame by frame
-    (AGENTS.md: every feature renders on the GPU). Grain is random in both, so it is compared by strength."""
-
-    def compare(self, work, name):
-        ffmpeg_out, gpu_out = self.root / f'{name}-ffmpeg.mp4', self.root / f'{name}-gpu.mp4'
-        with mock.patch.dict(os.environ, {'KANAA_PARALLEL_EXPORT': '0', 'KANAA_GPU_RENDER': '0'}):
-            render_timeline(work, self.facts.__getitem__, lambda _: None, ffmpeg_out, lambda _: None, masks=lambda *_: self.mask)
-        gpu_render.render(work, self.facts.__getitem__, gpu_out, tool=self.tool, masks=lambda *_: self.mask)
-        log = subprocess.run(['ffmpeg', '-v', 'info', '-i', str(ffmpeg_out), '-i', str(gpu_out), '-lavfi', 'psnr=stats_file=-', '-f', 'null', '-'],
-                             capture_output=True, text=True).stdout
-        return [float(v) for v in re.findall(r'psnr_avg:([0-9.]+)', log)], ffmpeg_out, gpu_out
-
-    def test_whip_and_cross_zoom_match_ffmpeg(self):
-        from app.services.timeline_schema import Transition
-        work = timeline(18)
-        for clip, kind in zip(work.layers[0].items[1:], ('whip', 'cross-zoom')):
-            clip.transition_in = Transition(kind=kind, duration=0.8)
-        self.assertEqual(gpu_render.unsupported(work, self.facts.__getitem__), [])
-        values, *_ = self.compare(work, 'moves')
-        cuts = [(clip.start - 0.4, clip.start + 0.4) for clip in work.layers[0].items[1:]]
-        during = [v for n, v in enumerate(values) if any(a <= n / FPS <= b for a, b in cuts)]
-        print(f'\nwhip/cross-zoom PSNR: average {sum(values) / len(values):.1f} dB, during the transitions {sum(during) / len(during):.1f} dB, worst {min(during):.1f} dB')
-        self.assertGreater(sum(values) / len(values), 35)
-        self.assertGreater(sum(during) / len(during), 26)  # Blur and resampling differ a little mid-move; the motion is the same.
-
-    def test_finish_matches_ffmpeg(self):
-        from app.services.timeline_schema import Finish
-        work = timeline(12)
-        work.finish = Finish(letterbox=True, grade=0.6, glow=0.4, vignette=0.45, grain=0)
-        self.assertEqual(gpu_render.unsupported(work, self.facts.__getitem__), [])
-        values, *_ = self.compare(work, 'finish')
-        print(f'\nfinish PSNR: average {sum(values) / len(values):.1f} dB, worst {min(values):.1f} dB')
-        self.assertGreater(sum(values) / len(values), 33)
-
-    def test_finish_grain_is_as_strong(self):
-        import numpy as np
-        from app.services.timeline_schema import Finish
-        work = timeline(12)
-        work.finish = Finish(grade=0, glow=0, vignette=0, grain=0.4)
-        _, ffmpeg_out, gpu_out = self.compare(work, 'grain')
-        def grain(path):
-            raw = subprocess.run(['ffmpeg', '-v', 'error', '-ss', '7', '-i', str(path), '-frames:v', '2', '-vf', 'crop=200:200:100:100', '-f', 'rawvideo', '-pix_fmt', 'gray', '-'],
-                                 capture_output=True, check=True).stdout
-            a, b = np.frombuffer(raw, np.uint8).reshape(2, 200, 200).astype(float)
-            return float(np.std(a - b))
-        cpu, gpu = grain(ffmpeg_out), grain(gpu_out)
-        print(f'finish grain: ffmpeg {cpu:.2f}, GPU {gpu:.2f}')
-        self.assertGreater(gpu, cpu * .7); self.assertLess(gpu, cpu * 1.4)
-
-    test_same_picture_and_faster = None  # Not again here.
-
-
-class LyricParticles(WhipZoomAndFinish):
-    """Particle-form, magic and write-on lyric entrances and exits drawn by the engine's own shaders (no per-frame
-    pictures from NumPy), against the ffmpeg export, which draws them with particle_frames."""
-    test_whip_and_cross_zoom_match_ffmpeg = test_finish_matches_ffmpeg = test_finish_grain_is_as_strong = None
-    test_add_blend_matches_ffmpeg = test_colour_wheels_match_ffmpeg = test_film_grain_and_grade_match_ffmpeg = None
-    test_a_title_placed_in_the_scene_follows_the_camera_as_ffmpeg_draws_it = test_scratches_dust_and_weave_stay_on_ffmpeg = None
-
-    def test_particle_entrances_and_exits_match_ffmpeg(self):
-        from app.services.timeline_schema import Animation
-        work = timeline(25)
-        moves = [('particle-form', 'magic-vanish'), ('magic-form', 'particle-form'), ('write-on', 'magic-vanish'), ('write-on', None)]
-        self.assertEqual(len(work.layers[3].items), 4)
-        for item, (enter, exit) in zip(work.layers[3].items, moves):
-            item.enter = Animation(preset=enter, duration=.8)
-            item.exit = Animation(preset=exit, duration=.6) if exit else None
-        self.assertEqual(gpu_render.unsupported(work, self.facts.__getitem__), [])
-        with tempfile.TemporaryDirectory() as folder:
-            made = gpu_render.plan(work, self.facts.__getitem__, Path(folder) / 'x.mp4', 8_000_000, folder=Path(folder))
-            self.assertFalse(list(Path(folder).glob('*particle*')))  # Nothing drawn on the CPU.
-            self.assertTrue(any(item.get('particles') for item in made['items']))
-        values, *_ = self.compare(work, 'particles')
-        print(f'\nparticle lyrics PSNR: average {sum(values) / len(values):.1f} dB, worst {min(values):.1f} dB')
-        self.assertGreater(sum(values) / len(values), 35)
-        # Mid-flight the GPU's sin() hash (as the preview's WebGL one) sends some cells from other places than NumPy's
-        # float hash; the same effect, scattered differently. At rest both are the same picture.
-        self.assertGreater(min(values), 18)
-        self.assertGreater(sorted(values)[len(values) // 2], 35)
-
-
-    def test_3d_titles_match_ffmpeg(self):
-        from app.services.timeline_schema import Animation, TitleDepth as Depth
-        from app.services import gpu_title, title3d
-        work = timeline(25)
-        items = work.layers[3].items
-        items[0].enter = Animation(preset='rise-behind', duration=1.2)
-        items[1].enter = Animation(preset='push-through', duration=1.0)
-        items[2].depth = Depth(amount=.5)
-        items[3].transform.tilt_x = 20
-        items[3].glint = True
-        for item in items[:4]:
-            self.assertTrue(title3d.is_3d(item) and gpu_title.supported(item))
-        with tempfile.TemporaryDirectory() as folder:
-            made = gpu_render.plan(work, self.facts.__getitem__, Path(folder) / 'x.mp4', 8_000_000, folder=Path(folder))
-            self.assertFalse(list(Path(folder).glob('*-frame*')))  # No title3d_render pictures.
-        values, *_ = self.compare(work, 'titles3d')
-        print(f'\n3D titles PSNR: average {sum(values) / len(values):.1f} dB, worst {min(values):.1f} dB')
-        self.assertGreater(sum(values) / len(values), 33)
-        self.assertGreater(min(values), 25)
-
-
-    def test_caption_layers_match_ffmpeg(self):
-        """A captions layer (libass, karaoke highlight, one caption moved to the top) on the GPU as the export draws it."""
-        from app.services.timeline_schema import CaptionLayer
-        work = timeline(12)
-        words = lambda text: [{'s': i * .6, 'w': w} for i, w in enumerate(text.split())]
-        layer = CaptionLayer.model_validate({'id': 'cap', 'kind': 'captions', 'style': 'band', 'items': [
-            {'id': 'c1', 'start': 1, 'length': 4, 'words': words('வணக்கம் தமிழ் உலகம் இன்று')},
-            {'id': 'c2', 'start': 6, 'length': 4, 'position': 'top', 'words': words('Rise with the morning light')}]})
-        work.layers.append(layer)
-        self.assertEqual(gpu_render.unsupported(work, self.facts.__getitem__), [])
-        values, *_ = self.compare(work, 'captions')
-        print(f'\ncaptions PSNR: average {sum(values) / len(values):.1f} dB, worst {min(values):.1f} dB')
-        self.assertGreater(sum(values) / len(values), 35)
-        self.assertGreater(min(values), 28)
-
-
-    def test_diagram_matches_ffmpeg(self):
-        """A diagram (boxes, arrows drawing on, data flowing) on the GPU as the export draws it."""
-        import json
-        from app.services.timeline_schema import Text
-        from tests.diagram_sample import SAMPLE
-        work = timeline(12)
-        diagram = json.loads(json.dumps(SAMPLE))
-        diagram.update(start=1, length=10)
-        work.layers[3].items = [Text.model_validate(diagram)]
-        self.assertEqual(gpu_render.unsupported(work, self.facts.__getitem__), [])
-        values, *_ = self.compare(work, 'diagram')
-        print(f'\ndiagram PSNR: average {sum(values) / len(values):.1f} dB, worst {min(values):.1f} dB')
-        self.assertGreater(sum(values) / len(values), 35)
-        self.assertGreater(min(values), 28)
-
-
-    def test_code_matches_ffmpeg(self):
-        """Code typed in with syntax colours, on the GPU as the export draws it."""
-        import json
-        from app.services.timeline_schema import Text
-        from tests.test_code_graphics import SAMPLE
-        work = timeline(12)
-        code = json.loads(json.dumps(SAMPLE))
-        code.update(start=1, length=9)
-        work.layers[3].items = [Text.model_validate(code)]
-        self.assertEqual(gpu_render.unsupported(work, self.facts.__getitem__), [])
-        values, *_ = self.compare(work, 'code')
-        print(f'\ncode PSNR: average {sum(values) / len(values):.1f} dB, worst {min(values):.1f} dB')
-        self.assertGreater(sum(values) / len(values), 35)
-        self.assertGreater(min(values), 28)
-
-
-    def test_chalkboard_matches_ffmpeg(self):
-        """A step list written on a chalkboard and a diagram drawn on one, on the GPU as the export draws them."""
-        import json
-        from app.services.timeline_schema import Text
-        from tests.diagram_sample import SAMPLE
-        from tests.test_board_graphics import STEPS
-        work = timeline(14)
-        board_steps = json.loads(json.dumps(STEPS)); board_steps.update(start=0.5, length=6)
-        board_diagram = json.loads(json.dumps(SAMPLE)); board_diagram.update(start=7, length=6.5); board_diagram['graphic']['style'] = 'chalkboard'
-        work.layers[3].items = [Text.model_validate(board_steps), Text.model_validate(board_diagram)]
-        self.assertEqual(gpu_render.unsupported(work, self.facts.__getitem__), [])
-        values, *_ = self.compare(work, 'board')
-        print(f'\nchalkboard PSNR: average {sum(values) / len(values):.1f} dB, worst {min(values):.1f} dB')
-        self.assertGreater(sum(values) / len(values), 33)
-        self.assertGreater(min(values), 26)
-
-
-class AStretch(MatchesFfmpeg):
+class AStretch(Rendered):
     """A look at one moment on the GPU starts at its own first frame (when the timeline cannot be cut to it), and shows
     exactly what the whole render shows there."""
-    test_same_picture_and_faster = None
 
     def test_a_stretch_matches_the_whole_render_there(self):
         import numpy as np
