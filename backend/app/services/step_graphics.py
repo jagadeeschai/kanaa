@@ -158,14 +158,21 @@ def _draw_steps(item, fmt, local):
     return image
 
 
+_written: dict = {}  # The last list's steps at rest (alpha), for finding the pen's tip as a line is written on.
+
+
 def _parts(item, fmt, progress) -> list:
     """One state as parts (sprite_parts): the panel, then each step shown, drawn at rest and laid on faded and slid as
-    _draw_steps lays it. Not for boards, where lines are written by a pen."""
+    _draw_steps lays it. On a board a line is written on instead (a soft clip moving right, board_graphics.write_mask)
+    with the pen, one more part, at the end of what is written so far."""
+    from app.services.board_graphics import STYLES
     times = step_states(item, fmt.fps)
     local = times[min(len(times) - 1, round(progress * (len(times) - 1)))]
     g = _geometry(item, fmt); graphic, image = g['graphic'], g['image']
+    left, top, right, bottom = g['box']; pad = g['pad']
+    board = graphic.style in STYLES
     starts = g['starts']; current = max((i for i, at in enumerate(starts) if local >= at), default=-1)
-    parts = []
+    parts, pen_at = [], None
     if image.getbbox():
         parts.append((('panel',), lambda layer: layer.alpha_composite(image), 1.0, 0, 0))
     for index, (text, at) in enumerate(zip(graphic.steps, starts)):
@@ -174,7 +181,30 @@ def _parts(item, fmt, progress) -> list:
         lit = graphic.highlight_current and index == current or graphic.style == CARDS and index == current
         def paint(layer, index=index, text=text, shown_current=(current if lit else -1)):
             _paint_step(layer, fmt, g, index, text, shown_current, 0)
-        parts.append((('step', index, lit), paint, q, round((1 - q) * g['pad']), 0))
+        if not board:
+            parts.append((('step', index, lit), paint, q, round((1 - q) * pad), 0))
+            continue
+        share = min(1, (local - at) / build_seconds(item))
+        soft = max(4, fmt.height * .01)
+        edge = left + pad + (right - pad - left - pad) * share
+        parts.append((('step', index, lit), paint, 1.0, 0, 0, None if share >= 1 else ('soft', edge, soft)))
+        if share < 1:  # Where the pen is: the last column written (as _draw_steps finds it), and the ink's middle there.
+            key = (item.model_dump_json(), fmt.width, fmt.height, index, lit)
+            if key not in _written:
+                _written.clear()
+                layer = Image.new('RGBA', image.size)
+                paint(layer)
+                _written[key] = np.asarray(layer.getchannel('A'), np.float32)
+            alpha = _written[key]
+            ramp = np.clip((edge - np.arange(alpha.shape[1], dtype=np.float32)) / max(1.0, soft), 0, 1)
+            columns = np.nonzero((alpha.max(axis=0) * ramp).astype(np.uint8) > 40)[0]
+            if len(columns):
+                tip_x = int(columns[-1])
+                column = np.nonzero((alpha[:, tip_x] * ramp[tip_x]).astype(np.uint8) > 40)[0]
+                pen_at = (float(tip_x), float(column.mean()) if len(column) else top + pad + g['row_h'] * index + g['row_h'] / 2)
+    if pen_at:
+        from app.services.diagram_graphics import pen_part
+        parts.append(pen_part(graphic.style, pen_at, fmt))
     return parts
 
 
@@ -187,6 +217,10 @@ def sprite_sheet(item, fmt, fps, total, folder, prefix) -> dict:
 
 
 def render_steps(item, fmt, progress):
+    from app.services.board_graphics import STYLES
+    if item.graphic.style in STYLES:  # On a board: drawn from the same parts the GPU engine lays (sprite_parts.on_board).
+        from app.services.sprite_parts import on_board, smooth
+        return smooth(on_board(_parts, item.graphic.style), item, fmt, progress)
     times = step_states(item, fmt.fps)
     local = times[min(len(times) - 1, round(progress * (len(times) - 1)))]
     return _smooth(_draw_steps, item, fmt, local)

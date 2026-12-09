@@ -225,32 +225,9 @@ def _render(item: Text, fmt: Format, target: Path, progress: float = 1) -> None:
         big = Format(width=fmt.width * 2, height=fmt.height * 2, fps=fmt.fps)
         image = compose(_count_parts(item, big, progress), (big.width, big.height)).convert('RGBa').resize((fmt.width, fmt.height), Image.Resampling.BOX).convert('RGBA')
     elif graphic.kind == 'lower-third':
-        name_size = max(16, round(item.size * fmt.height / 1080)); role_size = max(12, round(name_size * .58))
-        name_font = _font('Arima-Bold.ttf' if _tamil(item.text) else 'Inter-Bold.ttf', name_size)
-        role_text = graphic.role or ''
-        role_font = _font('Arima-Bold.ttf' if _tamil(role_text) else 'Inter-Bold.ttf', role_size)
-        name_box = draw.textbbox((0, 0), item.text or ' ', font=name_font)
-        role_box = draw.textbbox((0, 0), role_text, font=role_font) if role_text else (0, 0, 0, 0)
-        gap = round(name_size * .25) if role_text else 0
-        # The panel grows to fit both lines (Tamil letters reach well below the line), however small the frame.
-        pad_y = max(4, round(name_size * .3)); pad_x = max(6, round(name_size * .45))
-        text_h = (name_box[3] - name_box[1]) + gap + (role_box[3] - role_box[1])
-        panel_w = min(fmt.width - width * 4, max(round(graphic.width * fmt.width), max(name_box[2], role_box[2]) + pad_x * 2))
-        panel_h = min(fmt.height - width * 4, max(round(graphic.height * fmt.height), text_h + pad_y * 2))
-        x0 = round(graphic.to[0] * fmt.width); y0 = round(graphic.to[1] * fmt.height)
-        x0 = min(fmt.width - panel_w - width * 2, max(width * 2, x0)); y0 = min(fmt.height - panel_h - width * 2, max(width * 2, y0))
-        accent = (245, 193, 27, 255) if graphic.style == 'documentary' else colour
-        if graphic.style in ('dark-band', 'bold-colour', 'documentary'):
-            fill = (12, 15, 21, round(232 * progress)) if graphic.style == 'dark-band' else (44, 38, 18, round(240 * progress)) if graphic.style == 'documentary' else (58, 70, 180, round(240 * progress))
-            draw.rounded_rectangle((x0, y0, x0 + panel_w, y0 + panel_h), radius=max(5, round(panel_h * .08)), fill=fill)
-        line_share = min(1, progress / .34)
-        draw.line((x0, y0 + panel_h, x0 + round(panel_w * line_share), y0 + panel_h), fill=accent, width=max(width, round(fmt.height * .008)))
-        if progress > .28:
-            q = min(1, (progress - .28) / .72); slide = round((1 - q) * panel_w * .12); opacity = round(255 * q)
-            ink = (245, 193, 27, opacity) if graphic.style == 'documentary' else (255, 255, 255, opacity)
-            px = x0 + pad_x - slide; top = y0 + (panel_h - text_h) // 2
-            draw.text((px, top - name_box[1]), item.text, font=name_font, fill=ink)
-            if role_text: draw.text((px, top + name_box[3] - name_box[1] + gap - role_box[1]), role_text, font=role_font, fill=ink)
+        # Drawn from the same parts the GPU engine lays (_lower_parts), at twice the size, so preview and export agree.
+        from app.services.sprite_parts import smooth
+        image = smooth(_lower_parts, item, fmt, progress, shadow=False)
     elif graphic.kind.startswith('arrow'):
         if graphic.kind == 'arrow-curved':
             control = ((a[0] + b[0]) / 2, min(a[1], b[1]) - abs(b[0] - a[0]) * .22)
@@ -455,6 +432,55 @@ def _count_parts(item: Text, fmt: Format, progress: float) -> list:
     return parts
 
 
+def _lower_parts(item: Text, fmt: Format, progress: float) -> list:
+    """A lower third as parts (sprite_parts): the panel fading in, the accent line drawn out (cut where it has reached),
+    then the name and role sliding in."""
+    graphic = item.graphic
+    progress = min(1, max(0, progress))
+    value = item.color.lstrip('#')
+    colour = tuple(int(value[index:index + 2], 16) for index in (0, 2, 4)) + (255,)
+    width = max(2, round(graphic.line_width * fmt.height))
+    draw = ImageDraw.Draw(Image.new('RGBA', (1, 1)))
+    name_size = max(16, round(item.size * fmt.height / 1080)); role_size = max(12, round(name_size * .58))
+    name_font = _font('Arima-Bold.ttf' if _tamil(item.text) else 'Inter-Bold.ttf', name_size)
+    role_text = graphic.role or ''
+    role_font = _font('Arima-Bold.ttf' if _tamil(role_text) else 'Inter-Bold.ttf', role_size)
+    name_box = draw.textbbox((0, 0), item.text or ' ', font=name_font)
+    role_box = draw.textbbox((0, 0), role_text, font=role_font) if role_text else (0, 0, 0, 0)
+    gap = round(name_size * .25) if role_text else 0
+    # The panel grows to fit both lines (Tamil letters reach well below the line), however small the frame.
+    pad_y = max(4, round(name_size * .3)); pad_x = max(6, round(name_size * .45))
+    text_h = (name_box[3] - name_box[1]) + gap + (role_box[3] - role_box[1])
+    panel_w = min(fmt.width - width * 4, max(round(graphic.width * fmt.width), max(name_box[2], role_box[2]) + pad_x * 2))
+    panel_h = min(fmt.height - width * 4, max(round(graphic.height * fmt.height), text_h + pad_y * 2))
+    x0 = round(graphic.to[0] * fmt.width); y0 = round(graphic.to[1] * fmt.height)
+    x0 = min(fmt.width - panel_w - width * 2, max(width * 2, x0)); y0 = min(fmt.height - panel_h - width * 2, max(width * 2, y0))
+    accent = (245, 193, 27, 255) if graphic.style == 'documentary' else colour
+    parts = []
+    if graphic.style in ('dark-band', 'bold-colour', 'documentary'):
+        fill = (12, 15, 21, 232) if graphic.style == 'dark-band' else (44, 38, 18, 240) if graphic.style == 'documentary' else (58, 70, 180, 240)
+        box = (x0, y0, x0 + panel_w, y0 + panel_h)
+        parts.append((('panel',), lambda layer: ImageDraw.Draw(layer).rounded_rectangle(box, radius=max(5, round(panel_h * .08)), fill=fill), progress, 0, 0))
+    line_share = min(1, progress / .34)
+    reach = x0 + round(panel_w * line_share)
+    line_w = max(width, round(fmt.height * .008))
+    # Whole rows of the finished frame (even ones here, drawn at twice the size), so the line's edge is not left half see-through.
+    line_box = (x0, (y0 + panel_h - line_w // 2) // 2 * 2, x0 + panel_w, (y0 + panel_h + (line_w - 1) // 2) // 2 * 2 + 1)
+    parts.append((('line',), lambda layer: ImageDraw.Draw(layer).rectangle(line_box, fill=accent),
+                  1.0, 0, 0, None if line_share >= 1 else ('rect', -1e5, -1e5, reach + 1, 1e5)))
+    if progress > .28:
+        q = min(1, (progress - .28) / .72); slide = round((1 - q) * panel_w * .12)
+        ink = (245, 193, 27, 255) if graphic.style == 'documentary' else (255, 255, 255, 255)
+        px = x0 + pad_x; top = y0 + (panel_h - text_h) // 2
+        def words(layer):
+            pen = ImageDraw.Draw(layer)
+            pen.text((px, top - name_box[1]), item.text, font=name_font, fill=ink)
+            if role_text:
+                pen.text((px, top + name_box[3] - name_box[1] + gap - role_box[1]), role_text, font=role_font, fill=ink)
+        parts.append((('words',), words, q, -slide, 0))
+    return parts
+
+
 def _backlight_parts(item: Text, fmt: Format, progress: float) -> list:
     """A backlight as one part: its ellipse, hard-edged at the light's strength; the engine softens it (post 'blur')."""
     graphic = item.graphic
@@ -472,20 +498,55 @@ def backlight_blur(item: Text, fmt: Format) -> float:
     return max(4, min(graphic.width * fmt.width / 2, graphic.height * fmt.height / 2) * .4)
 
 
-SPRITE_KINDS = ('chapter-card', 'source', 'count-up')
+SPRITE_KINDS = ('diagram', 'step-list', 'code', 'chapter-card', 'source', 'count-up', 'backlight', 'lower-third', 'timeline-bar',
+                'bar-chart', 'line-chart', 'pie-chart')
+SHADOWED = ('diagram', 'step-list', 'code', 'source', 'timeline-bar', 'bar-chart', 'line-chart', 'pie-chart')  # Drawn through _smooth.
+
+
+def _parts_for(kind: str):
+    if kind == 'diagram':
+        from app.services.diagram_graphics import _parts
+    elif kind == 'step-list':
+        from app.services.step_graphics import _parts
+    elif kind == 'code':
+        from app.services.code_graphics import _parts
+    elif kind == 'timeline-bar':
+        from app.services.timeline_graphics import _parts
+    elif kind in ('bar-chart', 'line-chart', 'pie-chart'):
+        from app.services.chart_graphics import CHART_PARTS
+        _parts = CHART_PARTS[kind]
+    else:
+        _parts = {'chapter-card': _chapter_parts, 'count-up': _count_parts, 'source': _source_parts, 'backlight': _backlight_parts,
+                  'lower-third': _lower_parts}[kind]
+    return _parts
 
 
 def sprite_sheet(item: Text, fmt: Format, fps: int, total: int, folder: Path, prefix: str) -> dict:
-    """The GPU engine's chapter card or source note (sprite_parts.sheet): each piece drawn once, laid per frame on the GPU."""
-    from app.services.sprite_parts import sheet
+    """The GPU engine's graphic (sprite_parts.sheet): each distinct piece drawn once as a small sprite, laid per frame on
+    the GPU, with what goes over the whole graphic: a backlight's softening, neon's glow, the clean style's shadow, or on
+    a board the chalk's grain and the board itself under it."""
+    from app.services.board_graphics import STYLES
+    from app.services.sprite_parts import board_post, on_board, sheet
     item = _clocked(item)
-    if item.graphic.kind == 'backlight':
+    graphic = item.graphic
+    parts = _parts_for(graphic.kind)
+    count, at = state_count, state_at
+    post = {}
+    if graphic.kind == 'backlight':
         # Without a reveal the light is one still picture (as render_text_image draws it); with one it comes up.
-        revealed = item.enter and item.enter.preset == 'reveal'
-        count, at = (state_count, state_at) if revealed else (lambda item, fps: 2, lambda item, local, fps=24: 1)
-        return sheet(item, fmt, fps, total, folder, prefix, _backlight_parts, count, at, {'blur': backlight_blur(item, fmt)})
-    parts = {'chapter-card': _chapter_parts, 'count-up': _count_parts}.get(item.graphic.kind, _source_parts)
-    post = {'glow': max(3, max(2, round(item.graphic.line_width * fmt.height)) * 1.6)} if item.graphic.style == 'neon' else None
-    if item.graphic.kind == 'source' and item.graphic.style == 'clean':
-        post = {'shadow': [max(1, fmt.height * .0018), max(2, fmt.height * .006)]}
-    return sheet(item, fmt, fps, total, folder, prefix, parts, state_count, state_at, post)
+        if not (item.enter and item.enter.preset == 'reveal'):
+            count, at = (lambda item, fps: 2), (lambda item, local, fps=24: 1)
+        post['blur'] = backlight_blur(item, fmt)
+    if graphic.style in STYLES:
+        parts = on_board(parts, graphic.style)
+        post.update(board_post(item, fmt, folder, prefix))
+    elif graphic.style == 'neon':
+        post['glow'] = max(3, max(2, round(graphic.line_width * fmt.height)) * 1.6)
+    elif graphic.style == 'clean' and graphic.kind in SHADOWED:
+        post['shadow'] = [max(1, fmt.height * .0018), max(2, fmt.height * .006)]
+    return sheet(item, fmt, fps, total, folder, prefix, parts, count, at, post or None)
+
+
+def on_sprites(item: Text) -> bool:
+    """Whether the GPU engine lays this graphic from sprites (sprite_sheet) rather than whole pictures."""
+    return bool(item.graphic and item.graphic.kind in SPRITE_KINDS)

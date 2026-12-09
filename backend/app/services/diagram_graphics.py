@@ -594,13 +594,17 @@ def _wrap_fixed(draw, text: str, size: int, width: float, weight: str = 'semi'):
 
 def render_diagram(item: Text, fmt: Format, progress: float) -> Image.Image:
     from app.services.board_graphics import STYLES
-    return _smooth(_draw if item.graphic.style in STYLES else _draw_parts, item, fmt, progress)
+    if item.graphic.style in STYLES:  # On a board: drawn from the same parts in handwriting (sprite_parts.on_board).
+        from app.services.sprite_parts import on_board, smooth
+        return smooth(on_board(_parts, item.graphic.style), item, fmt, progress)
+    return _smooth(_draw_parts, item, fmt, progress)
 
 
 # Parts: a diagram state as a list of layers (a boundary, an arrow as far as it has drawn, its dots, a box, a reveal's
 # mark, an arrow's word), each drawn at rest and then laid on with a strength and an offset. The CPU picture composites
 # them here; the GPU engine gets each distinct layer once as a small sprite (sprite_sheet) and lays them per frame, so the
-# export never redraws a whole picture per state. Board styles keep _draw (their pen and wobble are drawn per state).
+# export never redraws a whole picture per state. On a board the boxes are outlined by hand, the arrows wobble, their
+# words sit above them without a backing and the pen is one more part, moved to where the arrow being drawn has reached.
 Part = tuple  # (key, paint(layer), strength, dx, dy)
 
 
@@ -617,8 +621,11 @@ def _parts(item: Text, fmt: Format, progress: float) -> list:
     hue = {n.id: colour_of(index, n.color) for index, n in enumerate(graphic.diagram_nodes or [])}
     rects = {n.id: (left + (n.x - n.w / 2) * width_px, top + (n.y - n.h / 2) * height_px,
                     left + (n.x + n.w / 2) * width_px, top + (n.y + n.h / 2) * height_px) for n in nodes.values()}
-    fill = (30, 34, 44, 240) if not panel else (min(255, panel[0] + 30), min(255, panel[1] + 30), min(255, panel[2] + 36), 248)
-    words, quiet = (255, 255, 255, 255), (205, 210, 220, 255)
+    from app.services.board_graphics import STYLES
+    board = graphic.style in STYLES
+    fill = (0, 0, 0, 0) if board else (30, 34, 44, 240) if not panel else (min(255, panel[0] + 30), min(255, panel[1] + 30), min(255, panel[2] + 36), 248)
+    words = main if board else (255, 255, 255, 255)
+    quiet = main[:3] + (190,) if board else (205, 210, 220, 255)
     parts = []
     if panel:
         box, radius = (left, top, right, bottom), max(5, (bottom - top) // 24)
@@ -682,6 +689,11 @@ def _parts(item: Text, fmt: Format, progress: float) -> list:
                 while at < reach:
                     pen.line(_slice(path, at, min(reach, at + dash)), fill=colour, width=line)
                     at += dash * 2
+            elif board:
+                from app.services.explainer_graphics import _wobble
+                count = max(12, len(path) * 8)
+                points = [_at(path, reach * k / count) for k in range(count + 1)]
+                pen.line(_wobble([(round(x), round(y)) for x, y in points], max(1.2, line * .35)), fill=colour, width=line, joint='curve')
             else:
                 pen.line(_slice(path, 0, reach), fill=colour, width=line, joint='curve')
             if drawn > 0.92:
@@ -707,8 +719,10 @@ def _parts(item: Text, fmt: Format, progress: float) -> list:
                 font, box, text = _fit(pen, edge.label, max(small, round(fmt.height * 0.022)), width_px * 0.4, fmt.height * 0.05, small, 'semi')
                 tw, th = box[2] - box[0], box[3] - box[1]
                 pad = max(4, round(fmt.height * 0.006))
-                pen.rounded_rectangle((mid[0] - tw / 2 - pad, mid[1] - th / 2 - pad, mid[0] + tw / 2 + pad, mid[1] + th / 2 + pad), radius=pad, fill=(12, 14, 18, 225), outline=(hue[edge.target] + (220,)) if cards else None, width=max(1, line // 2))
-                pen.text((mid[0] - tw / 2 - box[0], mid[1] - th / 2 - box[1]), text, font=font, fill=(255, 255, 255, 255))
+                if not board:
+                    pen.rounded_rectangle((mid[0] - tw / 2 - pad, mid[1] - th / 2 - pad, mid[0] + tw / 2 + pad, mid[1] + th / 2 + pad), radius=pad, fill=(12, 14, 18, 225), outline=(hue[edge.target] + (220,)) if cards else None, width=max(1, line // 2))
+                lift = th * .9 if board else 0  # On a board the words sit just above the line.
+                pen.text((mid[0] - tw / 2 - box[0], mid[1] - th / 2 - box[1] - lift), text, font=font, fill=words if board else (255, 255, 255, 255))
             labels.append((('label', index), paint_label, min(1.0, (amount - 0.6) / 0.4) * factor, 0, 0))
     # As _draw: the arrows at full strength first, then the dimmed ones over them, grouped by how dim.
     parts += lines + sorted(dimmed, key=lambda p: [round(d[2], 3) for d in dimmed].index(round(p[2], 3)))
@@ -731,14 +745,31 @@ def _parts(item: Text, fmt: Format, progress: float) -> list:
         current = node.step == step
         mix = r if node.resolve == 'right' else 0.0
         def paint(layer, node=node, rect=rest, current=current, mix=mix, wrong=wrong, right=right):
-            _node(layer, node, rect, current, mix, wrong, right, hue[node.id], cards, fill, main, accent, words, quiet, line, small, fmt)
+            _node(layer, node, rect, current, mix, wrong, right, hue[node.id], cards, fill, main, accent, words, quiet, line, small, fmt, board=board)
         parts.append((('node', node.id, current, mix, wrong, right), paint, strength, shift, lift))
         if node.resolve and r > 0:
             def mark(layer, node=node, rect=rest, current=current, mix=mix, wrong=wrong, right=right):
-                reason = (lambda target: _node(target, node, rect, current, mix, wrong, right, hue[node.id], cards, fill, main, accent, words, quiet, line, small, fmt, reason_only=True)) if wrong and node.resolve_note else None
+                reason = (lambda target: _node(target, node, rect, current, mix, wrong, right, hue[node.id], cards, fill, main, accent, words, quiet, line, small, fmt, reason_only=True, board=board)) if wrong and node.resolve_note else None
                 _mark(layer, node, rect, fmt, small, reason)
             parts.append((('mark', node.id, current, mix, wrong), mark, r * amount * bright(node.step, {node.id}) ** 0.5, shift, lift))
-    return parts + labels
+    parts += labels
+    if board:  # The chalk stick or marker at the tip of the arrow being drawn, drawn once and moved there.
+        for edge in graphic.diagram_edges or []:
+            amount = shown(edge.step)
+            if 0 < amount < 1:
+                path = _route(rects[edge.source], rects[edge.target], edge.route == 'elbow')
+                parts.append(pen_part(graphic.style, _at(path, _length(path) * amount), fmt))
+                break
+    return parts
+
+
+def pen_part(style: str, tip, fmt: Format):
+    """board_graphics.pen as a part: drawn at a fixed spot and moved to `tip` in whole pixels of the finished frame
+    (even ones here, drawn at twice the size), so the GPU reuses one sprite wherever the pen goes."""
+    from app.services.board_graphics import pen
+    home = fmt.width // 4 * 2, fmt.height // 4 * 2
+    dx, dy = round((tip[0] - home[0]) / 2) * 2, round((tip[1] - home[1]) / 2) * 2
+    return (('pen', style, home), lambda layer: pen(layer, style, home, fmt.height), 1.0, dx, dy)
 
 
 def _draw_parts(item: Text, fmt: Format, progress: float) -> Image.Image:
@@ -747,7 +778,7 @@ def _draw_parts(item: Text, fmt: Format, progress: float) -> Image.Image:
     return compose(_parts(item, fmt, progress), (fmt.width, fmt.height))
 
 
-def _node(target, node, rect, current, mix, wrong, right, hue, cards, fill, main, accent, words, quiet, line, small, fmt, reason_only=False):
+def _node(target, node, rect, current, mix, wrong, right, hue, cards, fill, main, accent, words, quiet, line, small, fmt, reason_only=False, board=False):
     """One box at rest, as _draw draws it. A ruled-out box's reason is drawn apart (reason_only), with its mark over the
     faded box: then the box itself goes to a scratch layer and only the reason to `target`."""
     layer = Image.new('RGBA', target.size) if reason_only else target
@@ -766,6 +797,15 @@ def _node(target, node, rect, current, mix, wrong, right, hue, cards, fill, main
         pen = ImageDraw.Draw(layer)
     else:
         _shape(pen, node if not tile else node.model_copy(update={'shape': 'round'}), rect, fill, outline, max(2, round(line * 0.9)))
+    if board and node.shape in ('box', 'round', 'tile'):
+        # The outline redrawn by hand (a slight wobble) in place of the clean one, as _draw does.
+        from app.services.explainer_graphics import _wobble
+        layer.paste((0, 0, 0, 0), (0, 0, layer.width, layer.height))
+        x0, y0, x1, y1 = rect
+        ring = [(x0 + (x1 - x0) * k / 10, y0) for k in range(11)] + [(x1, y0 + (y1 - y0) * k / 6) for k in range(1, 7)] + \
+               [(x1 - (x1 - x0) * k / 10, y1) for k in range(1, 11)] + [(x0, y1 - (y1 - y0) * k / 6) for k in range(1, 7)]
+        pen = ImageDraw.Draw(layer)
+        pen.line(_wobble([(round(x), round(y)) for x, y in ring], max(1.2, line * .4)), fill=outline, width=max(2, round(line * 0.9)), joint='curve')
     inner_w = (rect[2] - rect[0]) * (0.62 if node.shape == 'person' and not cards else 0.86)
     inner_x = rect[0] + (rect[2] - rect[0]) * (0.34 if node.shape == 'person' and not cards else 0.07)
     box_h = rect[3] - rect[1]

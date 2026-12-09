@@ -68,11 +68,13 @@ struct AssTitle: Decodable {
 }
 
 struct Sprites: Decodable {
-    struct Post: Decodable { let shadow: [Double]?; let glow: Double?; let blur: Double? }
+    struct Post: Decodable { let shadow: [Double]?; let glow: Double?; let blur: Double?; let chalk: String?; let board: String? }
     let paths: [String]
     let origins: [[Double]]  // Each sprite's top left in the frame (pixels, y down).
-    let states: [[[Double]]]  // Per state, bottom to top: [sprite, strength, dx, dy, clip x (-1: none)].
-    let post: Post?  // Over the whole graphic: the clean style's shadow (chart_graphics.shadowed), neon's glow, or a backlight's softening blur.
+    let states: [[[Double]]]  // Per state, bottom to top: [sprite, strength, dx, dy, clip x (-1: none)], and optionally
+                              // [mode, a, b, c, d]: 1 a rect clip, 2 written on to a soft edge, 3 a sweep (sprite_parts._encoded).
+    let post: Post?  // Over the whole graphic: a backlight's softening blur, neon's glow, the clean style's shadow (chart_graphics.shadowed);
+                     // on a board the chalk's grain and the board under it (sprite_parts.board_post).
 }
 
 // The clean style's shadow (chart_graphics.shadowed): black, as opaque as the tighter or the softer blur of the ink.
@@ -781,6 +783,25 @@ func musicBars(_ bars: MusicBars, _ k: Int) -> CIImage {
 }
 
 var spriteSheets: [Int: [CIImage]] = [:]
+var spriteBoards: [Int: (chalk: CIImage?, board: CIImage)] = [:]
+
+// A sprite cut as sprite_parts._clipped cuts it, in frame pixels (y down, pixel centres): mode 2 written on up to
+// v.x with a soft edge v.y wide (board_graphics.write_mask, sampled as the CPU's twice-size columns average); mode 3
+// only what lies within v.w degrees clockwise of v.z about (v.x, v.y), as Pillow's pieslice measures angles.
+let spriteCutKernel = CIKernel(source: """
+kernel vec4 spriteCut(sampler image, float mode, vec4 v, float height) {
+    vec2 d = destCoord();
+    vec4 p = sample(image, samplerCoord(image));
+    if (mode < 2.5) { return p * clamp((v.x + 0.25 - d.x) / max(0.5, v.y), 0.0, 1.0); }
+    float a = degrees(atan(height - d.y - v.y, d.x - v.x));
+    return mod(a - v.z, 360.0) <= v.w ? p : vec4(0.0);
+}
+""")!
+
+// The chalk's grain: the ink (premultiplied) times a fixed grey picture, as board_graphics.lay multiplies its alpha.
+let chalkKernel = CIColorKernel(source: """
+kernel vec4 chalk(__sample ink, __sample grain) { return ink * grain.r; }
+""")!
 
 /// One state of a sprite diagram: its sprites laid bottom to top on a clear frame, each at its strength and offset.
 /// Pillow's GaussianBlur (three box blurs, edges extended), so a very soft light fades out at the frame's edges as
@@ -941,12 +962,23 @@ func laidSprites(_ index: Int, _ sheet: Sprites, _ state: Int) -> CIImage {
         if part.count > 4 && part[4] >= 0 {  // Words being typed: only what lies left of the cut (frame pixels, before the move).
             placed = placed.cropped(to: CGRect(x: -1e6, y: -1e6, width: 1e6 + part[4] + part[2], height: 2e6))
         }
+        if part.count > 9 {
+            let mode = part[5], dx = part[2], dy = part[3]
+            if mode == 1 {  // Only what lies inside a rectangle (left, top, right, bottom).
+                placed = placed.cropped(to: CGRect(x: part[6] + dx, y: Double(H) - part[9] - dy, width: max(0, part[8] - part[6]), height: max(0, part[9] - part[7])))
+            } else {
+                let v = mode == 2 ? CIVector(x: part[6] + dx, y: part[7], z: 0, w: 0) : CIVector(x: part[6] + dx, y: part[7] + dy, z: part[8], w: part[9])
+                let extent = placed.extent
+                placed = spriteCutKernel.apply(extent: extent, roiCallback: { _, rect in rect }, arguments: [placed, mode, v, Double(H)])!
+            }
+        }
         canvas = weighted(placed, part[1]).composited(over: canvas)
     }
     canvas = canvas.cropped(to: frameRect)
     if let radius = sheet.post?.blur {
         canvas = boxGaussian(canvas, radius)
-    } else if let radius = sheet.post?.glow {
+    }
+    if let radius = sheet.post?.glow {  // A neon backlight is softened first, then glows.
         let glow = canvas.clampedToExtent().applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: radius]).cropped(to: frameRect)
         canvas = canvas.composited(over: glow)
     } else if let radii = sheet.post?.shadow {
@@ -954,6 +986,20 @@ func laidSprites(_ index: Int, _ sheet: Sprites, _ state: Int) -> CIImage {
         let tight = grown.clampedToExtent().applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: radii[0]]).cropped(to: frameRect)
         let soft = canvas.clampedToExtent().applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: radii[1]]).cropped(to: frameRect)
         canvas = canvas.composited(over: shadeKernel.apply(extent: frameRect, arguments: [tight, soft])!)
+    }
+    if let boardPath = sheet.post?.board {
+        if spriteBoards[index] == nil {
+            let read = { (path: String) -> CIImage in
+                guard let picture = CIImage(contentsOf: URL(fileURLWithPath: path), options: [.colorSpace: NSNull()]) else { fail("Could not read \(path)") }
+                return picture
+            }
+            spriteBoards[index] = (sheet.post!.chalk.map(read), read(boardPath))
+        }
+        let (grain, board) = spriteBoards[index]!
+        if let grain = grain {
+            canvas = chalkKernel.apply(extent: frameRect, arguments: [canvas, grain])!
+        }
+        canvas = canvas.composited(over: board).cropped(to: frameRect)
     }
     return canvas
 }
