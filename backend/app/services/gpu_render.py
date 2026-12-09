@@ -6,8 +6,8 @@ every item, its source and, frame by frame, where it sits, how big and how see-t
 maths as the ffmpeg export (timeline_schema.value_at, shared_fit, OPACITY_SPAN), so the two agree.
 
 What it draws today: pictures and videos on video layers, and titles (drawn by the export's own title renderer, karaoke
-included), with moves, size and opacity (keyframed or not), fade entrances and exits, and crossfade, cross-blur, dip
-and flash transitions. Anything else is listed by `unsupported` and that export stays with ffmpeg. Coverage grows effect
+included), with moves, size and opacity (keyframed or not), fade entrances and exits, and every transition (the moving
+ones planned by gpu_transitions.py). Anything else is listed by `unsupported` and that export stays with ffmpeg. Coverage grows effect
 by effect, each checked frame by frame against the ffmpeg export (tests/test_gpu_render.py).
 """
 from __future__ import annotations
@@ -29,7 +29,10 @@ DEFAULT_ADJUST = {'rotation': 0, 'flip_horizontal': False, 'flip_vertical': Fals
 EFFECTS = ('old_film', 'signal_damage', 'lens_surface', 'colour_splash', 'beat_pulse', 'tone_grade', 'mirror', 'zoom_blur', 'tilt_shift', 'echo',
            'freeze', 'reverse', 'ramp', 'cutout', 'shape', 'focus_pull')
 BLENDS = ('normal', 'screen', 'add', 'multiply', 'overlay', 'darken', 'lighten')  # compositeLayer / blendModeKernel.
-TRANSITIONS = {'crossfade', 'cross-blur', 'dip', 'flash', 'light-wipe', 'split', 'split-screen', 'whip', 'cross-zoom'}  # Drawn so far: a mix of the two pictures and a fill colour, blurred for cross-blur.
+TRANSITIONS = {'crossfade', 'cross-blur', 'dip', 'flash', 'light-wipe', 'split', 'split-screen', 'whip', 'cross-zoom',
+               # Moving pixels (gpu_transitions.py): pieces laid by movedTransition, or zoom, circles and ripple per pixel.
+               'wipe', 'slide', 'zoom', 'circle-open', 'circle-close', 'spin-in', 'spin-out', 'doorway', 'puzzle-left', 'puzzle-right',
+               'mosaic', 'ripple', 'cube', 'swap', 'page-curl-left', 'page-curl-right'}
 
 
 def unsupported(timeline: Timeline, media: Callable[[int], MediaFacts]) -> list[str]:
@@ -564,7 +567,9 @@ def _transition(transition, frames: int, height: int, width: int = 1920) -> dict
     if kind == 'split-screen':
         from app.services.split_screen import parts
         screen = [parts(k / frames, transition.direction, width, height) for k in range(frames)]
-    return {'slide': slide, 'zoom': zoom, 'screen': screen, 'split': split, 'split_shadow': max(2, round(height*.012)) if kind == 'split' and transition.split_style == 'shadow' else 0, 'kind': kind, 'frames': frames, 'weights': weights, 'blur': blur, 'fill': [int(colour[k:k + 2], 16) / 255 for k in (1, 3, 5)]}
+    from app.services import gpu_transitions
+    moved = gpu_transitions.plan(transition, frames, width, height) if kind in gpu_transitions.KINDS else {}
+    return {**moved, 'slide': slide, 'zoom': zoom, 'screen': screen, 'split': split, 'split_shadow': max(2, round(height*.012)) if kind == 'split' and transition.split_style == 'shadow' else 0, 'kind': kind, 'frames': frames, 'weights': weights, 'blur': blur, 'fill': [int(colour[k:k + 2], 16) / 255 for k in (1, 3, 5)]}
 
 
 def plan(timeline: Timeline, media: Callable[[int], MediaFacts], output: Path, bitrate: int, folder: Path | None = None, masks=None, until: float | None = None, since: float = 0.0) -> dict:

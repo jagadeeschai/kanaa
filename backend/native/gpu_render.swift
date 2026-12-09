@@ -300,6 +300,8 @@ struct Transition: Decodable {
     let weights: [[Double]]  // Per frame: the item before, this item, the fill colour.
     let blur: [Double]  // Per frame: Gaussian blur of the mix, in pixels (cross blur), or 0.
     let fill: [Double]  // RGB, 0...1.
+    let ops: [[[Double]]]?  // Moving transitions laid from pieces, per frame (gpu_transitions.py, movedTransition).
+    let shape: [Double]?  // Ripple: height share in pixels, waves, speed, half diagonal (gpu_transitions.plan).
 }
 
 /// The cinematic finish (finish_service.py), over everything before the first caption.
@@ -2001,6 +2003,97 @@ func laid(_ shown: CIImage, over frame: CIImage, _ item: Item) -> CIImage {
     }
     if let c = item.composite { return compositeLayer(compositedClip(shown, over: frame, c), over: frame, mode: item.blend) }
     return compositeLayer(shown, over: frame, mode: item.blend)
+
+// Moving transitions (gpu_transitions.py), as the ffmpeg export draws them: xfade's zoomin, circleopen and circleclose
+// and moving_transitions' ripple per pixel; everything else (wipes, slides, spins, doors, puzzle, mosaic, cube, swap,
+// page turns) laid from pieces of the two clips. Pixels are counted from the top left as ffmpeg counts them.
+let movedKinds: Set<String> = ["wipe", "slide", "zoom", "circle-open", "circle-close", "spin-in", "spin-out", "doorway", "puzzle-left",
+                               "puzzle-right", "mosaic", "ripple", "cube", "swap", "page-curl-left", "page-curl-right"]
+let xfadeZoomKernel = CIKernel(source: """
+kernel vec4 xfadeZoom(sampler a, sampler b, float W, float H, float p) {
+    vec2 d = destCoord();
+    float x = floor(d.x), y = H - 1.0 - floor(d.y);
+    float zf = smoothstep(0.5, 1.0, p), s = smoothstep(0.0, 0.5, p);
+    float u = zf * (x / W - 0.5) + 0.5, v = zf * (y / H - 0.5) + 0.5;
+    float iu = clamp(ceil(u * (W - 1.0)), 0.0, W - 1.0), iv = clamp(ceil(v * (H - 1.0)), 0.0, H - 1.0);
+    vec4 za = sample(a, samplerTransform(a, vec2(iu + 0.5, H - 1.0 - iv + 0.5)));
+    return za * s + sample(b, samplerCoord(b)) * (1.0 - s);
+}
+""")!
+let xfadeCircleKernel = CIColorKernel(source: """
+kernel vec4 xfadeCircle(__sample a, __sample b, float W, float H, float P, float closing) {
+    vec2 d = destCoord();
+    float x = floor(d.x), y = H - 1.0 - floor(d.y);
+    vec2 middle = floor(vec2(W, H) * 0.5);
+    float r = length(vec2(x, y) - middle) / length(middle);
+    float t = clamp(closing > 0.5 ? 1.0 - r + P : r + P, 0.0, 1.0);
+    float wa = t * t * (3.0 - 2.0 * t);
+    return a * wa + b * (1.0 - wa);
+}
+""")!
+// moving_transitions.ripple: both clips read through rings travelling out from the middle (displace moves whole pixels,
+// blank past the frame), then faded across.
+let rippleKernel = CIKernel(source: """
+vec4 shifted(sampler s, float x, float y, float W, float H) {
+    if (x < 0.0 || y < 0.0 || x > W - 1.0 || y > H - 1.0) return vec4(0.0);
+    return sample(s, samplerTransform(s, vec2(x + 0.5, H - 1.0 - y + 0.5)));
+}
+kernel vec4 ripple(sampler a, sampler b, vec4 frame, vec4 wave, float wa) {
+    vec2 d = destCoord();
+    float W = frame.x, H = frame.y, q = frame.z;
+    float x = floor(d.x), y = H - 1.0 - floor(d.y);
+    vec2 from = vec2(x, y) - vec2(W, H) * 0.5;
+    float reach = length(from);
+    float shift = wave.x * sin(3.14159265359 * q) * sin(wave.y * 6.28318530718 * reach / wave.w - q * wave.z);
+    vec2 by = floor(from / max(reach, 1.0) * shift + 0.5);
+    return shifted(a, x + by.x, y + by.y, W, H) * wa + shifted(b, x + by.x, y + by.y, W, H) * (1.0 - wa);
+}
+""")!
+
+/// One frame of a moving transition from the clip before (`a`) and this clip (`b`), or nil when `mix` is not one.
+func movedTransition(_ mix: Transition, _ k: Int, _ a: CIImage, _ b: CIImage) -> CIImage? {
+    let p = 1 - Double(k) / Double(mix.frames), q = Double(k) / Double(mix.frames)
+    let w = Double(W), h = Double(H)
+    let whole: (CGRect) -> CGRect = { $0.insetBy(dx: -4 * w, dy: -4 * h) }
+    switch mix.kind {
+    case "zoom":
+        return xfadeZoomKernel.apply(extent: frameRect, roiCallback: { _, rect in whole(rect) }, arguments: [a.cropped(to: frameRect), b.cropped(to: frameRect), w, h, p])
+    case "circle-open", "circle-close":
+        return xfadeCircleKernel.apply(extent: frameRect, arguments: [a, b, w, h, (p - 0.5) * 3, mix.kind == "circle-close" ? 1.0 : 0.0])
+    case "ripple":
+        guard let wave = mix.shape else { return nil }
+        return rippleKernel.apply(extent: frameRect, roiCallback: { _, rect in whole(rect) }, arguments: [
+            a.cropped(to: frameRect), b.cropped(to: frameRect), CIVector(x: w, y: h, z: q, w: 0),
+            CIVector(x: wave[0], y: wave[1], z: wave[2], w: wave[3]), mix.weights[k][0]])
+    default:
+        guard let ops = mix.ops, k < ops.count else { return nil }
+        var layer = CIImage(color: .clear).cropped(to: frameRect)
+        for op in ops[k] {
+            let crop = CGRect(x: op[1], y: h - op[2] - op[4], width: op[3], height: op[4])
+            var piece = (op[0] < 0.5 ? a : b).cropped(to: crop)
+            let at = (0..<4).map { CGPoint(x: op[5 + 2 * $0], y: h - op[6 + 2 * $0]) }  // top left, top right, bottom left, bottom right
+            if at[0].y == at[1].y, at[2].y == at[3].y, at[0].x == at[2].x, at[1].x == at[3].x {
+                // A rectangle (mirrored when its right side lands left): moved and scaled, no perspective.
+                let sx = (at[1].x - at[0].x) / crop.width, sy = (at[0].y - at[2].y) / crop.height
+                piece = piece.transformed(by: CGAffineTransform(a: sx, b: 0, c: 0, d: sy, tx: at[0].x - crop.minX * sx, ty: at[0].y - crop.maxY * sy))
+            } else {
+                piece = piece.applyingFilter("CIPerspectiveTransform", parameters: [
+                    "inputTopLeft": CIVector(cgPoint: at[0]), "inputTopRight": CIVector(cgPoint: at[1]),
+                    "inputBottomLeft": CIVector(cgPoint: at[2]), "inputBottomRight": CIVector(cgPoint: at[3])])
+            }
+            if op[17] != 1 || op[18] != 0 {
+                // The page's back: value · show + add (lutrgb), alpha kept.
+                piece = piece.applyingFilter("CIColorMatrix", parameters: [
+                    "inputRVector": CIVector(x: op[17], y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: op[17], z: 0, w: 0),
+                    "inputBVector": CIVector(x: 0, y: 0, z: op[17], w: 0), "inputBiasVector": CIVector(x: op[18], y: op[18], z: op[18], w: 0)])
+                    .applyingFilter("CIColorClamp")
+            }
+            let shown = CGRect(x: op[13], y: h - op[16], width: op[14] - op[13], height: op[16] - op[15]).intersection(frameRect)
+            if shown.isEmpty { continue }
+            layer = piece.cropped(to: shown).composited(over: layer)
+        }
+        return layer.cropped(to: frameRect)
+    }
 }
 
 func drawFrame(_ f: Int) {
@@ -2059,6 +2152,8 @@ func drawFrame(_ f: Int) {
                 // Into the old clip and out of the new, each streaked, faded across (moving_transitions.cross_zoom).
                 let z = sizes[k]
                 layer = weighted(streaked(a, z[0], z[2]), w[0]).applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: weighted(streaked(b, z[1], z[2]), w[1])])
+            } else if movedKinds.contains(mix.kind ?? ""), let a = posed(index - 1, f - before.start), let b = posed(index, k), let moved = movedTransition(mix, k, a, b) {
+                layer = moved
             } else if mix.kind == "light-wipe", let a = posed(index - 1, f - before.start), let b = posed(index, k) {
                 guard let kernel = lightWipeKernel, let wiped = kernel.apply(extent: frameRect, arguments: [a, b, Double(plan.width), Double(plan.height), Double(k)/Double(mix.frames)]) else {
                     fatalError("Could not draw the light wipe; use the FFmpeg fallback")
