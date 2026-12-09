@@ -257,7 +257,7 @@ def old_film_filters(effect, canvas: tuple[int, int]) -> list[str]:
         edge_y = max(2, round(H * .004 * effect.weave * strength))
         filters.extend([
             f"crop={W - edge_x * 2}:{H - edge_y * 2}:x='{edge_x}+sin(t*19)*{edge_x}':y='{edge_y}+sin(t*13)*{edge_y}'",
-            f'scale={W}:{H}:flags=bicubic',
+            f'scale={W}:{H}:flags=bicubic', 'setsar=1',  # Scaling a crop back up would leave non-square pixels, which concat refuses.
         ])
     return filters
 
@@ -275,7 +275,7 @@ def signal_damage_filters(effect, canvas: tuple[int, int]) -> list[str]:
     if effect.jitter > 0:
         edge = max(2, round(W * .025 * effect.jitter * amount))
         rate = 29 if effect.mode == 'glitch' else 13
-        filters.extend([f"crop={W - edge * 2}:{H}:x='{edge}+sin(t*{rate})*{edge}':y=0", f'scale={W}:{H}:flags=bicubic'])
+        filters.extend([f"crop={W - edge * 2}:{H}:x='{edge}+sin(t*{rate})*{edge}':y=0", f'scale={W}:{H}:flags=bicubic', 'setsar=1'])
     if effect.scanlines > 0:
         alpha = effect.scanlines * amount * (.20 if effect.mode == 'vhs' else .11)
         spacing = 3 if effect.mode == 'vhs' else 5
@@ -447,7 +447,7 @@ def tone_grade_filters(effect, tag: str) -> list[str]:
     else:
         # out = own + k*tint(brightness), stored around 128 so it can darken as well as lighten.
         table = {c: f'128+255*{k:.5f}*({(s - .5) * .55:.5f}*(1-{t})*(1-{t})+{(h - .5) * .55:.5f}*{t}*{t})' for c, s, h in zip('rgb', shadow, highlight)}
-        combine = 'A+B-128'
+        combine = 'clip(A+B-128,0,255)'  # blend's expression wraps past 255 rather than clipping, as the preview clips.
     g = f'{tag}_tg'
     lut = 'lutrgb=' + ':'.join(f"{c}='{table[c]}'" for c in 'rgb')
     # gbrap's planes are g, b, r, a: the first three are colour, the fourth is left alone.
@@ -461,7 +461,8 @@ def echo_filter(effect) -> str | None:
     if effect.mode == 'smear':
         return f'lagfun=decay={effect.decay:.3f}'
     weights = ' '.join(f'{effect.decay ** i:.4f}' for i in reversed(range(effect.trails)))  # Oldest first, newest strongest.
-    return f"tmix=frames={effect.trails}:weights='{weights}'"
+    # tmix drops the frames' colour tags, which then turned BT.709 video into BT.601 colours (too saturated): put them back.
+    return f"tmix=frames={effect.trails}:weights='{weights}',{TAG_BT709}"
 
 
 def color_filter(facts: MediaFacts) -> str:

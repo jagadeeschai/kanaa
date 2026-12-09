@@ -26,6 +26,9 @@ from app.services.timeline_schema import Timeline, clip_frames, value_at
 SOURCE = Path(__file__).resolve().parents[2] / 'native' / 'gpu_render.swift'
 FADES = {'fade', 'slide-up', 'slide-down', 'slide-left', 'slide-right', 'zoom', 'pop', 'blur', 'bounce', 'ground-rise', 'blast', 'magic-form', 'magic-vanish', 'particle-form', 'fly-through', 'rapid-zoom', 'write-on'}
 DEFAULT_ADJUST = {'rotation': 0, 'flip_horizontal': False, 'flip_vertical': False, 'brightness': 1, 'contrast': 1, 'saturation': 1, 'gamma': 1, 'temperature': 1, 'tint': 1, 'fade': 0}
+# Drawn by the engine: the stylised ones in gpu_fx (stylised in gpu_render.swift), the rest in the clip's own path.
+DRAWN = ('beat_pulse', 'zoom_blur', 'old_film', 'freeze', 'ramp', 'signal_damage', 'lens_surface', 'colour_splash', 'tone_grade', 'mirror',
+         'tilt_shift', 'echo')
 EFFECTS = ('old_film', 'signal_damage', 'lens_surface', 'colour_splash', 'beat_pulse', 'tone_grade', 'mirror', 'zoom_blur', 'tilt_shift', 'echo',
            'freeze', 'reverse', 'ramp', 'cutout', 'shape', 'focus_pull')
 BLENDS = ('normal', 'screen', 'add', 'multiply', 'overlay', 'darken', 'lighten')  # compositeLayer / blendModeKernel.
@@ -59,8 +62,6 @@ def unsupported(timeline: Timeline, media: Callable[[int], MediaFacts]) -> list[
                         found.add(f'{move.preset} animation')
             continue
         if layer.kind == 'adjust':
-            if any(item.dreamy_glow for item in layer.items):
-                found.add('glow on an adjustment layer')
             continue
         if layer.kind != 'video':
             found.add(f'{layer.kind} layers')
@@ -72,9 +73,7 @@ def unsupported(timeline: Timeline, media: Callable[[int], MediaFacts]) -> list[
                 continue
             data = clip.model_dump()
             if clip.freeze is not None and clip.cutout:found.add('frozen cut-out')
-            found.update(name.replace('_', ' ') for name in EFFECTS if data.get(name) and not (name == 'cutout' and clip.cutout == 'remove') and name not in ('beat_pulse', 'zoom_blur', 'old_film','freeze','ramp'))
-            if clip.old_film and clip.old_film.intensity > 0 and (clip.old_film.scratches or clip.old_film.dust or clip.old_film.weave):
-                found.add('old film scratches, dust or weave')
+            found.update(name.replace('_', ' ') for name in EFFECTS if data.get(name) and not (name == 'cutout' and clip.cutout == 'remove') and name not in DRAWN)
             if clip.stabilise or clip.shape_mask:
                 found.add('stabilisation or shape mask')
             if clip.transition_in and clip.transition_in.kind not in TRANSITIONS:
@@ -608,7 +607,8 @@ def plan(timeline: Timeline, media: Callable[[int], MediaFacts], output: Path, b
                 first, count = round(item.start * fps), max(1, round(item.length * fps))
                 items.append({'kind': 'grade', 'path': '', 'start': first, 'frames': count, 'source_in': 0, 'speed': 1, 'x': [], 'y': [], 'scale': [],
                               'opacity': [round(strength(item, (first + k) / fps), 5) for k in range(count)],
-                              'colour': colour_constants(item.adjust, item.look), 'wheels': wheel_vectors(item.wheels)})
+                              'colour': colour_constants(item.adjust, item.look), 'wheels': wheel_vectors(item.wheels),
+                              'glow': glow_constants(item.dreamy_glow, 1.0)})
             continue
         if layer.kind=='captions':
             for number,item in enumerate(layer.items):
@@ -660,6 +660,10 @@ def plan(timeline: Timeline, media: Callable[[int], MediaFacts], output: Path, b
                 effect = clip.zoom_blur
                 items[-1]['zoom_blur'] = {'scales': [round(1 + .22 * effect.intensity * k / 7, 6) for k in range(8)],
                                          'x': effect.center_x, 'y': effect.center_y}
+            from app.services import gpu_fx
+            fx = gpu_fx.plan(clip, facts, timeline.format, enter, exit_, head, fps, items[-1]['film'])
+            if fx:  # Stylised effects: worked on in the clip's fitted working canvas, film grain, zoom blur and glow with them.
+                items[-1].update(fx=fx, film=None, glow=None, zoom_blur=None, stretch=None)
             items[-1]['rotation'] = [value_at(clip.transform, 'rotation', (k - head) / fps) for k in range(base + head + tail)]
             items[-1]['turn'] = turn_plan(clip.adjust)
             items[-1]['hdr'] = hdr_plan(facts)

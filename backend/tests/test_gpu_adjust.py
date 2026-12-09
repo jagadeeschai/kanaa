@@ -27,10 +27,10 @@ def timeline(**span) -> Timeline:
 
 
 class AdjustSupport(unittest.TestCase):
-    def test_a_grade_stays_on_the_gpu_and_a_glow_does_not(self):
+    def test_a_grade_and_a_glow_stay_on_the_gpu(self):
         facts = {1: MediaFacts(path=Path('a.png'), media_type='image', width=W, height=H)}
         self.assertEqual(gpu_render.unsupported(timeline(look='warm'), facts.__getitem__), [])
-        self.assertIn('glow on an adjustment layer', gpu_render.unsupported(timeline(dreamy_glow={'intensity': 0.5}), facts.__getitem__))
+        self.assertEqual(gpu_render.unsupported(timeline(dreamy_glow={'intensity': 0.5}), facts.__getitem__), [])  # tests/test_gpu_fx.py
 
 
 @unittest.skipUnless(shutil.which('ffmpeg') and sys.platform == 'darwin' and shutil.which('swiftc'), 'needs ffmpeg and Metal')

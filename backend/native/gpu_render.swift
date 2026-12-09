@@ -50,6 +50,7 @@ struct Item: Decodable {
     let composite: CompositePlan?  // Colour match, edge tightening and light wrap (gpu_render.composite_plan).
     let rotation: [Double]?
     let zoomBlur: ZoomBlur?
+    let fx: Fx?  // Stylised clip effects (gpu_fx.plan): the picture worked on in its fitted working canvas (stylised).
     let kind: String  // "image" or "video"
     let path: String
     let paths: [String]?  // An image item that changes picture (a karaoke title): the pictures, and which one each frame shows.
@@ -534,6 +535,10 @@ func graded(_ image: CIImage, _ item: Item) -> CIImage {
     }
     if let w = item.wheels {
         shown = wheelsKernel.apply(extent: shown.extent, arguments: [shown, CIVector(x: w.lift[0], y: w.lift[1], z: w.lift[2]), CIVector(x: w.gamma[0], y: w.gamma[1], z: w.gamma[2]), CIVector(x: w.gain[0], y: w.gain[1], z: w.gain[2])])!
+    }
+    if let g = item.glow {  // An adjustment layer's dreamy glow, over the whole frame (adjust_layer.grade_filters).
+        let blurred = shown.clampedToExtent().applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: g.radius]).cropped(to: shown.extent)
+        shown = glowKernel.apply(extent: shown.extent, arguments: [shown, blurred, g.amount, g.lift, g.saturation, g.red, g.blue])!
     }
     return shown
 }
@@ -1717,6 +1722,383 @@ func strokePicture(_ index: Int, _ strokes: Strokes, _ state: Int, at frame: Int
     return kept
 }
 
+// MARK: Stylised clip effects (gpu_fx.py): echo, mirror, zoom blur, tilt-shift, old film's marks and weave, signal
+// damage, lens surface, colour splash, dreamy glow and tone grade, in clip_chain's order and in its working canvas's
+// own whole pixels: the picture is fitted into the canvas, worked on, padded, worked on again, and posed as that canvas.
+struct Fx: Decodable {
+    struct Echo: Decodable { let smear: Bool; let decay: Double; let weights: [Double] }
+    struct Mirror: Decodable { let mode: Int; let wedge: Double; let turn: Double }
+    struct Tilt: Decodable { let sigma: Double; let focus: Double; let edge: Double; let saturation: Double }
+    struct Marks: Decodable { let scratch: Double; let dust: Double; let weave: [Int] }
+    struct Signal: Decodable { let shift: Int; let jitter: Int; let rate: Double; let lines: Double; let spacing: Int; let noise: Double; let vhs: Bool; let saturation: Double }
+    struct Lens: Decodable { let dirt: Bool; let cell: Double; let across: Double; let down: Double; let middle: Double; let radius: Double; let shade: Double; let shift: Double; let inner: Double; let lift: Double }
+    struct Splash: Decodable { let cb: Double; let cr: Double; let intensity: Double; let tolerance: Double; let softness: Double }
+    struct Tone: Decodable { let duotone: Bool; let shadow: [Double]; let highlight: [Double]; let balance: Double; let intensity: Double }
+    let canvas: [Int]
+    let fit: [Int]
+    let pad: [Int]
+    let held: Int
+    let film: Film?
+    let echo: Echo?
+    let mirror: Mirror?
+    let zoom: ZoomBlur?
+    let tilt: Tilt?
+    let marks: Marks?
+    let signal: Signal?
+    let lens: Lens?
+    let splash: Splash?
+    let glow: Glow?
+    let tone: Tone?
+}
+
+// Pixel (X, Y) in ffmpeg's terms (whole pixels, y down), and the centre of such a pixel in Core Image's.
+let fxHelpers = """
+vec2 fxPixel(vec2 p, float height) { return vec2(floor(p.x), height - 1.0 - floor(p.y)); }
+vec2 fxAt(vec2 q, float height) { return vec2(q.x + 0.5, height - q.y - 0.5); }
+vec3 fxStraight(vec4 c) { return c.a > 0.0 ? c.rgb / c.a : vec3(0.0); }
+
+"""
+
+// mirror_filters' halves: the left (or top) half flipped onto the other half, laid over it as ffmpeg's overlay lays it.
+let mirrorHalfKernel = CIKernel(source: fxHelpers + """
+kernel vec4 mirrorHalf(sampler s, vec2 size, float vertical) {
+    vec2 q = fxPixel(destCoord(), size.y);
+    vec4 own = sample(s, samplerTransform(s, fxAt(q, size.y)));
+    vec2 from = q;
+    if (vertical < 0.5) {
+        if (q.x < size.x - floor(size.x / 2.0)) return own;
+        from = vec2(size.x - 1.0 - q.x, q.y);
+    } else {
+        if (q.y < size.y - floor(size.y / 2.0)) return own;
+        from = vec2(q.x, size.y - 1.0 - q.y);
+    }
+    vec4 over = sample(s, samplerTransform(s, fxAt(from, size.y)));
+    return over + own * (1.0 - over.a);
+}
+""")!
+
+// The kaleidoscope's remap: each pixel takes the one its angle folds back to in the first wedge (maps in whole pixels).
+let kaleidoKernel = CIKernel(source: fxHelpers + """
+kernel vec4 kaleido(sampler s, vec2 size, float wedge, float turn) {
+    vec2 q = fxPixel(destCoord(), size.y);
+    float W = size.x, H = size.y;
+    float dx = ((q.x + 0.5) / W - 0.5) * W / H, dy = (q.y + 0.5) / H - 0.5;
+    float a = atan(dy, dx) + turn + 25.132741228718345;
+    float folded = a - wedge * floor(a / wedge);
+    float angle = min(folded, wedge - folded) - turn;
+    float r = sqrt(dx * dx + dy * dy);
+    float x = floor(clamp((0.5 + r * cos(angle) * H / W) * W - 0.5, 0.0, W - 1.0));
+    float y = floor(clamp((0.5 + r * sin(angle)) * H - 0.5, 0.0, H - 1.0));
+    return sample(s, samplerTransform(s, fxAt(vec2(x, y), H)));
+}
+""")!
+
+// tilt_shift_filters: maskedmerge of the picture and its blur through a smoothstep band (an 8-bit mask), then saturation.
+let tiltKernel = CIColorKernel(source: fxHelpers + """
+kernel vec4 tilt(__sample sharp, __sample blurred, float height, float focus, float edge, float saturation, float blurOn) {
+    float y = height - 1.0 - floor(destCoord().y);
+    float t = clamp((abs((y + 0.5) / height - focus) - edge) / (0.18 + edge), 0.0, 1.0);
+    float m = blurOn > 0.5 ? floor(255.0 * t * t * (3.0 - 2.0 * t)) / 255.0 : 0.0;
+    vec4 c = mix(sharp, blurred, m);
+    vec3 straight = fxStraight(c);
+    float luma = dot(straight, vec3(0.2126, 0.7152, 0.0722));
+    straight = clamp(vec3(luma) + (straight - vec3(luma)) * saturation, 0.0, 1.0);
+    return vec4(straight * c.a, c.a);
+}
+""")!
+
+// old_film_filters' scratches (white, a pixel wide) and dust (black, 3 by 3), blended as drawbox does: straight colour,
+// alpha kept.
+let marksKernel = CIColorKernel(source: fxHelpers + """
+kernel vec4 marks(__sample s, float height, vec3 scratchX, float scratch, vec3 dustX, vec3 dustY, float dust) {
+    vec2 q = fxPixel(destCoord(), height);
+    vec3 c = fxStraight(s);
+    if (scratch > 0.0) {
+        if (q.x == scratchX.x) c = c * (1.0 - scratch) + scratch;
+        if (q.x == scratchX.y) c = c * (1.0 - scratch) + scratch;
+        if (q.x == scratchX.z) c = c * (1.0 - scratch) + scratch;
+    }
+    if (dust > 0.0) {
+        if (q.x >= dustX.x && q.x < dustX.x + 3.0 && q.y >= dustY.x && q.y < dustY.x + 3.0) c *= 1.0 - dust;
+        if (q.x >= dustX.y && q.x < dustX.y + 3.0 && q.y >= dustY.y && q.y < dustY.y + 3.0) c *= 1.0 - dust;
+        if (q.x >= dustX.z && q.x < dustX.z + 3.0 && q.y >= dustY.z && q.y < dustY.z + 3.0) c *= 1.0 - dust;
+    }
+    return vec4(c * s.a, s.a);
+}
+""")!
+
+// signal_damage_filters' rgbashift: red from `shift` to the left, blue from the right, edges smeared.
+let shiftKernel = CIKernel(source: fxHelpers + """
+kernel vec4 rgbShift(sampler s, vec2 size, float shift) {
+    vec2 q = fxPixel(destCoord(), size.y);
+    vec4 own = sample(s, samplerTransform(s, fxAt(q, size.y)));
+    vec4 left = sample(s, samplerTransform(s, fxAt(vec2(clamp(q.x - shift, 0.0, size.x - 1.0), q.y), size.y)));
+    vec4 right = sample(s, samplerTransform(s, fxAt(vec2(clamp(q.x + shift, 0.0, size.x - 1.0), q.y), size.y)));
+    vec3 c = fxStraight(own);
+    c.r = fxStraight(left).r;
+    c.b = fxStraight(right).b;
+    return vec4(c * own.a, own.a);
+}
+""")!
+
+// drawgrid=w=iw:h=spacing:t=1: every `spacing`th row from the top and the first column, darkened.
+let linesKernel = CIColorKernel(source: fxHelpers + """
+kernel vec4 scanlines(__sample s, float height, float spacing, float amount) {
+    vec2 q = fxPixel(destCoord(), height);
+    if (q.x > 0.5 && q.y - spacing * floor(q.y / spacing) > 0.5) return s;
+    return vec4(s.rgb * (1.0 - amount), s.a);
+}
+""")!
+
+// eq=saturation, which works in YUV (BT.601 weights): the VHS look's faded colour.
+let saturateKernel = CIColorKernel(source: fxHelpers + """
+kernel vec4 saturate601(__sample s, float amount) {
+    vec3 c = fxStraight(s);
+    float luma = dot(c, vec3(0.299, 0.587, 0.114));
+    c = clamp(vec3(luma) + (c - vec3(luma)) * amount, 0.0, 1.0);
+    return vec4(c * s.a, s.a);
+}
+""")!
+
+// lens_surface_filters: a grid of spots, each row's and column's shifted by a sine; raindrops bend the picture inside
+// them (geq's bilinear read) and brighten their rim, dirt darkens inside.
+let lensKernel = CIKernel(source: fxHelpers + """
+kernel vec4 lens(sampler s, vec2 size, vec4 grid, vec4 drop, float dirt) {
+    vec2 q = fxPixel(destCoord(), size.y);
+    float cell = grid.x;
+    float ax = q.x + sin(floor(q.y / cell) * 12.37) * grid.y;
+    float ay = q.y + sin(floor(q.x / cell) * 7.91) * grid.z;
+    float dx = ax - cell * floor(ax / cell) - grid.w;
+    float dy = ay - cell * floor(ay / cell) - grid.w;
+    float d = sqrt(dx * dx + dy * dy);
+    float inside = d < drop.x ? 1.0 : 0.0;
+    vec4 own = sample(s, samplerTransform(s, fxAt(q, size.y)));
+    if (dirt > 0.5) {
+        return vec4(fxStraight(own) * (inside > 0.5 ? drop.y : 1.0) * own.a, own.a);
+    }
+    float sx = clamp(q.x + dx / max(d, 1.0) * drop.y * inside, 0.0, size.x - 1.0);
+    float sy = clamp(q.y + dy / max(d, 1.0) * drop.y * inside, 0.0, size.y - 1.0);
+    vec3 c = fxStraight(sample(s, samplerTransform(s, vec2(sx + 0.5, size.y - sy - 0.5))));
+    float edge = (d >= drop.z && d <= drop.x) ? 1.0 : 0.0;
+    c = clamp(c + edge * drop.w * vec3(1.0, 1.0, 1.2), 0.0, 1.0);
+    return vec4(c * own.a, own.a);
+}
+""")!
+
+// colour_splash_filters: everything away from one colour's chroma fades to grey.
+let splashKernel = CIColorKernel(source: fxHelpers + """
+kernel vec4 splash(__sample s, vec2 target, vec3 amount) {
+    vec3 c = fxStraight(s);
+    float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    vec2 chroma = vec2((c.b - luma) / 1.8556, (c.r - luma) / 1.5748);
+    float fade = amount.x * clamp((distance(chroma, target) - amount.y) / amount.z, 0.0, 1.0);
+    c = c * (1.0 - fade) + luma * fade;
+    return vec4(clamp(c, 0.0, 1.0) * s.a, s.a);
+}
+""")!
+
+// tone_grade_filters: duotone (own colour mixed with a ramp from shadow to highlight by brightness) or split-tone (the
+// shadows and highlights each pulled towards their own colour).
+let toneKernel = CIColorKernel(source: fxHelpers + """
+kernel vec4 tone(__sample s, vec3 shadow, vec3 highlight, vec3 settings) {
+    vec3 c = fxStraight(s);
+    float t = clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)) + settings.x, 0.0, 1.0);
+    float k = settings.y;
+    if (settings.z > 0.5) {
+        c = c * (1.0 - k) + k * (shadow + (highlight - shadow) * t);
+    } else {
+        c = c + k * ((shadow - 0.5) * 0.55 * (1.0 - t) * (1.0 - t) + (highlight - 0.5) * 0.55 * t * t);
+    }
+    return vec4(clamp(c, 0.0, 1.0) * s.a, s.a);
+}
+""")!
+
+let fxQueue = device.makeCommandQueue()
+
+/// A picture drawn once into its own texture on the GPU and kept there (an echo's earlier frames, a smear's last).
+func keptPicture(_ image: CIImage) -> CIImage {
+    let e = image.extent.integral
+    let description = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: Int(e.width), height: Int(e.height), mipmapped: false)
+    description.usage = [.shaderRead, .shaderWrite, .renderTarget]
+    description.storageMode = .private
+    guard let texture = device.makeTexture(descriptor: description), let commands = fxQueue?.makeCommandBuffer() else { fail("Could not keep an echo on the GPU") }
+    let bounds = CGRect(x: 0, y: 0, width: e.width, height: e.height)
+    context.render(image.transformed(by: CGAffineTransform(translationX: -e.minX, y: -e.minY)), to: texture, commandBuffer: commands, bounds: bounds, colorSpace: CGColorSpaceCreateDeviceRGB())
+    commands.commit()
+    commands.waitUntilCompleted()
+    guard let kept = CIImage(mtlTexture: texture, options: [.colorSpace: NSNull()]) else { fail("Could not read an echo back") }
+    return kept.transformed(by: CGAffineTransform(translationX: e.minX, y: e.minY))
+}
+
+/// Each echoing clip's recent frames (newest last) and, for a smear, its last result.
+var echoes: [Int: (last: Int, frames: [CIImage], output: CIImage)] = [:]
+
+/// echo_filter at the timeline's rate, on the frames as read: tmix (its first frame standing in for those before the
+/// stream starts, as tmix does) or lagfun (each channel the brighter of now and the last result faded by `decay`).
+/// A clip met part way through (a window render) is warmed up on the frames before, as the export reads them all.
+func echoFrame(_ index: Int, _ item: Item, _ echo: Fx.Echo, _ k: Int) -> CIImage? {
+    let source = videos[index]!
+    if let state = echoes[index], state.last == k { return state.output }
+    var state: (last: Int, frames: [CIImage], output: CIImage)
+    if let known = echoes[index], known.last == k - 1 {
+        state = known
+    } else {
+        // How far back still shows: tmix's trails, or until a smear has faded below half a level.
+        let reach = echo.smear ? Int((log(0.5 / 255) / log(max(echo.decay, 0.01))).rounded(.up)) : echo.weights.count - 1
+        let from = max(0, k - reach)
+        guard let first = source.frame(at: sourceTime(item, from)) else { return nil }
+        let kept = keptPicture(first)
+        state = (from, Array(repeating: kept, count: max(1, echo.weights.count)), kept)
+        for j in stride(from: from + 1, to: k, by: 1) {
+            guard let raw = source.frame(at: sourceTime(item, j)) else { break }
+            state = echoStep(state, keptPicture(raw), echo, j)
+        }
+        if k == from { echoes[index] = state; return state.output }
+    }
+    guard let raw = source.frame(at: sourceTime(item, k)) else { return state.output }
+    state = echoStep(state, keptPicture(raw), echo, k)
+    echoes[index] = state
+    return state.output
+}
+
+func echoStep(_ state: (last: Int, frames: [CIImage], output: CIImage), _ raw: CIImage, _ echo: Fx.Echo, _ k: Int) -> (last: Int, frames: [CIImage], output: CIImage) {
+    if echo.smear {
+        let faded = state.output.applyingFilter("CIColorMatrix", parameters: [
+            "inputRVector": CIVector(x: CGFloat(echo.decay), y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: CGFloat(echo.decay), z: 0, w: 0),
+            "inputBVector": CIVector(x: 0, y: 0, z: CGFloat(echo.decay), w: 0), "inputAVector": CIVector(x: 0, y: 0, z: 0, w: CGFloat(echo.decay))])
+        let brighter = raw.applyingFilter("CILightenBlendMode", parameters: [kCIInputBackgroundImageKey: faded]).cropped(to: raw.extent)
+        return (k, [raw], keptPicture(brighter))
+    }
+    var frames = state.frames
+    frames.append(raw)
+    frames.removeFirst(frames.count - echo.weights.count)
+    let total = echo.weights.reduce(0, +)
+    var mixed = CIImage.empty().cropped(to: raw.extent)
+    for (age, weight) in echo.weights.enumerated() {  // Newest first.
+        let frame = frames[frames.count - 1 - age]
+        mixed = weighted(frame, weight / total).applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: mixed])
+    }
+    return (k, frames, mixed.cropped(to: raw.extent))
+}
+
+/// ffmpeg's crop of a canvas-sized picture by `inset` on each side (moved by `x`, `y`), scaled back up bicubically.
+func reframed(_ image: CIImage, _ canvas: CGRect, inset: (Int, Int), at: (Int, Int)) -> CIImage {
+    let cw = canvas.width, ch = canvas.height
+    let w = cw - 2 * CGFloat(inset.0), h = ch - 2 * CGFloat(inset.1)
+    let cut = image.cropped(to: canvas).transformed(by: CGAffineTransform(translationX: -CGFloat(at.0), y: -(ch - CGFloat(at.1) - h)))
+        .cropped(to: CGRect(x: 0, y: 0, width: w, height: h)).clampedToExtent()
+    return cut.applyingFilter("CIBicubicScaleTransform", parameters: [kCIInputScaleKey: ch / h, kCIInputAspectRatioKey: (cw / w) / (ch / h), "inputB": 0, "inputC": 0.6])
+        .cropped(to: canvas)
+}
+
+/// A clip's picture, after its colour, as clip_chain draws it from the fit onwards: returned as its whole working canvas.
+func stylised(_ picture: CIImage, _ fx: Fx, _ k: Int) -> CIImage {
+    let fps = Double(plan.fps)
+    let step = max(k, fx.held)  // The source's first frame is held, as tpad clones it, effects and all.
+    let t = Double(step - fx.held) / fps
+    let ow = CGFloat(fx.fit[0]), oh = CGFloat(fx.fit[1])
+    let fitRect = CGRect(x: 0, y: 0, width: ow, height: oh)
+    // Fitted into the canvas: bicubic as ffmpeg's scale, Lanczos when it shrinks (swscale widens its filter then too).
+    let e = picture.extent
+    let sx = ow / e.width, sy = oh / e.height
+    let origin = picture.transformed(by: CGAffineTransform(translationX: -e.minX, y: -e.minY)).clampedToExtent()
+    var shown: CIImage
+    if sx < 1 || sy < 1 {
+        shown = origin.applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: sy, kCIInputAspectRatioKey: sx / sy])
+    } else {
+        shown = origin.applyingFilter("CIBicubicScaleTransform", parameters: [kCIInputScaleKey: sy, kCIInputAspectRatioKey: sx / sy, "inputB": 0, "inputC": 0.6])
+    }
+    shown = shown.cropped(to: fitRect)
+    let fitSize = CIVector(x: ow, y: oh)
+    if let m = fx.mirror {
+        if m.mode == 3 {
+            shown = kaleidoKernel.apply(extent: fitRect, roiCallback: { _, _ in fitRect }, arguments: [shown, fitSize, m.wedge, m.turn])!
+        } else {
+            if m.mode == 0 || m.mode == 2 { shown = mirrorHalfKernel.apply(extent: fitRect, roiCallback: { _, _ in fitRect }, arguments: [shown, fitSize, 0.0])! }
+            if m.mode == 1 || m.mode == 2 { shown = mirrorHalfKernel.apply(extent: fitRect, roiCallback: { _, _ in fitRect }, arguments: [shown, fitSize, 1.0])! }
+        }
+    }
+    if let effect = fx.zoom {
+        let cx = ow * effect.x, cy = oh * (1 - effect.y)
+        var mixed = CIImage.empty().cropped(to: fitRect)
+        for scale in effect.scales {
+            let copy = shown.transformed(by: CGAffineTransform(translationX: -cx, y: -cy)).transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+                .transformed(by: CGAffineTransform(translationX: cx, y: cy)).cropped(to: fitRect)
+            mixed = weighted(copy, 1 / Double(effect.scales.count)).applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: mixed])
+        }
+        shown = mixed.cropped(to: fitRect)
+    }
+    if let tilt = fx.tilt {
+        let blurred = tilt.sigma > 0 ? shown.clampedToExtent().applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: tilt.sigma]).cropped(to: fitRect) : shown
+        shown = tiltKernel.apply(extent: fitRect, arguments: [shown, blurred, Double(oh), tilt.focus, tilt.edge, tilt.saturation, tilt.sigma > 0 ? 1.0 : 0.0])!
+    }
+    // Padded into the canvas, see-through around it.
+    let cw = CGFloat(fx.canvas[0]), ch = CGFloat(fx.canvas[1])
+    let canvas = CGRect(x: 0, y: 0, width: cw, height: ch)
+    let size = CIVector(x: cw, y: ch)
+    shown = shown.transformed(by: CGAffineTransform(translationX: CGFloat(fx.pad[0]), y: ch - CGFloat(fx.pad[1]) - oh))
+        .composited(over: CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: canvas)).cropped(to: canvas)
+    if let f = fx.film {
+        shown = filmKernel.apply(extent: canvas, arguments: [shown, CIVector(x: f.mix[0], y: f.mix[1], z: f.mix[2]), CIVector(x: f.mix[3], y: f.mix[4]), f.grain, Double(step)])!
+    }
+    if let marks = fx.marks {
+        func at(_ speed: Double, _ share: Double, _ span: CGFloat) -> CGFloat {
+            let v = t * speed + Double(span) * share
+            return CGFloat(floor(v - Double(span) * floor(v / Double(span))))
+        }
+        let scratchX = CIVector(x: at(83, 0.17, cw), y: at(47, 0.53, cw), z: at(109, 0.81, cw))
+        let dustX = CIVector(x: at(61, 0.23, cw), y: at(89, 0.67, cw), z: at(127, 0.42, cw))
+        let dustY = CIVector(x: at((61 * 0.37 * 1000).rounded() / 1000, 0.31, ch), y: at((89 * 0.37 * 1000).rounded() / 1000, 0.72, ch), z: at((127 * 0.37 * 1000).rounded() / 1000, 0.13, ch))
+        if marks.scratch > 0 || marks.dust > 0 {
+            shown = marksKernel.apply(extent: canvas, arguments: [shown, Double(ch), scratchX, marks.scratch, dustX, dustY, marks.dust])!
+        }
+        if marks.weave[0] > 0 {
+            let ex = marks.weave[0], ey = marks.weave[1]
+            let x = Int(Double(ex) + sin(t * 19) * Double(ex)), y = Int(Double(ey) + sin(t * 13) * Double(ey))
+            shown = reframed(shown, canvas, inset: (ex, ey), at: (x, y))
+        }
+    }
+    if let s = fx.signal {
+        if s.shift > 0 {
+            shown = shiftKernel.apply(extent: canvas, roiCallback: { _, _ in canvas }, arguments: [shown, size, Double(s.shift)])!
+        }
+        if s.jitter > 0 {
+            let x = Int(Double(s.jitter) + sin(t * s.rate) * Double(s.jitter))
+            shown = reframed(shown, canvas, inset: (s.jitter, 0), at: (x, 0))
+        }
+        if s.lines > 0 {
+            shown = linesKernel.apply(extent: canvas, arguments: [shown, Double(ch), Double(s.spacing), s.lines])!
+        }
+        if s.noise > 0 {
+            shown = filmKernel.apply(extent: canvas, arguments: [shown, CIVector(x: 1, y: 0, z: 1), CIVector(x: 0, y: 1), s.noise, Double(step) + 0.5])!
+        }
+        if s.vhs {
+            shown = shown.clampedToExtent().applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: 0.35]).cropped(to: canvas)
+            shown = saturateKernel.apply(extent: canvas, arguments: [shown, s.saturation])!
+        }
+    }
+    if let lens = fx.lens {
+        let source = shown.clampedToExtent()
+        shown = lensKernel.apply(extent: canvas, roiCallback: { _, _ in canvas }, arguments: [
+            source, size, CIVector(x: lens.cell, y: lens.across, z: lens.down, w: lens.middle),
+            CIVector(x: lens.radius, y: lens.dirt ? lens.shade : lens.shift, z: lens.inner, w: lens.lift), lens.dirt ? 1.0 : 0.0])!
+    }
+    if let sp = fx.splash {
+        shown = splashKernel.apply(extent: canvas, arguments: [shown, CIVector(x: sp.cb, y: sp.cr), CIVector(x: sp.intensity, y: sp.tolerance, z: sp.softness)])!
+    }
+    if let g = fx.glow {
+        let blurred = shown.clampedToExtent().applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: g.radius]).cropped(to: canvas)
+        shown = glowKernel.apply(extent: canvas, arguments: [shown, blurred, g.amount, g.lift, g.saturation, g.red, g.blue])!
+    }
+    if let tone = fx.tone {
+        shown = toneKernel.apply(extent: canvas, arguments: [shown, CIVector(x: tone.shadow[0], y: tone.shadow[1], z: tone.shadow[2]),
+                                                            CIVector(x: tone.highlight[0], y: tone.highlight[1], z: tone.highlight[2]),
+                                                            CIVector(x: tone.balance, y: tone.intensity, z: tone.duotone ? 1 : 0)])!
+    }
+    return shown.cropped(to: canvas)
+}
+// MARK: End of stylised clip effects.
+
 func posed(_ index: Int, _ k: Int) -> CIImage? {
     let item = plan.items[index]
     var picture: CIImage?
@@ -1749,7 +2131,7 @@ func posed(_ index: Int, _ k: Int) -> CIImage? {
         if videos[index] == nil {
             do { videos[index] = try VideoSource(path: item.path, from: item.sourceIn, hdr: item.hdr) } catch { fail("Could not read \(item.path): \(error)") }
         }
-        picture = videos[index]!.frame(at: sourceTime(item, k))
+        if let echo = item.fx?.echo { picture = echoFrame(index, item, echo, k) } else { picture = videos[index]!.frame(at: sourceTime(item, k)) }
     }
     guard var shown = picture, item.opacity[k] > 0.001 else { return nil }
     if let turn = item.turn { shown = turned(shown, turn) }
@@ -1791,6 +2173,7 @@ func posed(_ index: Int, _ k: Int) -> CIImage? {
     if let w = item.wheels {
         shown = wheelsKernel.apply(extent: shown.extent, arguments: [shown, CIVector(x: w.lift[0], y: w.lift[1], z: w.lift[2]), CIVector(x: w.gamma[0], y: w.gamma[1], z: w.gamma[2]), CIVector(x: w.gain[0], y: w.gain[1], z: w.gain[2])])!
     }
+    if let fx = item.fx { shown = stylised(shown, fx, k) }
     if let f = item.film {
         shown = filmKernel.apply(extent: shown.extent, arguments: [shown, CIVector(x: f.mix[0], y: f.mix[1], z: f.mix[2]), CIVector(x: f.mix[3], y: f.mix[4]), f.grain, Double(item.start + k)])!
     }
@@ -2102,7 +2485,7 @@ func drawFrame(_ f: Int) {
         if index == (plan.finishAt ?? plan.items.count) { frame = projectFinish(frame, f) }
         let k = f - item.start
         if k >= item.frames {
-            videos[index] = nil; masks[index] = nil
+            videos[index] = nil; masks[index] = nil; echoes[index] = nil
             if let path = changingPictures.removeValue(forKey: index) { pictures.removeValue(forKey: path) }
         }  // Finished: let its decoder and changing title textures go.
         if item.kind == "grade" {

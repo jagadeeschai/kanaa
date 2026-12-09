@@ -357,11 +357,11 @@ class MatchesFfmpeg(unittest.TestCase):
         print(f'grain: ffmpeg {cpu:.2f}, GPU {gpu:.2f}')
         self.assertGreater(gpu, cpu * .75); self.assertLess(gpu, cpu * 1.33)
 
-    def test_scratches_dust_and_weave_stay_on_ffmpeg(self):
+    def test_scratches_dust_and_weave_on_the_gpu(self):
         from app.services.timeline_schema import OldFilm
         work = timeline(12)
         work.layers[0].items[0].old_film = OldFilm(intensity=.5, grain=.3, scratches=.4, dust=0, weave=0)
-        self.assertIn('old film scratches, dust or weave', gpu_render.unsupported(work, self.facts.__getitem__))
+        self.assertEqual(gpu_render.unsupported(work, self.facts.__getitem__), [])  # Matched in tests/test_gpu_fx.py.
 
 
 if __name__ == '__main__':
