@@ -15,6 +15,18 @@ struct MusicBars: Decodable {
     let pad, gap, length: Double
     let levels: [[Double]]
     let mode, style: String
+    let wave: MusicWave?  // The wave mode's dots and lines (visualizer_graphics.gpu_wave), drawn by musicWave.
+    let laid: MusicLaid?  // Bars and mirror at twice the size (visualizer_graphics.gpu_laid), rounded as Pillow rounds.
+}
+
+struct MusicLaid: Decodable {
+    let x: [Double]
+    let width, floor, mid, inner, radius: Double
+}
+
+struct MusicWave: Decodable {
+    let x, from: [Double]  // Each dot's centre, and where the line into it starts (frame pixels, y down).
+    let mid, span, radius, width: Double  // A level's height is mid − (level − ½)·2·span.
 }
 
 struct Item: Decodable {
@@ -785,22 +797,63 @@ func musicBars(_ bars: MusicBars, _ k: Int) -> CIImage {
     let w = max(1,(area.width-2*bars.pad-bars.gap*Double(row.count-1))/Double(row.count))
     let h = area.height-2*bars.pad
     var ink = CIImage.empty()
+    if let wave = bars.wave {
+        ink = musicWave(wave, row, peak, main, accent)
+    } else {
     for (index, amplitude) in row.enumerated() {
         let height = max(bars.mode == "mirror" ? 2 : 1, h*amplitude)
         let y = bars.mode == "mirror" ? area.midY-height/2 : area.minY+bars.pad
-        let rect = CGRect(x: area.minX+bars.pad+Double(index)*(w+bars.gap), y: y, width: w, height: height)
-        ink = rounded(rect, min(w/4,height/2), index == peak ? accent : main).composited(over: ink)
+        var rect = CGRect(x: area.minX+bars.pad+Double(index)*(w+bars.gap), y: y, width: w, height: height)
+        var radius = min(w/4,height/2)
+        if let laid = bars.laid {
+            // _draw's own rounding at twice the size: Pillow fills its box's last row and column too.
+            let tall = max(2, amplitude * laid.inner), half = max(2, amplitude * laid.inner / 2)
+            let (top, bottom) = bars.mode == "mirror" ? ((laid.mid - half).rounded(), (laid.mid + half).rounded()) : ((laid.floor - tall).rounded(), laid.floor.rounded())
+            let left = laid.x[index].rounded(), right = (laid.x[index] + laid.width).rounded()
+            rect = CGRect(x: left / 2, y: Double(H) - (bottom + 1) / 2, width: (right + 1 - left) / 2, height: (bottom + 1 - top) / 2)
+            radius = min(laid.radius / 2, rect.height / 2, rect.width / 2)
+        }
+        ink = rounded(rect, radius, index == peak ? accent : main).composited(over: ink)
+    }
     }
     if bars.style == "clean" {
-        let dark = ink.applyingFilter("CIColorMatrix", parameters: ["inputRVector": CIVector(x:0,y:0,z:0,w:0),
-            "inputGVector": CIVector(x:0,y:0,z:0,w:0), "inputBVector": CIVector(x:0,y:0,z:0,w:0)])
-        ink = ink.composited(over: dark.applyingGaussianBlur(sigma: max(1,Double(H)*0.002)))
+        // chart_graphics.shadowed, as the sprite graphics lay it: black, as opaque as the tighter or softer blur.
+        ink = ink.composited(over: CIImage(color: .clear).cropped(to: frameRect)).cropped(to: frameRect)
+        let grown = ink.applyingFilter("CIMorphologyMaximum", parameters: [kCIInputRadiusKey: 1])
+        let tight = grown.clampedToExtent().applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: max(1, Double(H) * 0.0018)]).cropped(to: frameRect)
+        let soft = ink.clampedToExtent().applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: max(2, Double(H) * 0.006)]).cropped(to: frameRect)
+        ink = ink.composited(over: shadeKernel.apply(extent: frameRect, arguments: [tight, soft])!)
     } else if ["documentary", "dark-band", "bold-colour"].contains(bars.style) {
         let c = bars.style == "bold-colour" ? [30.0,36,58,238] : bars.style == "dark-band" ? [12.0,15,21,235] : [28.0,27,24,238]
         let panel = rounded(area,max(2.5,area.height/24),CIColor(red:c[0]/255,green:c[1]/255,blue:c[2]/255,alpha:c[3]/255))
         ink = ink.composited(over: panel)
     }
     return ink.composited(over: CIImage(color: .clear).cropped(to: frameRect)).cropped(to: frameRect)
+}
+
+/// The visualizer's wave as visualizer_graphics._draw lays it, in its order: each dot, then the line into it from a
+/// gap left of it at the previous level, the loudest one (and its line) in the accent. Edges are a pixel's soft
+/// coverage, as the CPU picture's twice-size drawing halved gives.
+func musicWave(_ wave: MusicWave, _ row: [Double], _ peak: Int?, _ main: CIColor, _ accent: CIColor) -> CIImage {
+    let height = Double(H)
+    let y = { (level: Double) -> Double in height - (wave.mid - (level - 0.5) * 2 * wave.span) }
+    var ink = CIImage.empty()
+    for (index, level) in row.enumerated() {
+        let colour = index == peak ? accent : main
+        let centre = CIVector(x: wave.x[index], y: y(level))
+        let dot = CIFilter(name: "CIRadialGradient", parameters: ["inputCenter": centre, "inputRadius0": max(0, wave.radius - 0.5),
+            "inputRadius1": wave.radius + 0.5, "inputColor0": colour, "inputColor1": CIColor(red: 0, green: 0, blue: 0, alpha: 0)])!.outputImage!
+        ink = dot.cropped(to: CGRect(x: centre.x - wave.radius - 1, y: centre.y - wave.radius - 1, width: 2 * wave.radius + 2, height: 2 * wave.radius + 2)).composited(over: ink)
+        if index > 0 {
+            let start = CGPoint(x: wave.from[index], y: y(row[index - 1])), end = CGPoint(x: centre.x, y: centre.y)
+            let length = hypot(end.x - start.x, end.y - start.y)
+            // A bar of the line's width along +x, turned and moved onto the segment; its edges sample soft.
+            let bar = CIImage(color: colour).cropped(to: CGRect(x: 0, y: -wave.width / 2, width: length, height: wave.width))
+            let turned = bar.transformed(by: CGAffineTransform(translationX: start.x, y: start.y).rotated(by: atan2(end.y - start.y, end.x - start.x)))
+            ink = turned.composited(over: ink)
+        }
+    }
+    return ink
 }
 
 var spriteSheets: [Int: [CIImage]] = [:]

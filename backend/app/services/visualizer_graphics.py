@@ -87,7 +87,48 @@ def gpu_bars(item, fmt):
     times = visualizer_times(item, fmt.fps)
     levels = [[level_at(g.values or [], (t-(count-1-i)/STATES_PER_SECOND)/item.length)
                for i in range(count)] for t in times]
-    return {'bounds': [left, fmt.height-top-height, width, height], 'pad': pad,
+    found = {'bounds': [left, fmt.height-top-height, width, height], 'pad': pad,
             'gap': max(1, (width-2*pad)/(count*6)), 'levels': levels, 'length': item.length,
             'mode': g.viz_mode, 'style': g.style,
             'rgb': [int(item.color[i:i+2],16)/255 for i in (1,3,5)]}
+    if g.viz_mode == 'wave':
+        found['wave'] = gpu_wave(item, fmt)
+    else:
+        found['laid'] = gpu_laid(item, fmt)
+    return found
+
+
+def _big(item, fmt):
+    """_draw's layout at twice the size, where render_visualizer draws before halving."""
+    g = item.graphic
+    big_w, big_h = fmt.width * 2, fmt.height * 2
+    width, height = round(g.width * big_w), round(g.height * big_h)
+    cx, cy = round(g.to[0] * big_w), round(g.to[1] * big_h)
+    left = min(big_w - width - 3, max(3, cx - width // 2))
+    top = min(big_h - height - 3, max(3, cy - height // 2))
+    pad = max(4, round(min(width, height) * .06))
+    count = max(8, g.viz_bars)
+    inner_w, inner_h = width - 2 * pad, height - 2 * pad
+    gap = max(2, inner_w // (count * 6))
+    bar_w = max(2, (inner_w - gap * (count - 1)) / count)
+    return left, top, height, pad, count, inner_h, gap, bar_w
+
+
+def gpu_laid(item, fmt):
+    """Bars and mirror as _draw lays them at twice the size, for the engine to round the same way (musicBars): each
+    bar's left, its width, the floor (bars) or middle (mirror), the full height and the corner radius."""
+    left, top, height, pad, count, inner_h, gap, bar_w = _big(item, fmt)
+    return {'x': [left + pad + index * (bar_w + gap) for index in range(count)], 'width': bar_w, 'floor': top + height - pad,
+            'mid': top + pad + inner_h / 2, 'inner': inner_h, 'radius': max(1, round(bar_w / 4))}
+
+
+def gpu_wave(item, fmt):
+    """The wave's geometry as _draw lays it at twice the size (render_visualizer draws there and halves), in frame
+    pixels (y down): each dot's centre x, the line's start x before each dot (it starts a gap left of the dot, at the
+    previous level), the middle, how far a level moves, the dot's radius and the line's width. The engine draws the
+    dots and lines itself (musicWave in gpu_render.swift). The radius's quarter of a twice-size pixel was measured
+    against the CPU picture (Pillow's ellipse runs a little past its box)."""
+    left, top, height, pad, count, inner_h, gap, bar_w = _big(item, fmt)
+    centres = [left + pad + index * (bar_w + gap) + bar_w / 2 for index in range(count)]
+    return {'x': [x / 2 for x in centres], 'from': [(x - gap) / 2 for x in centres], 'mid': (top + pad + inner_h / 2) / 2,
+            'span': inner_h / 4, 'radius': (max(2, bar_w / 2) + .25) / 2, 'width': max(2, round(bar_w / 3)) / 2}

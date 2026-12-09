@@ -221,7 +221,7 @@ def _title(item, fmt, folder: Path, name: str, pin_at=None) -> dict:
     fps = fmt.fps
     frames = max(1, round(item.length * fps))
     image = folder / f'{name}.png'
-    if item.graphic and item.graphic.kind == 'visualizer' and item.graphic.viz_mode in ('bars', 'mirror'):
+    if item.graphic and item.graphic.kind == 'visualizer':
         from app.services.visualizer_graphics import gpu_bars
         return {'kind': 'visualizer', 'path': '', 'start': round(item.start*fps), 'frames': frames,
                 'source_in': 0, 'speed': 1, 'bars': gpu_bars(item, fmt),
@@ -236,9 +236,9 @@ def _title(item, fmt, folder: Path, name: str, pin_at=None) -> dict:
         return {'kind': 'image', 'path': '', 'sprites': {k: sheet[k] for k in ('paths', 'origins', 'states', 'post')}, 'shown': sheet['shown'],
                 'start': round(item.start * fps), 'frames': frames, 'source_in': 0, 'speed': 1,
                 **_frames(item.transform, item.enter if item.enter and item.enter.preset != 'reveal' else None, item.exit, frames / fps, frames, fps)}
-    if item.graphic and (item.graphic.kind in ('compare-divider', 'visualizer') or item.enter and item.enter.preset == 'reveal'):
-        # Still whole pictures per state: strokes (arrows, circles, boxes, outlines, spotlights, callouts), icons, maps,
-        # the compare divider and the visualizer's wave.
+    if item.graphic and (item.graphic.kind == 'compare-divider' or item.enter and item.enter.preset == 'reveal'):
+        # Still whole pictures per state: strokes (arrows, circles, boxes, outlines, spotlights, callouts), icons, maps
+        # and the compare divider.
         paths, shown = explainer_graphics.frames(item, fmt, fps, frames, folder, f'{name}-graphic')
         return {'kind': 'image', 'path': str(paths[0]), 'paths': [str(path) for path in paths], 'shown': shown, 'start': round(item.start * fps), 'frames': frames, 'source_in': 0, 'speed': 1,
                 **_frames(item.transform, item.enter if item.enter and item.enter.preset != 'reveal' else None, item.exit, frames / fps, frames, fps)}
