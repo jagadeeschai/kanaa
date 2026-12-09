@@ -526,10 +526,10 @@ def _parts_for(kind: str):
     return _parts
 
 
-def sprite_sheet(item: Text, fmt: Format, fps: int, total: int, folder: Path, prefix: str) -> dict:
+def sprite_sheet(item: Text, fmt: Format, fps: int, total: int, folder: Path, prefix: str, still: bool = False) -> dict:
     """The GPU engine's graphic (sprite_parts.sheet): each distinct piece drawn once as a small sprite, laid per frame on
     the GPU, with what goes over the whole graphic: a backlight's softening, neon's glow, the clean style's shadow, or on
-    a board the chalk's grain and the board itself under it."""
+    a board the chalk's grain and the board itself under it. `still`: the finished graphic on every frame."""
     from app.services.board_graphics import STYLES
     from app.services.sprite_parts import board_post, on_board, sheet
     item = _clocked(item)
@@ -537,6 +537,9 @@ def sprite_sheet(item: Text, fmt: Format, fps: int, total: int, folder: Path, pr
     parts = _parts_for(graphic.kind)
     count, at = state_count, state_at
     post = {}
+    if still:
+        # Shown whole throughout (a graphic in 3D, posed as render_text_image draws it at its end).
+        at = lambda item, local, fps=24: state_count(item, fps) - 1
     if graphic.kind == 'backlight':
         # Without a reveal the light is one still picture (as render_text_image draws it); with one it comes up.
         if not (item.enter and item.enter.preset == 'reveal'):

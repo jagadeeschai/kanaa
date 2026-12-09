@@ -49,7 +49,7 @@ def unsupported(timeline: Timeline, media: Callable[[int], MediaFacts]) -> list[
                 # Keep-clear and stay-with titles move by ordinary x, y and size keys (keepClear.ts, stayWith.ts).
                 if title3d.is_3d(item):
                     # Depth, tilt, pins, letter and picture tricks and fly-reveals are drawn by the engine (drawTitle,
-                    # gpu_title.surface). Only a graphic in 3D still comes as title3d_render's pictures, laid in place.
+                    # gpu_title.surface), on letters, designs and graphics alike.
                     continue
                 if set(item.transform.keyframes) - {'x', 'y', 'scale', 'opacity'} or item.transform.rotation:
                     found.add('rotation and tilt')
@@ -227,7 +227,10 @@ def _title(item, fmt, folder: Path, name: str, pin_at=None) -> dict:
                 'source_in': 0, 'speed': 1, 'bars': gpu_bars(item, fmt),
                 **_frames(item.transform, None if item.enter and item.enter.preset == 'reveal' else item.enter,
                           item.exit, frames/fps, frames, fps)}
-    from app.services import explainer_graphics
+    from app.services import explainer_graphics, gpu_title, zoom_reveal
+    if item.graphic and title3d.is_3d(item) and not zoom_reveal.needs_frames(item) and not flat_graphic(item):
+        # A graphic in 3D: its finished picture (sprites, or the picture) posed by the engine as any 3D title (drawTitle).
+        return _surface_title(item, fmt, folder, name, frames, pin_at)
     if explainer_graphics.on_sprites(item):
         # Each distinct box, arrow, step, line of code, bar, label and word drawn once as a small sprite (on a board, the
         # board and the chalk's grain once too); the engine lays them per frame on the GPU.
@@ -248,7 +251,6 @@ def _title(item, fmt, folder: Path, name: str, pin_at=None) -> dict:
         paths, shown = explainer_graphics.frames(item, fmt, fps, frames, folder, f'{name}-graphic')
         return {'kind': 'image', 'path': str(paths[0]), 'paths': [str(path) for path in paths], 'shown': shown, 'start': round(item.start * fps), 'frames': frames, 'source_in': 0, 'speed': 1,
                 **_frames(item.transform, item.enter if item.enter and item.enter.preset != 'reveal' else None, item.exit, frames / fps, frames, fps)}
-    from app.services import gpu_title, zoom_reveal
     if title3d.is_3d(item) and gpu_title.supported(item) and not zoom_reveal.needs_frames(item):
         return _surface_title(item, fmt, folder, name, frames, pin_at)
     karaoke = bool(item.karaoke and item.karaoke.words and not item.design)
@@ -265,12 +267,18 @@ def _title(item, fmt, folder: Path, name: str, pin_at=None) -> dict:
         if any(state is None for state in sung):
             sung = None
     design = None
-    if item.design and not (item.knockout or item.fill or title3d.is_3d(item) or zoom_reveal.needs_frames(item)):
-        # A laid-out title: its words as libass's masks over a backing the engine draws itself (designPicture).
+    if item.design:
+        # A laid-out title: its words as libass's masks over a backing the engine draws itself (designPicture), with
+        # its knockout card or fill made there too.
         from app.services.title_design import gpu_plan
         design = gpu_plan(item, fmt, folder, f'{name}-design')
     if letters is None and sung is None and design is None:
         render_text_image(item, fmt, image)
+    if zoom_reveal.needs_frames(item) and design is not None:
+        # A design with video inside it: its card (designFinished) posed as zoom_reveal.frames poses it.
+        around = [int(item.knockout[i:i + 2], 16) for i in (1, 3, 5)] + [round(255 * (item.knockout_wash or 1))]
+        return {'kind': 'image', 'path': '', 'design': design, 'around': around,
+                'start': round(item.start * fps), 'frames': frames, 'source_in': 0, 'speed': 1, **_frames(item.transform, item.enter, item.exit, frames / fps, frames, fps)}
     if zoom_reveal.needs_frames(item) and letters is not None:
         # Video inside the words: the card made from the masks (knockoutKernel) and posed by the engine as
         # zoom_reveal.frames poses it, its colour (or wash) filling the frame around it however far it flies.
@@ -280,21 +288,6 @@ def _title(item, fmt, folder: Path, name: str, pin_at=None) -> dict:
                 'start': round(item.start * fps), 'frames': frames, 'source_in': 0, 'speed': 1, **_frames(item.transform, item.enter, item.exit, frames / fps, frames, fps)}
     if zoom_reveal.needs_frames(item):
         paths, shown = zoom_reveal.frames(item, image, (fmt.width, fmt.height), fps, frames, folder, name)
-        return {'kind': 'image', 'path': paths[0], 'paths': paths, 'shown': shown, 'start': round(item.start * fps), 'frames': frames, 'source_in': 0, 'speed': 1,
-                'x': [0.5] * frames, 'y': [0.5] * frames, 'scale': [1.0] * frames, 'opacity': [1.0] * frames}
-    if title3d.is_3d(item):
-        # A graphic in 3D: the export's own frames, already in place, each different one drawn once
-        # (title3d_render.render_title_sequence).
-        from app.services.title3d_render import render_title_sequence
-        states = None
-        if item.karaoke and item.karaoke.words and not item.design:
-            states = []
-            for number, (start, end, lit) in enumerate(karaoke_states(item)):
-                picture = image if lit is None else folder / f'{name}-lit{number}.png'
-                if lit is not None:
-                    render_text_image(item, fmt, picture, lit=lit)
-                states.append((start, end, picture))
-        paths, shown = render_title_sequence(item, image, (fmt.width, fmt.height), fps, frames, folder, f'{name}-frame', states=states, pin_at=pin_at)
         return {'kind': 'image', 'path': paths[0], 'paths': paths, 'shown': shown, 'start': round(item.start * fps), 'frames': frames, 'source_in': 0, 'speed': 1,
                 'x': [0.5] * frames, 'y': [0.5] * frames, 'scale': [1.0] * frames, 'opacity': [1.0] * frames}
     found = {'kind': 'image', 'path': str(image), 'start': round(item.start * fps), 'frames': frames, 'source_in': 0, 'speed': 1,
@@ -341,6 +334,13 @@ def _surface_title(item, fmt, folder: Path, name: str, frames: int, pin_at=None)
     fps = fmt.fps
     found = {'kind': 'image', 'path': '', 'start': round(item.start * fps), 'frames': frames, 'source_in': 0, 'speed': 1,
              'x': [.5] * frames, 'y': [.5] * frames, 'scale': [1.] * frames, 'opacity': [1.] * frames}
+    source = _surface_source(item, fmt, folder, name, frames)
+    if source is not None:
+        # A design or a sprite graphic: drawn by the engine, so its box is measured there too (measure_boxes).
+        found.update(source)
+        box = measure_boxes([found], fmt, folder)[0]
+        found['title_surface'] = gpu_title.surface(item, box, fmt, frames, pin_at, folder, name)
+        return found
     karaoke = bool(item.karaoke and item.karaoke.words and not item.design)
     states = karaoke_states(item) if karaoke else []
     letters = title_masks(item, fmt)
@@ -375,6 +375,55 @@ def _surface_title(item, fmt, folder: Path, name: str, frames: int, pin_at=None)
             found['shown'] = [max(n for n, (start, _, _) in enumerate(states) if start <= k / fps + 1e-6) for k in range(frames)]
     found['title_surface'] = gpu_title.surface(item, box, fmt, frames, pin_at, folder, name)
     return found
+
+
+def flat_graphic(item) -> bool:
+    """Graphics the export lays flat even when set in 3D: they play through their states (add_text_layer's first branch)."""
+    return bool(item.graphic and (item.graphic.kind in ('step-list', 'timeline-bar', 'compare-divider', 'visualizer', 'diagram', 'code')
+                                  or item.enter and item.enter.preset == 'reveal'))
+
+
+def _surface_source(item, fmt, folder: Path, name: str, frames: int) -> dict | None:
+    """What the engine draws for a 3D design or sprite graphic (designPicture, laidSprites), or None for a picture."""
+    from app.services import explainer_graphics
+    if item.graphic and explainer_graphics.on_sprites(item):
+        sheet = explainer_graphics.sprite_sheet(item, fmt, fmt.fps, frames, folder, f'{name}-{item.graphic.kind}', still=True)
+        return {'sprites': {k: sheet[k] for k in ('paths', 'origins', 'states', 'post')}, 'shown': sheet['shown']}
+    if item.design and not item.graphic:
+        from app.services.title_design import gpu_plan
+        design = gpu_plan(item, fmt, folder, f'{name}-design')
+        return None if design is None else {'design': design}
+    return None
+
+
+def measure_boxes(items: list[dict], fmt, folder: Path, tool: Path | None = None) -> list:
+    """Each item's picture's box as alpha_box gives it (shares of the frame, padded 4 pixels), found by the engine
+    itself (measureAndExit) from what it draws, so no picture is drawn here to measure it. None for an empty picture."""
+    if tool is None:
+        from app.services.cutout_service import helper
+        tool = helper(SOURCE)
+    import tempfile
+    still = [{**item, 'start': 0, 'frames': 1, 'x': [0.5], 'y': [0.5], 'scale': [1.0], 'opacity': [1.0], 'title_surface': None,
+              'shown': item['shown'][-1:] if item.get('shown') else None, 'dx': None, 'dy': None, 'zoom': None, 'blur': None,
+              'particles': None, 'around': None} for item in items]
+    with tempfile.TemporaryDirectory(prefix='.gpu-measure-', dir=folder) as work:
+        plan_file = Path(work) / 'measure.json'
+        plan_file.write_text(json.dumps({'measure': True, 'width': fmt.width, 'height': fmt.height, 'fps': fmt.fps, 'frames': 1,
+                                         'bitrate': 1_000_000, 'output': str(Path(work) / 'measure.mp4'), 'items': still}), encoding='utf-8')
+        done = subprocess.run([str(tool), str(plan_file)], capture_output=True, text=True, timeout=300)
+    if done.returncode:
+        raise RuntimeError(f'The GPU engine could not measure a title: {done.stderr.strip()[-500:]}')
+    boxes = [None] * len(items)
+    for line in done.stdout.splitlines():
+        if not line.startswith('box '):
+            continue
+        parts = line.split()
+        if parts[2] == 'none':
+            continue
+        x0, y0, x1, y1 = map(int, parts[2:6])
+        pad, width, height = 4, fmt.width, fmt.height
+        boxes[int(parts[1])] = (max(0, x0 - pad) / width, max(0, y0 - pad) / height, min(width, x1 + 1 + pad) / width, min(height, y1 + 1 + pad) / height)
+    return boxes
 
 
 def _halves(clips, fps: int) -> list[int]:

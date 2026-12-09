@@ -99,6 +99,11 @@ struct DesignTitle: Decodable {
     struct Group: Decodable { let scale: Int; let parts: [Part]; let blur: Double?; let grain: Double?; let seed: Double?; let alpha: Double? }
     let words: [AssTitle]
     let groups: [Group]
+    // Finished as render_text_image finishes the design's picture: a knockout card cut by its whole cover, or its white
+    // body refilled (the box found here, designFinished).
+    let knockout: AssTitle.Knockout?
+    let fill: Fill?
+    struct Fill: Decodable { let kind: String; let colours: [[Double]]; let picture: String }
 }
 
 struct Sprites: Decodable {
@@ -314,6 +319,7 @@ struct ProjectLut: Decodable {
 }
 
 struct Plan: Decodable {
+    let measure: Bool?  // Only find each item's picture's box (measureAndExit), for gpu_title.surface; nothing is written.
     let projectLut: ProjectLut?
     let first: Int?  // The first frame drawn (a look at one moment); it is the clip's frame 0.
     let finish: Finish?
@@ -1380,6 +1386,57 @@ func designGroup(_ group: DesignTitle.Group) -> CIImage {
     return out
 }
 
+// Where a picture is drawn, found on the GPU: each pixel inside marks itself with its column and row (and their distance
+// from the far edges), CIAreaMaximum keeps the largest of each, read back as four floats. Inside: alpha over
+// title3d.ALPHA_EDGE (8 of 255) as alpha_box counts it, or for a fill the white body text_fill measures (the lightest
+// channel over 147 of a straight 8-bit picture, any cover). Returns x0, y0, x1, y1 in pixels (y down, inclusive).
+let edgesKernel = CIColorKernel(source: """
+kernel vec4 edgesOf(__sample s, float body, float height, float width) {
+    vec4 c = floor(s * 255.0 + 0.5);
+    float inside = body < 0.5 ? step(8.5, c.a) : step(147.5, min(c.r, min(c.g, c.b))) * step(0.5, c.a);
+    vec2 d = destCoord();
+    float col = floor(d.x), row = height - 1.0 - floor(d.y);
+    return inside * vec4(col + 1.0, row + 1.0, width - col, height - row);
+}
+""")!
+let measureContext = CIContext(mtlDevice: device, options: [.workingColorSpace: NSNull(), .outputColorSpace: NSNull(), .workingFormat: CIFormat.RGBAf, .cacheIntermediates: false])
+
+func edges(_ image: CIImage, body: Bool) -> [Double]? {
+    let marked = edgesKernel.apply(extent: frameRect, arguments: [image, body ? 1.0 : 0.0, Double(H), Double(W)])!
+    let most = marked.applyingFilter("CIAreaMaximum", parameters: [kCIInputExtentKey: CIVector(cgRect: frameRect)])
+    var found = [Float](repeating: 0, count: 4)
+    measureContext.render(most, toBitmap: &found, rowBytes: 16, bounds: CGRect(x: 0, y: 0, width: 1, height: 1), format: .RGBAf, colorSpace: nil)
+    if found[0] < 0.5 { return nil }
+    return [Double(W) - Double(found[2]), Double(H) - Double(found[3]), Double(found[0]) - 1, Double(found[1]) - 1]
+}
+
+/// A design's knockout card or fill (render_text_image's knockout and fill branches over render_design's picture).
+func designFinished(_ picture: CIImage, _ design: DesignTitle) -> CIImage {
+    if let card = design.knockout {
+        let grown = card.wash > 0 ? picture.applyingFilter("CIMorphologyMaximum", parameters: [kCIInputRadiusKey: card.ring]).cropped(to: frameRect) : picture
+        return knockoutKernel.apply(extent: frameRect, arguments: [picture, grown, CIVector(x: card.colour[0], y: card.colour[1], z: card.colour[2]), card.wash])!
+    }
+    if let fill = design.fill {
+        let straight = picture.applyingFilter("CIUnpremultiply").cropped(to: frameRect)
+        let box = edges(straight, body: true) ?? [0, 0, Double(W - 1), Double(H - 1)]
+        return filled(straight, AssTitle.Fill(kind: fill.kind, box: box, colours: fill.colours, picture: fill.picture))
+    }
+    return picture
+}
+
+/// The measuring run (gpu_render.measure_boxes): each item's picture as posed at its first frame, its box printed.
+func measureAndExit() {
+    for index in plan.items.indices {
+        if let picture = posed(index, 0), let box = edges(picture, body: false) {
+            print("box \(index) \(Int(box[0])) \(Int(box[1])) \(Int(box[2])) \(Int(box[3]))")
+        } else {
+            print("box \(index) none")
+        }
+    }
+    fflush(stdout)
+    exit(0)
+}
+
 var designPictures: [Int: CIImage] = [:]
 let designQueue = device.makeCommandQueue()
 
@@ -1395,6 +1452,7 @@ func designPicture(_ index: Int, _ design: DesignTitle, at frame: Int) -> CIImag
         let laid = assLaid(words, on: CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: frameRect))
         picture = premultiplyKernel.apply(extent: frameRect, arguments: [laid])!.composited(over: picture)
     }
+    picture = designFinished(picture, design)
     // Drawn once into a texture on the GPU and kept there: the shapes are not worked out again each frame.
     let description = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: W, height: H, mipmapped: false)
     description.usage = [.shaderRead, .shaderWrite, .renderTarget]
@@ -1813,6 +1871,7 @@ func drawFrame(_ f: Int) {
     }
     if f % 30 == 0 { print("frame \(f)"); fflush(stdout) }
 }
+if plan.measure == true { measureAndExit() }
 for f in (plan.first ?? 0)..<max(plan.first ?? 0, plan.frames) {
     autoreleasepool { drawFrame(f) }
 }

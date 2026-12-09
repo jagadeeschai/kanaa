@@ -27,9 +27,9 @@ def uses_surface(text):
 
 def supported(text):
     """Whether the engine draws this 3D title itself: depth, tilt, pins, glints, the cinema moves (rise-behind,
-    push-through, fly-reveal, fly-through-3d), the material reveals and every letter and picture trick. A graphic's
-    3D title still comes as title3d_render's pictures (its picture changes as the graphic plays)."""
-    return not text.graphic
+    push-through, fly-reveal, fly-through-3d), the material reveals and every letter and picture trick, on letters, a
+    laid-out design or a graphic's finished picture alike."""
+    return True
 
 
 def reveal_at(text, local):

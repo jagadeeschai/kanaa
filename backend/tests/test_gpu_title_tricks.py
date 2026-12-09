@@ -69,6 +69,25 @@ def psnr(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     return 10 * np.log10(255 ** 2 / np.maximum(mse, 1e-10))
 
 
+def old_frames(item, fmt, folder, name, frames, pin_at=None):
+    """The engine's old way, kept here to compare against: title3d_render's CPU frames, laid already in place."""
+    from app.services.timeline_service import karaoke_states, render_text_image
+    from app.services.title3d_render import render_title_sequence
+    image = folder / f'{name}.png'
+    render_text_image(item, fmt, image)
+    states = None
+    if item.karaoke and item.karaoke.words and not item.design:
+        states = []
+        for number, (start, end, lit) in enumerate(karaoke_states(item)):
+            picture = image if lit is None else folder / f'{name}-lit{number}.png'
+            if lit is not None:
+                render_text_image(item, fmt, picture, lit=lit)
+            states.append((start, end, picture))
+    paths, shown = render_title_sequence(item, image, (fmt.width, fmt.height), fmt.fps, frames, folder, f'{name}-frame', states=states, pin_at=pin_at)
+    return {'kind': 'image', 'path': paths[0], 'paths': paths, 'shown': shown, 'start': round(item.start * fmt.fps), 'frames': frames, 'source_in': 0, 'speed': 1,
+            'x': [0.5] * frames, 'y': [0.5] * frames, 'scale': [1.0] * frames, 'opacity': [1.0] * frames}
+
+
 class Supported(unittest.TestCase):
     def test_every_title_trick_is_drawn_by_the_engine(self):
         for item in titles():
@@ -116,7 +135,7 @@ class OnTheGpu(unittest.TestCase):
             with patch('app.services.cutout_service.settings') as settings:
                 settings.data_dir = root; tool = helper(gpu_render.SOURCE)
             gpu = root / 'gpu.mp4'; gpu_render.render(timeline, facts.__getitem__, gpu, tool=tool)
-            with patch('app.services.gpu_title.supported', lambda _: False), patch('app.services.gpu_title.uses_surface', lambda _: False):
+            with patch('app.services.gpu_render._surface_title', old_frames):
                 old = root / 'old.mp4'; gpu_render.render(timeline, facts.__getitem__, old, tool=tool)
             new, before, export = read(gpu), read(old), read(cpu)
             self.assertEqual(len(new), len(export))
@@ -148,7 +167,7 @@ class PlanTime(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             folder = Path(folder)
             began = time.perf_counter(); gpu_render._title(item, fmt, folder, 'new'); new = time.perf_counter() - began
-            with patch('app.services.gpu_title.supported', lambda _: False):
+            with patch('app.services.gpu_render._surface_title', old_frames):
                 began = time.perf_counter(); gpu_render._title(item, fmt, folder, 'old'); old = time.perf_counter() - began
         print(f'\n1080p letter-trick title plan: GPU surface {new:.2f} s, old CPU frames {old:.2f} s')
         self.assertLess(new, old)

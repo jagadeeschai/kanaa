@@ -224,8 +224,30 @@ def gpu_plan(item: Text, fmt: Format, folder: Path, name: str) -> dict | None:
     if not ass_masks.available():
         return None
     from app.services.gpu_render import ass_plan
+    finish = {}
+    if item.knockout:
+        # Video inside the design: a card cut by the whole design's cover (render_text_image's knockout branch).
+        finish['knockout'] = {'colour': [int(item.knockout[i:i + 2], 16) for i in (1, 3, 5)], 'wash': item.knockout_wash or 0,
+                              'ring': max(2, round(min(fmt.width, fmt.height) / 300))}
+        item = item.model_copy(update={'knockout': None, 'fill': None})
+    elif item.fill and not item.karaoke:
+        # The design drawn with white words, then its white body refilled across that body's box (text_fill); the
+        # engine finds the box itself.
+        fill = {'kind': item.fill.kind, 'colours': [], 'picture': ''}
+        if item.fill.kind == 'gradient':
+            fill['colours'] = [[int(c[i:i + 2], 16) for i in (1, 3, 5)] for c in (item.fill.colours + ['#ffffff', '#ffffff'])[:2]]
+        elif item.fill.kind == 'picture':
+            from app.services.media_service import get_media
+            try:
+                row = get_media(item.fill.media_id) if item.fill.media_id is not None else None
+            except Exception:
+                row = None
+            fill['picture'] = str(row['absolute_path']) if row is not None and row['media_type'] == 'image' else ''
+        if fill['kind'] != 'picture' or fill['picture']:
+            finish['fill'] = fill  # A missing picture leaves the words white, as text_fill does.
+        item = item.model_copy(update={'fill': None, 'color': '#ffffff', 'subtitle_color': '#ffffff' if item.subtitle_color else None})
     parts, groups = layout(item, fmt, lambda part, plain: _Masks(letter_masks(part, fmt, plain), (fmt.width, fmt.height)))
-    return {'words': [ass_plan(part.plan(), folder, f'{name}-words{number}') for number, part in enumerate(parts)], 'groups': groups}
+    return {'words': [ass_plan(part.plan(), folder, f'{name}-words{number}') for number, part in enumerate(parts)], 'groups': groups, **finish}
 
 
 def render_design(item: Text, fmt: Format, target: Path) -> None:
