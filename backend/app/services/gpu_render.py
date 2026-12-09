@@ -83,9 +83,7 @@ def unsupported(timeline: Timeline, media: Callable[[int], MediaFacts]) -> list[
                 found.add('turn adjustments')
             if clip.transform.tilt_x or clip.transform.tilt_y or set(clip.transform.keyframes) - {'x', 'y', 'scale', 'opacity', 'rotation', 'blur'}:
                 found.add('rotation and tilt')
-            for move in (clip.enter, clip.exit):
-                if move and move.preset not in FADES:
-                    found.add(f'{move.preset} animation')
+            # Every entrance and exit: a clip takes the title-only ones as their fade alone, as the export does (_clip_look).
             facts = media(clip.media_id)
             if facts.is_hdr:
                 found.add('HDR tone mapping')
@@ -161,11 +159,14 @@ def _canvas_fit(clip, enter, exit_, facts, fmt) -> float:
     return min(canvas_w / facts.width, canvas_h / facts.height)
 
 
-def _frames(transform, enter, exit_, length: float, frames: int, fps: int, lead: int = 0) -> dict:
-    """Per frame of an item: where it sits, how big and how see-through, as the ffmpeg export's pose() works it out."""
+def _frames(transform, enter, exit_, length: float, frames: int, fps: int, lead: int = 0, as_clip: bool = False) -> dict:
+    """Per frame of an item: where it sits, how big and how see-through, as the ffmpeg export's pose() works it out.
+    `as_clip`: a clip on a video layer, moved only as pose() moves it (`_clip_look`)."""
     from app.services.timeline_service import shared_fit
     first, last = shared_fit(enter, exit_, length)
     from app.services.animation import look_at
+    if as_clip:
+        look_at = _clip_look
     first_fade = first * OPACITY_SPAN.get(enter.preset, 0) if enter else 0
     last_fade = last * OPACITY_SPAN.get(exit_.preset, 0) if exit_ else 0
     dx, dy, zoom, blur = [], [], [], []
@@ -188,6 +189,16 @@ def _frames(transform, enter, exit_, length: float, frames: int, fps: int, lead:
         # CI's Gaussian radius differs from ffmpeg's one-step recursive sigma; calibrated on animated glyph edges.
         blur.append(.5 * max([m['blur'] for m in moves] + [value_at(transform, 'blur', t)]))
     return {'x': xs, 'y': ys, 'scale': sizes, 'opacity': seen, 'dx': dx, 'dy': dy, 'zoom': zoom, 'blur': blur}
+
+
+def _clip_look(preset: str, p: float) -> dict:
+    """A clip's entrance or exit as the ffmpeg export's pose() draws it: the slide only where offset_expression has one,
+    the size only where scale_expression has one, its blur and its fade. The title-only presets (rise behind, push
+    through, the picture and letter tricks) leave a clip with their fade alone (OPACITY_SPAN), as the export does."""
+    from app.services.animation import look_at, offset_expression, scale_expression
+    look = look_at(preset, p)
+    return {'dx': look['dx'] if offset_expression(preset, 'dx', 'p') else 0.0, 'dy': look['dy'] if offset_expression(preset, 'dy', 'p') else 0.0,
+            'scale': look['scale'] if scale_expression(preset, 'p') else 1.0, 'blur': look['blur']}
 
 
 def _pin(timeline, media, item):
@@ -544,7 +555,7 @@ def plan(timeline: Timeline, media: Callable[[int], MediaFacts], output: Path, b
             enter, exit_ = None if head else clip.enter, None if tail else clip.exit
             items.append({'kind': facts.media_type, 'path': str(facts.path), 'start': first - head, 'frames': base + head + tail,
                           'source_in': clip.in_ - head * clip.speed / fps, 'speed': clip.speed, 'colour': colour_constants(clip.adjust, clip.look), 'wheels': wheel_vectors(clip.wheels), 'film': film_constants(clip.old_film), 'glow': glow_constants(clip.dreamy_glow, _canvas_fit(clip, enter, exit_, facts, timeline.format)), 'key': key_constants(clip.chroma) if clip.chroma else None,
-                          **_frames(clip.transform, enter, exit_, base / fps, base + head + tail, fps, head)})
+                          **_frames(clip.transform, enter, exit_, base / fps, base + head + tail, fps, head, as_clip=True)})
             if clip.ramp and clip.freeze is None and facts.media_type == 'video':
                 # As the export retimes the source by the ramp (ramp.py): each frame shows the source second the ramp
                 # reaches then. The ramp's first speed carries on into a transition's extra frames before the clip.
