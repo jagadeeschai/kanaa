@@ -46,6 +46,8 @@ struct Item: Decodable {
     let key: Key?
     let maskPath: String?
     let blend: String?
+    let blurBox: BlurBoxPlan?  // A blur box (gpu_render.blur_box_plan): its soft mask posed, what lies under it blurred or in blocks.
+    let composite: CompositePlan?  // Colour match, edge tightening and light wrap (gpu_render.composite_plan).
     let rotation: [Double]?
     let zoomBlur: ZoomBlur?
     let kind: String  // "image" or "video"
@@ -1716,7 +1718,9 @@ func strokePicture(_ index: Int, _ strokes: Strokes, _ state: Int, at frame: Int
 func posed(_ index: Int, _ k: Int) -> CIImage? {
     let item = plan.items[index]
     var picture: CIImage?
-    if let bars = item.bars {
+    if let box = item.blurBox {
+        picture = blurBoxMask(box)
+    } else if let bars = item.bars {
         picture = musicBars(bars, k)
     } else if let title = item.ass {
         picture = assPicture(index, title)
@@ -1855,6 +1859,7 @@ kernel vec4 lightWipe(__sample a, __sample b, float width, float height, float q
 let opaqueBlendKernel = CIColorKernel(source: "kernel vec4 opaqueBlend(__sample s) { return vec4(unpremultiply(s).rgb, 1.0); }")
 let additionClampKernel = CIColorKernel(source: "kernel vec4 additionClamp(__sample s) { return vec4(clamp(s.rgb, 0.0, 1.0), 1.0); }")
 func compositeLayer(_ image: CIImage, over base: CIImage, mode: String?) -> CIImage {
+    if let mode, let number = ["multiply": 0.0, "overlay": 1.0, "darken": 2.0, "lighten": 3.0][mode] { return blendModeLayer(image, over: base, number) }
     if mode == "screen" { return image.applyingFilter("CIScreenBlendMode", parameters: [kCIInputBackgroundImageKey: base]) }
     if mode == "add" {
         guard let opaque = opaqueBlendKernel?.apply(extent: frameRect, arguments: [image]) else { fatalError("Could not draw Add blend; use FFmpeg") }
@@ -1873,6 +1878,130 @@ kernel vec4 panelShadow(__sample image, vec4 rect, float height, float radius, f
     return vec4(0.0,0.0,0.0,alpha) + image*(1.0-alpha);
 }
 """)!
+
+// ---- Blend modes, blur boxes, colour match, edge tightening and light wrap (Builder.blended, add_blur_layer,
+// Builder.composited, Builder.light_wrap), in ffmpeg's 8-bit steps where it has them.
+
+// ffmpeg's blend (all_mode) with the picture under as A and the layer's colour as B, on whole 8-bit levels, then the
+// layer's own alpha deciding how much of that shows (alphamerge, overlay).
+let blendModeKernel = CIColorKernel(source: """
+kernel vec4 blendMode(__sample s, __sample under, float mode) {
+    float a = s.a;
+    vec3 B = floor((a > 0.0 ? s.rgb / a : vec3(0.0)) * 255.0 + 0.5);
+    vec3 A = floor(under.rgb * 255.0 + 0.5);
+    vec3 r;
+    if (mode < 0.5) { r = floor((A * B + 0.5) / 255.0); }
+    else if (mode < 1.5) {
+        vec3 low = 2.0 * floor((A * B + 0.5) / 255.0);
+        vec3 high = 255.0 - 2.0 * floor(((255.0 - A) * (255.0 - B) + 0.5) / 255.0);
+        r = vec3(A.r < 128.0 ? low.r : high.r, A.g < 128.0 ? low.g : high.g, A.b < 128.0 ? low.b : high.b);
+    }
+    else if (mode < 2.5) { r = min(A, B); }
+    else { r = max(A, B); }
+    return vec4(mix(under.rgb, r / 255.0, a), 1.0);
+}
+""")!
+func blendModeLayer(_ image: CIImage, over base: CIImage, _ mode: Double) -> CIImage {
+    let layer = image.composited(over: CIImage(color: .clear).cropped(to: frameRect))
+    return blendModeKernel.apply(extent: frameRect, arguments: [layer, base, mode])!
+}
+
+// write_blur_mask: clear but for a soft oval or box in the middle, sized for a scale of 1, alpha in whole levels.
+struct BlurBoxPlan: Decodable { let oval: Bool; let size: [Double]; let feather: Double; let pixelate: Bool; let sigma: Double; let grid: [Double] }
+let blurBoxMaskKernel = CIColorKernel(source: """
+kernel vec4 blurBoxMask(vec4 box, float oval, float feather) {
+    vec2 d = destCoord();
+    float x = (d.x - (box.x - box.z) * 0.5) / box.z * 2.0 - 1.0;
+    float y = ((box.y - d.y) - (box.y - box.w) * 0.5) / box.w * 2.0 - 1.0;
+    float distance = oval > 0.5 ? sqrt(x * x + y * y) : max(abs(x), abs(y));
+    float a = floor(clamp((1.0 - distance) / feather, 0.0, 1.0) * 255.0 + 0.5) / 255.0;
+    return vec4(a, a, a, a);
+}
+""")!
+func blurBoxMask(_ box: BlurBoxPlan) -> CIImage {
+    blurBoxMaskKernel.apply(extent: frameRect, arguments: [CIVector(x: CGFloat(W), y: CGFloat(H), z: box.size[0], w: box.size[1]), box.oval ? 1.0 : 0.0, box.feather])!
+}
+// scale=columns:rows:flags=area: each block the average of the pixels it covers (parts of pixels by their share),
+// counted from the top left as ffmpeg counts.
+let areaDownKernel = CIKernel(source: """
+kernel vec4 areaDown(sampler s, vec4 g) {
+    vec2 d = destCoord();
+    float bw = g.x / g.z, bh = g.y / g.w;
+    float x0 = (d.x - 0.5) * bw, x1 = x0 + bw;
+    float y0 = (g.w - d.y - 0.5) * bh, y1 = y0 + bh;
+    vec4 sum = vec4(0.0); float total = 0.0;
+    for (float y = floor(y0); y < y1; y += 1.0) {
+        float wy = min(y + 1.0, y1) - max(y, y0);
+        for (float x = floor(x0); x < x1; x += 1.0) {
+            float w = (min(x + 1.0, x1) - max(x, x0)) * wy;
+            sum += sample(s, samplerTransform(s, vec2(x + 0.5, g.y - y - 0.5))) * w; total += w;
+        }
+    }
+    return sum / total;
+}
+""")!
+// Then scale back with flags=neighbor: each pixel takes the block its centre falls in.
+let nearestUpKernel = CIKernel(source: """
+kernel vec4 nearestUp(sampler s, vec4 g) {
+    vec2 d = destCoord();
+    float c = min(g.z - 1.0, floor(d.x * g.z / g.x));
+    float r = min(g.w - 1.0, floor((g.y - d.y) * g.w / g.y));
+    return sample(s, samplerTransform(s, vec2(c + 0.5, g.w - r - 0.5)));
+}
+""")!
+func hiddenUnder(_ frame: CIImage, _ box: BlurBoxPlan) -> CIImage {
+    if box.pixelate {
+        let g = CIVector(x: CGFloat(W), y: CGFloat(H), z: box.grid[0], w: box.grid[1])
+        let small = CGRect(x: 0, y: 0, width: box.grid[0], height: box.grid[1])
+        let blocks = areaDownKernel.apply(extent: small, roiCallback: { _, _ in frameRect }, arguments: [frame, g])!
+        return nearestUpKernel.apply(extent: frameRect, roiCallback: { _, _ in small }, arguments: [blocks, g])!
+    }
+    return frame.clampedToExtent().applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: box.sigma]).cropped(to: frameRect)
+}
+
+// Builder.composited and Builder.light_wrap on the posed clip: its colour gains, its alpha pulled in (blurred, kept from
+// low to high, times itself), and the blurred picture under it laid over its edge band.
+struct CompositePlan: Decodable { let gain: [Double]; let choke: Double; let low: Double; let high: Double; let wrap: Double; let wrapBlur: Double; let wrapEdge: Double }
+let alphaGreyKernel = CIColorKernel(source: "kernel vec4 alphaGrey(__sample s) { return vec4(s.a, s.a, s.a, 1.0); }")!
+let compositedKernel = CIColorKernel(source: """
+kernel vec4 composited(__sample s, __sample pulled, __sample soft, __sample edge, vec3 gain, vec4 c) {
+    float a = s.a;
+    vec3 rgb = clamp((a > 0.0 ? s.rgb / a : vec3(0.0)) * gain, 0.0, 1.0);
+    float A = floor(a * 255.0 + 0.5);
+    if (c.x > 0.0) {
+        float P = clamp(floor((floor(pulled.r * 255.0 + 0.5) - c.y) * 255.0 / (c.z - c.y)), 0.0, 255.0);
+        A = floor((A * P + 0.5) / 255.0);
+    }
+    if (c.w > 0.0) {
+        float band = floor((floor(a * 255.0 + 0.5) * (255.0 - floor(edge.r * 255.0 + 0.5)) + 0.5) / 255.0);
+        band = min(255.0, floor(band * c.w)) / 255.0;
+        rgb = mix(rgb, soft.rgb, band);
+    }
+    a = A / 255.0;
+    return vec4(rgb * a, a);
+}
+""")!
+func compositedClip(_ image: CIImage, over base: CIImage, _ c: CompositePlan) -> CIImage {
+    let layer = image.composited(over: CIImage(color: .clear).cropped(to: frameRect))
+    let alpha = alphaGreyKernel.apply(extent: frameRect, arguments: [layer])!
+    func blurred(_ picture: CIImage, _ sigma: Double) -> CIImage {
+        picture.clampedToExtent().applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: sigma]).cropped(to: frameRect)
+    }
+    let pulled = c.choke > 0 ? blurred(alpha, c.choke) : alpha
+    let soft = c.wrap > 0 ? blurred(base, c.wrapBlur) : base
+    let edge = c.wrap > 0 ? blurred(alpha, c.wrapEdge) : alpha
+    return compositedKernel.apply(extent: frameRect, arguments: [layer, pulled, soft, edge, CIVector(x: c.gain[0], y: c.gain[1], z: c.gain[2]),
+                                                                 CIVector(x: c.choke, y: c.low, z: c.high, w: c.wrap)])!
+}
+
+// What one item puts on the frame: a blur box hides what is under it; anything else is laid by its blend.
+func laid(_ shown: CIImage, over frame: CIImage, _ item: Item) -> CIImage {
+    if let box = item.blurBox {
+        return hiddenUnder(frame, box).applyingFilter("CIBlendWithAlphaMask", parameters: [kCIInputBackgroundImageKey: frame, kCIInputMaskImageKey: shown]).cropped(to: frameRect)
+    }
+    if let c = item.composite { return compositeLayer(compositedClip(shown, over: frame, c), over: frame, mode: item.blend) }
+    return compositeLayer(shown, over: frame, mode: item.blend)
+}
 
 func drawFrame(_ f: Int) {
     var frame = black
@@ -1946,9 +2075,9 @@ func drawFrame(_ f: Int) {
             } else if mix.blur[k] > 0.01 {
                 layer = layer.clampedToExtent().applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: mix.blur[k]]).cropped(to: frameRect)
             }
-            frame = compositeLayer(layer, over: frame, mode: item.blend)
+            frame = laid(layer, over: frame, item)
         } else if let shown = posed(index, k) {
-            frame = compositeLayer(shown, over: frame, mode: item.blend)
+            frame = laid(shown, over: frame, item)
         }
     }
     if (plan.finishAt ?? plan.items.count) >= plan.items.count { frame = projectFinish(frame, f) }

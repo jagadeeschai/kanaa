@@ -28,6 +28,7 @@ FADES = {'fade', 'slide-up', 'slide-down', 'slide-left', 'slide-right', 'zoom', 
 DEFAULT_ADJUST = {'rotation': 0, 'flip_horizontal': False, 'flip_vertical': False, 'brightness': 1, 'contrast': 1, 'saturation': 1, 'gamma': 1, 'temperature': 1, 'tint': 1, 'fade': 0}
 EFFECTS = ('old_film', 'signal_damage', 'lens_surface', 'colour_splash', 'beat_pulse', 'tone_grade', 'mirror', 'zoom_blur', 'tilt_shift', 'echo',
            'freeze', 'reverse', 'ramp', 'cutout', 'shape', 'focus_pull')
+BLENDS = ('normal', 'screen', 'add', 'multiply', 'overlay', 'darken', 'lighten')  # compositeLayer / blendModeKernel.
 TRANSITIONS = {'crossfade', 'cross-blur', 'dip', 'flash', 'light-wipe', 'split', 'split-screen', 'whip', 'cross-zoom'}  # Drawn so far: a mix of the two pictures and a fill colour, blurred for cross-blur.
 
 
@@ -37,9 +38,8 @@ def unsupported(timeline: Timeline, media: Callable[[int], MediaFacts]) -> list[
     for layer in timeline.layers:
         if layer.hidden or layer.kind == 'audio':
             continue
-        if layer.kind=='captions':
-            if any(len(item.text)>500 for item in layer.items):found.add('captions longer than 500 characters')
-            continue
+        if layer.kind in ('captions', 'blur'):
+            continue  # Captions of any length, and blur boxes (blur_box_plan), are drawn by the engine.
         if layer.kind == 'text':
             from app.services import title3d, gpu_title, zoom_reveal
             for item in layer.items:
@@ -62,7 +62,7 @@ def unsupported(timeline: Timeline, media: Callable[[int], MediaFacts]) -> list[
         if layer.kind != 'video':
             found.add(f'{layer.kind} layers')
             continue
-        if layer.blend not in ('normal', 'screen', 'add'):
+        if layer.blend not in BLENDS:
             found.add(f'{layer.blend} blend')
         for clip in layer.items:
             if not clip.enabled:
@@ -72,8 +72,6 @@ def unsupported(timeline: Timeline, media: Callable[[int], MediaFacts]) -> list[
             found.update(name.replace('_', ' ') for name in EFFECTS if data.get(name) and not (name == 'cutout' and clip.cutout == 'remove') and name not in ('beat_pulse', 'zoom_blur', 'old_film','freeze','ramp'))
             if clip.old_film and clip.old_film.intensity > 0 and (clip.old_film.scratches or clip.old_film.dust or clip.old_film.weave):
                 found.add('old film scratches, dust or weave')
-            if clip.composite and (clip.composite.choke or clip.composite.wrap or clip.composite.match):
-                found.add('edge tightening, light wrap or colour match')
             if clip.stabilise or clip.shape_mask:
                 found.add('stabilisation or shape mask')
             if clip.transition_in and clip.transition_in.kind not in TRANSITIONS:
@@ -255,6 +253,32 @@ def _dividers(timeline) -> dict:
                 if item.graphic and item.graphic.kind == 'compare-divider' and item.graphic.compare_clip:
                     found.setdefault(item.graphic.compare_clip, item)
     return found
+
+
+def blur_box_plan(item, fmt) -> dict:
+    """A blur box for the engine: its mask's shape (write_blur_mask), posed as add_blur_layer poses it, and the blur
+    (gblur's sigma) or the blocks (blur_grid) that show through it."""
+    from app.services.timeline_service import BLUR_FEATHER, BLUR_REACH, blur_grid
+    fps = fmt.fps
+    frames = max(1, round(item.length * fps))
+    columns, rows = blur_grid(item.amount, fmt.width, fmt.height)
+    found = {'kind': 'image', 'path': '', 'start': round(item.start * fps), 'frames': frames, 'source_in': 0, 'speed': 1,
+             'blur_box': {'oval': item.shape == 'oval', 'size': [item.width * fmt.width, item.height * fmt.height], 'feather': BLUR_FEATHER,
+                          'pixelate': item.style == 'pixelate', 'sigma': round(item.amount * BLUR_REACH * fmt.height, 3), 'grid': [columns, rows]},
+             **_frames(item.transform, None, None, frames / fps, frames, fps)}
+    if item.transform.rotation or 'rotation' in item.transform.keyframes:
+        found['rotation'] = [value_at(item.transform, 'rotation', k / fps) for k in range(frames)]
+    return found
+
+
+def composite_plan(composite, fmt, wrap: bool) -> dict:
+    """Colour match and edge tightening (Builder.composited) and light wrap (Builder.light_wrap, only on a normal
+    layer), as the engine applies them to the posed clip over what lies under it (compositedClip)."""
+    from app.services.timeline_service import CHOKE_HIGH, CHOKE_LOW, CHOKE_REACH, WRAP_BLUR, WRAP_EDGE, WRAP_GAIN, match_gain
+    h = fmt.height
+    return {'gain': list(match_gain(composite)) if composite.choke or composite.match else [1.0, 1.0, 1.0],
+            'choke': round(max(.3, CHOKE_REACH * composite.choke * h), 3) if composite.choke else 0.0, 'low': CHOKE_LOW * 255, 'high': CHOKE_HIGH * 255,
+            'wrap': WRAP_GAIN * composite.wrap if wrap else 0.0, 'wrap_blur': round(WRAP_BLUR * h, 3), 'wrap_edge': round(WRAP_EDGE * h, 3)}
 
 
 def ass_plan(letters, folder: Path, name: str, cover: bool = False, finish: dict | None = None) -> dict:
@@ -559,7 +583,14 @@ def plan(timeline: Timeline, media: Callable[[int], MediaFacts], output: Path, b
     for position, layer in enumerate(timeline.layers):
         if brand_from is not None:
             brand_items += items[brand_from:]; del items[brand_from:]; brand_from = None
-        if layer.hidden or layer.kind not in ('video', 'text','captions','adjust'):
+        if layer.hidden or layer.kind not in ('video', 'text','captions','adjust','blur'):
+            continue
+        if layer.kind == 'blur':
+            # Blur boxes hide what is drawn so far under a posed soft oval or box (add_blur_layer): the engine makes the
+            # mask and the blur or blocks itself (blurBoxMask, hiddenUnder).
+            for item in sorted(layer.items, key=lambda box: box.start):
+                if shows(item.start, item.length):
+                    items.append(blur_box_plan(item, timeline.format))
             continue
         if layer.kind == 'video' and layer.id in BRAND_LAYER_IDS and layer.items:
             brand_from = len(items)
@@ -618,6 +649,8 @@ def plan(timeline: Timeline, media: Callable[[int], MediaFacts], output: Path, b
             from app.services.gpu_masks import resolve
             items[-1]['mask_path'] = resolve(clip, facts, masks)
             items[-1]['blend'] = layer.blend
+            if clip.composite and (clip.composite.choke or clip.composite.match or clip.composite.wrap):
+                items[-1]['composite'] = composite_plan(clip.composite, timeline.format, layer.blend == 'normal')
             if clip.zoom_blur and clip.zoom_blur.intensity > 0:
                 effect = clip.zoom_blur
                 items[-1]['zoom_blur'] = {'scales': [round(1 + .22 * effect.intensity * k / 7, 6) for k in range(8)],

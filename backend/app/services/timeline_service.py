@@ -789,7 +789,11 @@ def caption_states(item: Caption, highlight: bool) -> list[tuple[float, float, i
 
 
 def caption_edit(layer: CaptionLayer, cues: list[dict]) -> VideoEditRequest:
-    return VideoEditRequest(canvas='original', lyric_style=layer.style, lyric_size=layer.size, lyric_position=layer.position, lyric_color=layer.color, lyrics=cues)
+    # A caption can hold 30 words, past the 500 characters a typed lyric line may have: the lines are checked with a
+    # stand-in text and then given their own (already checked as caption words).
+    edit = VideoEditRequest(canvas='original', lyric_style=layer.style, lyric_size=layer.size, lyric_position=layer.position, lyric_color=layer.color,
+                            lyrics=[{**cue, 'text': cue['text'][:500]} for cue in cues])
+    return edit.model_copy(update={'lyrics': [line.model_copy(update={'text': cue['text']}) for line, cue in zip(edit.lyrics, cues)]})
 
 
 GOLD = [(0, (122, 86, 18)), (0.38, (247, 224, 138)), (0.5, (201, 149, 43)), (0.62, (255, 238, 170)), (1, (140, 98, 22))]

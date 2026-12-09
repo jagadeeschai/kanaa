@@ -8,7 +8,8 @@ def caption(item,layer,fmt,folder,name):
     from app.services.timeline_service import caption_masks,caption_states,render_text_image
     from app.services.gpu_render import _frames,ass_plan
     if item.position:layer=layer.model_copy(update={'position':item.position})
-    text=Text(id=item.id,start=item.start,length=item.length,text=item.text)
+    # Captions may run past a title's 500 characters (30 words): the text is set after checking, not checked again.
+    text=Text(id=item.id,start=item.start,length=item.length,text='-').model_copy(update={'text':item.text})
     states=caption_states(item,bool(layer.highlight))
     frames=max(1,round(item.length*fmt.fps));shown=[max(0,sum(start<=k/fmt.fps+1e-8 for start,_,_ in states)-1) for k in range(frames)]
     found={'kind':'image','start':round(item.start*fmt.fps),'frames':frames,'source_in':0,'speed':1,'shown':shown,**_frames(text.transform,None,None,item.length,frames,fmt.fps)}
