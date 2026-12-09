@@ -9,17 +9,18 @@ Each state of the graphic is a short list of layers, laid bottom to top, each on
   4 ring    a circle's outline.
 Every pixel's cover is worked out from its centre's distance to the shape (one pixel of soft edge), so there is no
 picture to draw: the engine runs the same sums in a Metal compute kernel (gpu_render.swift, strokeSource and strokePicture) and the CPU
-picture (the preview, the ffmpeg export) runs them here in NumPy. A callout's words are the only thing drawn as a
-picture, once per graphic, and faded in by the engine. Over the laid layers: neon's and a glow outline's glow and an
+picture (the preview, the ffmpeg export) runs them here in NumPy. A callout's words are libass's masks (as titles'
+are), coloured and laid by the engine (assLaid) and faded in, and composed the same way for the CPU picture. Over the laid layers: neon's and a glow outline's glow and an
 icon's clean shadow, both sides softening as Pillow's GaussianBlur does (boxGaussian), and on a board the chalk and the
 board itself (sprite_parts.board_post)."""
 from __future__ import annotations
 
 import math
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageFilter
 
 from app.services.timeline_schema import Format, Text
 
@@ -94,25 +95,77 @@ def _ellipse(cx, cy, rx, ry, count):
     return [(cx + rx * math.cos(-math.pi / 2 + 2 * math.pi * n / count), cy + ry * math.sin(-math.pi / 2 + 2 * math.pi * n / count)) for n in range(count + 1)]
 
 
+_LABEL_FONTS = {'Inter-Bold.ttf': 'Inter', 'Arima-Bold.ttf': 'Arima'}
+
+
+@lru_cache(maxsize=None)
+def _em(name: str) -> float:
+    """libass sizes a font by its whole line (winAscent + winDescent), Pillow by its em: the size libass needs for the
+    same letters as a Pillow font of 1 pixel."""
+    from fontTools.ttLib import TTFont
+    font = TTFont(str(Path(__file__).parents[1] / 'assets' / 'fonts' / name), lazy=True)
+    return (font['OS/2'].usWinAscent + font['OS/2'].usWinDescent) / font['head'].unitsPerEm
+
+
+@lru_cache(maxsize=64)
+def _drawn_words(text: str, name: str, size: int, ink: tuple[int, int, int], width: int, height: int):
+    """The words as libass draws them (ass_masks.masks), with their ink's box: masks laid by the engine (assLaid) and
+    composed the same way for the CPU picture, so no picture of them is drawn."""
+    from app.services import ass_masks
+    from app.services.timeline_service import ass_text, fonts_dir
+    room = (width * 3, height * 2)  # Room enough that libass clips nothing.
+    script = f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: {room[0]}
+PlayResY: {room[1]}
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: W,{_LABEL_FONTS[name]},{round(size * _em(name), 2)},&H00{ink[2]:02X}{ink[1]:02X}{ink[0]:02X},&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.00,0:00:10.00,W,,0,0,0,,{{\\pos({size},{size})}}{ass_text(text or ' ')}
+"""
+    found = ass_masks.masks(script, fonts_dir(), room)
+    boxes = []
+    for mask, _, x, y in found:
+        rows, cols = np.nonzero(mask)
+        if rows.size:
+            boxes.append((int(x + cols.min()), int(y + rows.min()), int(x + cols.max()) + 1, int(y + rows.max()) + 1))
+    if not boxes:
+        return [], (0, 0, 0, 0)
+    return list(found), (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes))
+
+
 def _label(item: Text, fmt: Format, b):
-    """A callout's label: its backing box, the words' picture and where it goes (the words drawn once, here)."""
-    from app.services.explainer_graphics import _font, _tamil
-    font = _font('Arima-Bold.ttf' if _tamil(item.text) else 'Inter-Bold.ttf', max(16, round(item.size * fmt.height / 1080)))
+    """A callout's label: its backing box, padding and colour, and its words as libass's masks placed in the box
+    ((mask, colour, x, y) each, ink at the box's padding)."""
+    from app.services.explainer_graphics import _tamil
+    name = 'Arima-Bold.ttf' if _tamil(item.text) else 'Inter-Bold.ttf'
+    size = max(16, round(item.size * fmt.height / 1080))
     padding = max(8, round(fmt.height * .012))
-    probe = ImageDraw.Draw(Image.new('RGBA', (1, 1)))
-    bounds = probe.textbbox((0, 0), item.text or ' ', font=font)
-    tw, th = bounds[2] - bounds[0], bounds[3] - bounds[1]
+    documentary = item.graphic.style == 'documentary'
+    ink = (20, 20, 20) if documentary else (255, 255, 255)
+    found, ink_box = _drawn_words(item.text or ' ', name, size, ink, fmt.width, fmt.height)
+    tw, th = ink_box[2] - ink_box[0], ink_box[3] - ink_box[1]
     # Prefer the right of the pointer, flip to the left at the edge, and clamp vertically.
     right_side = b[0] + tw + padding * 2 <= fmt.width - padding
     x0 = b[0] - padding if right_side else b[0] - tw - padding
     y0 = min(fmt.height - th - padding * 3, max(padding, b[1] - th - padding * 2))
     box = (x0, y0, x0 + tw + padding * 2, y0 + th + padding * 2)
-    documentary = item.graphic.style == 'documentary'
-    ink = (20, 20, 20, 255) if documentary else (255, 255, 255, 255)
-    words = Image.new('RGBA', (fmt.width, fmt.height))
-    ImageDraw.Draw(words).text((x0 + padding, y0 + padding - bounds[1]), item.text or ' ', font=font, fill=ink)
+    dx, dy = x0 + padding - ink_box[0], y0 + padding - ink_box[1]
+    words = [(mask, colour, int(x + dx), int(y + dy)) for mask, colour, x, y in found]
     backing = (245, 193, 27, 245) if documentary else (15, 15, 18, 232)
     return box, padding, backing, words
+
+
+def _words_picture(words, fmt: Format) -> np.ndarray:
+    """The placed words composed as ffmpeg's ass filter lays them on a clear frame (ass_masks.compose): premultiplied
+    already (each channel moved from 0 towards its colour by the cover), as the engine's assLaid gives them."""
+    from app.services import ass_masks
+    return ass_masks.compose(words, (fmt.width, fmt.height)).astype(np.float64) / 255
 
 
 def state(item: Text, fmt: Format, progress: float) -> dict:
@@ -305,7 +358,7 @@ def picture(item: Text, fmt: Format, progress: float) -> Image.Image:
     canvas = ink + canvas * (1 - ink[..., 3:])
     if found['label'] > 0:
         _, _, _, words = _label(item, fmt, (round(item.graphic.to[0] * fmt.width), round(item.graphic.to[1] * fmt.height)))
-        top = np.asarray(words.convert('RGBa'), np.float64) / 255 * found['label']
+        top = _words_picture(words, fmt) * found['label']
         canvas = top + canvas * (1 - top[..., 3:])
     for radius in finish.get('glow', []):
         canvas = canvas + _blurred(canvas, radius) * (1 - canvas[..., 3:])
@@ -322,7 +375,7 @@ def picture(item: Text, fmt: Format, progress: float) -> Image.Image:
 
 def plan(item: Text, fmt: Format, fps: int, total: int, folder, prefix: str) -> tuple[dict, list[int]]:
     """The engine's graphic: per state shown, its layers and segments (no pictures), and the finish; a callout's
-    words drawn once. Returns it and, per frame, which state shows."""
+    words as libass's masks. Returns it and, per frame, which state shows."""
     from app.services.explainer_graphics import _clocked, state_at, state_count
     item_clocked = _clocked(item)
     count = state_count(item, fps)
@@ -332,11 +385,10 @@ def plan(item: Text, fmt: Format, fps: int, total: int, folder, prefix: str) -> 
     found = {'states': states, **post(item_clocked, fmt)}
     if any(s['label'] > 0 for s in states):
         _, _, _, words = _label(item_clocked, fmt, (round(item.graphic.to[0] * fmt.width), round(item.graphic.to[1] * fmt.height)))
-        box = words.getbbox()
-        if box:
-            path = Path(folder) / f'{prefix}-words.png'
-            words.crop(box).save(path, compress_level=1)
-            found['label'] = {'path': str(path), 'origin': [box[0], box[1]]}
+        if words:
+            # libass's masks themselves, coloured and laid by the engine (assLaid), as titles are.
+            from app.services.gpu_render import ass_plan
+            found['words'] = ass_plan(words, Path(folder), f'{prefix}-words')
     from app.services.board_graphics import STYLES
     if item.graphic.style in STYLES:
         from app.services.sprite_parts import board_post

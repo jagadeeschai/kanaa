@@ -53,8 +53,23 @@ class Strokes(unittest.TestCase):
                 self.assertEqual(len(shown), 48)
                 self.assertGreater(len(found['states']), 10)
                 json.dumps(found)
-            # Only a callout's words are drawn, once.
-            self.assertEqual(sorted(p.name for p in Path(folder).iterdir()), ['callout-words.png'])
+            # Nothing is drawn as a picture: a callout's words are libass's masks, laid by the engine as a title's.
+            self.assertTrue(all(p.name.startswith('callout-words-') for p in Path(folder).iterdir()))
+
+    def test_callout_words_are_libass_masks(self):
+        for words in ('Look here', 'இங்கே பாருங்கள்'):
+            item = text('callout').model_copy(update={'text': words})
+            with tempfile.TemporaryDirectory() as folder:
+                found, _ = sg.plan(item, FMT, FMT.fps, 48, folder, 'callout')
+                self.assertNotIn('label', found)
+                self.assertGreater(len(found['words']['masks']), 0)
+                self.assertEqual(found['words']['colours'][0], [255, 255, 255, 255])
+            # The words sit inside their backing, at its padding.
+            box, padding, _, placed = sg._label(item, FMT, (round(.6 * FMT.width), round(.4 * FMT.height)))
+            composed = np.asarray(sg._words_picture(placed, FMT))[..., 3]
+            rows, cols = np.nonzero(composed)
+            self.assertEqual((cols.min(), rows.min()), (box[0] + padding, box[1] + padding))
+            self.assertEqual((cols.max() + 1, rows.max() + 1), (box[2] - padding, box[3] - padding))
 
     def test_still_strokes_are_one_state(self):
         item = text('box').model_copy(update={'enter': None})
@@ -71,7 +86,7 @@ class StrokesOnTheGpu(unittest.TestCase):
         # Worst frame's PSNR against the ffmpeg export of the CPU pictures. The light is in the same place (luma
         # measures 46-52 dB); what is lost is the two encoders' chroma on thin saturated lines.
         cases = [(lambda: text('arrow-straight'), 'clean', 35), (lambda: text('arrow-curved'), 'hand-drawn', 35), (lambda: text('circle'), 'neon', 37),
-                 (lambda: text('box'), 'documentary', 32), (lambda: text('callout'), 'documentary', 34), (lambda: text('spotlight'), 'neon', 36.5),
+                 (lambda: text('box'), 'documentary', 32), (lambda: text('callout'), 'documentary', 34), (lambda: text('callout').model_copy(update={'text': 'இங்கே பாருங்கள்'}), 'clean', 35), (lambda: text('spotlight'), 'neon', 36.5),
                  (lambda: text('outline', shape=OUTLINE), 'clean', 38), (lambda: text('icon', icon='gear', icon_badge=True), 'dark-band', 36.5),
                  (lambda: text('icon', icon='heart'), 'clean', 39), (lambda: text('arrow-straight'), 'chalkboard', 35.5)]
         for make, style, least in cases:

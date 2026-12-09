@@ -1493,16 +1493,15 @@ func knockoutPosed(_ card: CIImage, _ around: [Double], _ item: Item, _ k: Int) 
 
 // Strokes and icons (stroke_graphics): each state's layers drawn by a compute kernel from each pixel centre's distance
 // to the shape (lines as capsules round every segment, discs, rings, rounded panels, a spotlight's hole), laid bottom to
-// top premultiplied, as stroke_graphics.laid works it out; then the callout's words, the glows, the clean shadow and a
+// top premultiplied, as stroke_graphics.laid works it out; then the callout's words (libass's masks), the glows, the clean shadow and a
 // board, and the whole state kept in a texture until the next state.
 struct Strokes: Decodable {
     struct State: Decodable { let layers: [Double]; let segments: [Double]; let hole: [Double]?; let shade: Double; let label: Double }
-    struct Words: Decodable { let path: String; let origin: [Double] }
     let states: [State]
     let glow: [Double]?
     let shadow: [Double]?
     let holeBlur: Double?
-    let label: Words?
+    let words: AssTitle?  // A callout's words: libass's masks, laid as a title's (assLaid), premultiplied as laid.
     let chalk: String?
     let board: String?
 }
@@ -1604,11 +1603,11 @@ func strokePicture(_ index: Int, _ strokes: Strokes, _ state: Int, at frame: Int
         canvas = weighted(boxGaussian(shape, strokes.holeBlur ?? 2), now.shade)
     }
     canvas = strokeLayers(now.layers, now.segments).composited(over: canvas)
-    if let words = strokes.label, now.label > 0 {
-        if strokeWords[index] == nil { strokeWords[index] = read(words.path) }
-        let picture = strokeWords[index]!
-        let placed = picture.transformed(by: CGAffineTransform(translationX: words.origin[0] - picture.extent.minX, y: Double(H) - words.origin[1] - picture.extent.height - picture.extent.minY))
-        canvas = weighted(placed, now.label).composited(over: canvas)
+    if let words = strokes.words, now.label > 0 {
+        if strokeWords[index] == nil {
+            strokeWords[index] = assLaid(words, on: CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: frameRect))
+        }
+        canvas = weighted(strokeWords[index]!, now.label).composited(over: canvas)
     }
     canvas = canvas.cropped(to: frameRect)
     for radius in strokes.glow ?? [] {
