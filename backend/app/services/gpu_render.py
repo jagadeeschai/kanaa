@@ -258,7 +258,12 @@ def _title(item, fmt, folder: Path, name: str, pin_at=None) -> dict:
         sung = [title_masks(item, fmt, lit=lit) for _, _, lit in karaoke_states(item)]
         if any(state is None for state in sung):
             sung = None
-    if letters is None and sung is None:
+    design = None
+    if item.design and not (item.knockout or item.fill or title3d.is_3d(item) or zoom_reveal.needs_frames(item)):
+        # A laid-out title: its words as libass's masks over a backing the engine draws itself (designPicture).
+        from app.services.title_design import gpu_plan
+        design = gpu_plan(item, fmt, folder, f'{name}-design')
+    if letters is None and sung is None and design is None:
         render_text_image(item, fmt, image)
     if zoom_reveal.needs_frames(item) and letters is not None:
         # Video inside the words: the card made from the masks (knockoutKernel) and posed by the engine as
@@ -291,6 +296,8 @@ def _title(item, fmt, folder: Path, name: str, pin_at=None) -> dict:
     if letters is not None:
         from app.services.timeline_service import title_finish
         found.update(path='', ass=ass_plan(letters, folder, f'{name}-ass', finish=title_finish(item, letters, fmt)))
+    if design is not None:
+        found.update(path='', design=design)
     if sung is not None:
         states = karaoke_states(item)
         from app.services.timeline_service import title_finish

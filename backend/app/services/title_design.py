@@ -1,6 +1,8 @@
 """Laid-out titles: the words drawn by libass as every title is, then placed with bars or apart in the same picture.
 
-The picture is made once here and both the preview (/api/text-image) and the export use it, so they cannot differ.
+`layout` decides where the words go and what is drawn behind them, once for both ways of drawing it: the CPU picture
+(design_picture: the preview's /api/text-image, and the export's when the GPU engine is off) and the GPU engine's plan
+(gpu_plan: the words as libass's masks and the backing as shapes the engine draws itself), so they cannot differ.
 - gradient: a bar behind the words from the left edge, solid under them and fading out to the right.
 - formal: a light bar across the whole frame with two fine rules, the words centred on it.
 - overlap: the subtitle tucked over the end of the title, in its own colour.
@@ -28,8 +30,8 @@ OVERLAP_TUCK = 0.22  # Of the title's height: how far the subtitle reaches back 
 CORNER_MARGIN = 0.06  # Of the frame height, from the corners.
 
 
-def _hex(colour: str) -> np.ndarray:
-    return np.array([int(colour[at:at + 2], 16) / 255 for at in (1, 3, 5)], np.float32)
+def _rgb(colour: str) -> list[int]:
+    return [int(colour[at:at + 2], 16) for at in (1, 3, 5)]
 
 
 def letters(item: Text, fmt: Format, plain: bool) -> np.ndarray:
@@ -71,50 +73,98 @@ def moved(picture: np.ndarray, dx: int, dy: int) -> np.ndarray:
     return out
 
 
-def bar(shape: tuple[int, int], colour: str, top: int, bottom: int, alpha_along_x: np.ndarray) -> np.ndarray:
-    height, width = shape
-    out = np.zeros((height, width, 4), np.float32)
-    out[top:bottom, :, :3] = _hex(colour)
-    out[top:bottom, :, 3] = alpha_along_x[None, :]
-    return out
+class _Drawn:
+    """A part's words as a picture (CPU): libass's letters through ffmpeg, as `letters` gives them."""
+    def __init__(self, picture: np.ndarray):
+        self.picture = picture
+
+    def box(self):
+        return box_of(self.picture)
+
+    def moved(self, dx: int, dy: int) -> '_Drawn':
+        return _Drawn(moved(self.picture, dx, dy))
 
 
-def design_picture(item: Text, fmt: Format) -> np.ndarray:
+class _Masks:
+    """A part's words as libass's masks (ass_masks.masks), moved by whole pixels: the GPU engine lays them (assLaid)."""
+    def __init__(self, found, size: tuple[int, int], dx: int = 0, dy: int = 0):
+        self.found, self.size, self.dx, self.dy = found, size, dx, dy
+
+    def box(self):
+        """box_of the picture the masks make, measured from the masks' alpha alone (ass_masks.compose, only over the
+        masks' own area): the same box as the CPU picture's, as the two are the same pixels."""
+        from app.services import ass_masks
+        width, height = self.size
+        inside = [(m, c, x, y) for m, c, x, y in self.found if m.size]
+        if not inside:
+            return None
+        x0, y0 = max(0, min(x for _, _, x, _ in inside)), max(0, min(y for _, _, _, y in inside))
+        x1 = min(width, max(x + m.shape[1] for m, _, x, _ in inside))
+        y1 = min(height, max(y + m.shape[0] for m, _, _, y in inside))
+        if x0 >= x1 or y0 >= y1:
+            return None
+        alpha = ass_masks.compose([(m, (0, 0, 0, c[3]), x - x0, y - y0) for m, c, x, y in inside], (x1 - x0, y1 - y0))[..., 3]
+        rows, cols = np.nonzero(alpha > ALPHA_EDGE)
+        if not rows.size:
+            return None
+        return (x0 + int(cols.min()) + self.dx, y0 + int(rows.min()) + self.dy, x0 + int(cols.max()) + 1 + self.dx, y0 + int(rows.max()) + 1 + self.dy)
+
+    def moved(self, dx: int, dy: int) -> '_Masks':
+        return _Masks(self.found, self.size, self.dx + dx, self.dy + dy)
+
+    def plan(self) -> list:
+        return [(m, c, x + self.dx, y + self.dy) for m, c, x, y in self.found]
+
+
+def letter_masks(item: Text, fmt: Format, plain: bool):
+    """The words as libass's masks (ass_masks.masks) through the same script as `letters`; None without libass."""
+    from app.services import ass_masks
+    if not ass_masks.available():
+        return None
+    from app.services.timeline_service import write_title
+    from app.services.font_service import fonts_dir
+    with tempfile.TemporaryDirectory() as folder:
+        script = Path(folder) / 'title.ass'
+        write_title(script, item.model_copy(update={'design': None}), fmt, plain=plain)
+        return ass_masks.masks(script.read_text(), fonts_dir(), (fmt.width, fmt.height))
+
+
+def layout(item: Text, fmt: Format, words) -> tuple[list, list[dict]]:
+    """Where a design puts its words and what it draws behind them: the word parts bottom to top (each from
+    `words(item, plain)`, moved into place) and the backing as title_art's groups of shapes (empty when there is none).
+    The CPU picture (design_picture) and the GPU engine's plan (gpu_plan) are both made from this."""
     width, height = fmt.width, fmt.height
     unit = width / 720
     pad = round(0.35 * max(20, item.size) * unit)
     if item.design in ('gradient', 'formal'):
         # A gradient bar runs from the left edge, so its words sit on the left; a formal bar's words are centred.
-        words = letters(item.model_copy(update={'align': 'left' if item.design == 'gradient' else 'center'}), fmt, plain=True)
-        box = box_of(words)
+        drawn = words(item.model_copy(update={'align': 'left' if item.design == 'gradient' else 'center'}), True)
+        box = drawn.box()
         if box is None:
-            return words
+            return [drawn], []
         top, bottom = max(0, box[1] - pad), min(height, box[3] + pad)
-        xs = np.arange(width, dtype=np.float32) + 0.5
         if item.design == 'gradient':
             solid = min(width, box[2] + pad)
-            fade = max(1.0, GRADIENT_FADE * width)
-            alpha = BAR_OPACITY * np.clip(1 - (xs - solid) / fade, 0, 1)
-            behind = bar((height, width), item.band_color or '#000000', top, bottom, alpha)
-        else:
-            behind = bar((height, width), item.band_color or FORMAL_COLOUR, top, bottom, np.full(width, 0.94, np.float32))
-            rule = max(1, round(1.2 * unit))
-            gap = max(2, round(0.18 * pad))
-            colour = _hex(item.subtitle_color or FORMAL_RULE)
-            inner = (xs > 0.06 * width) & (xs < 0.94 * width)
-            for y in (top + gap, bottom - gap - rule):
-                behind[y:y + rule, inner, :3] = colour
-                behind[y:y + rule, inner, 3] = 1
-        return over(words, behind)
+            colour = _rgb(item.band_color or '#000000')
+            return [drawn], [{'scale': 1, 'parts': [{'kind': 'ramp', 'box': [0, top, width, bottom], 'colour': colour, 'opacity': BAR_OPACITY,
+                                                     'solid': solid, 'fade': max(1.0, GRADIENT_FADE * width)}]}]
+        rule = max(1, round(1.2 * unit))
+        gap = max(2, round(0.18 * pad))
+        xs = np.arange(width, dtype=np.float32) + 0.5
+        inner = np.nonzero((xs > 0.06 * width) & (xs < 0.94 * width))[0]
+        colour = _rgb(item.subtitle_color or FORMAL_RULE)
+        parts = [{'kind': 'rect', 'box': [0, top, width, bottom], 'colour': _rgb(item.band_color or FORMAL_COLOUR), 'opacity': 0.94}]
+        parts += [{'kind': 'rect', 'box': [int(inner[0]), y, int(inner[-1]) + 1, y + rule], 'colour': colour, 'opacity': 1.0} for y in (top + gap, bottom - gap - rule)]
+        return [drawn], [{'scale': 1, 'parts': parts}]
     if item.design == 'overlap':
-        title = letters(item.model_copy(update={'subtitle': None}), fmt, plain=False)
+        title = words(item.model_copy(update={'subtitle': None}), False)
         if not item.subtitle:
-            return title
-        sub = letters(item.model_copy(update={'text': item.subtitle, 'subtitle': None, 'size': item.subtitle_size or round(max(20, item.size) * 0.55),
-                                              'color': item.subtitle_color or item.color, 'spacing': item.subtitle_spacing}), fmt, plain=False)
-        a, b = box_of(title), box_of(sub)
+            return [title], []
+        sub = words(item.model_copy(update={'text': item.subtitle, 'subtitle': None, 'size': item.subtitle_size or round(max(20, item.size) * 0.55),
+                                            'color': item.subtitle_color or item.color, 'spacing': item.subtitle_spacing}), False)
+        a, b = title.box(), sub.box()
         if a is None or b is None:
-            return over(sub, title)
+            return [title, sub], []
         tall = a[3] - a[1]
         # The subtitle's left edge reaches back over the end of the title, its bottom a little below the title's.
         dx, dy = round(a[2] - OVERLAP_TUCK * tall - b[0]), round(a[3] + 0.12 * tall - b[3])
@@ -124,34 +174,58 @@ def design_picture(item: Text, fmt: Format) -> np.ndarray:
         target = {'left': a[0], 'right': a[2] - (right - left), 'center': round((a[0] + a[2]) / 2 - (right - left) / 2)}[item.align]
         target = min(max(target, 0), max(0, width - (right - left)))
         shift = target - left
-        return over(moved(sub, dx + shift, dy), moved(title, shift, 0))
+        return [title.moved(shift, 0), sub.moved(dx + shift, dy)], []
     if item.design == 'corners':
         margin = round(CORNER_MARGIN * height)
-        title = letters(item.model_copy(update={'subtitle': None, 'position': 'top', 'align': 'left'}), fmt, plain=False)
+        title = words(item.model_copy(update={'subtitle': None, 'position': 'top', 'align': 'left'}), False)
         pictures = [(title, 'top left')]
         if item.subtitle:
-            sub = letters(item.model_copy(update={'text': item.subtitle, 'subtitle': None, 'position': 'bottom', 'align': 'right',
-                                                  'size': item.subtitle_size or round(max(20, item.size) * 0.55), 'color': item.subtitle_color or item.color,
-                                                  'spacing': item.subtitle_spacing}), fmt, plain=False)
+            sub = words(item.model_copy(update={'text': item.subtitle, 'subtitle': None, 'position': 'bottom', 'align': 'right',
+                                                'size': item.subtitle_size or round(max(20, item.size) * 0.55), 'color': item.subtitle_color or item.color,
+                                                'spacing': item.subtitle_spacing}), False)
             pictures.append((sub, 'bottom right'))
-        out = np.zeros((height, width, 4), np.float32)
-        for picture, corner in pictures:
-            box = box_of(picture)
+        placed = []
+        for drawn, corner in pictures:
+            box = drawn.box()
             if box is None:
                 continue
             dx = margin - box[0] if corner == 'top left' else width - margin - box[2]
             dy = margin - box[1] if corner == 'top left' else height - margin - box[3]
-            out = over(moved(picture, dx, dy), out)
-        return out
+            placed.append(drawn.moved(dx, dy))
+        return placed, []
     if item.design in ('clouds', 'paper', 'torn', 'organic'):
         from app.services.title_art import ART
         # The words plain on a backing, as they are (shadowed) beside flourishes.
-        words = letters(item, fmt, plain=item.design != 'organic')
-        box = box_of(words)
+        drawn = words(item, item.design != 'organic')
+        box = drawn.box()
         if box is None:
-            return words
-        return over(words, ART[item.design](box, (width, height), item, unit))
-    return letters(item, fmt, plain=False)
+            return [drawn], []
+        return [drawn], ART[item.design](box, (width, height), item, unit)
+    return [words(item, False)], []
+
+
+def design_picture(item: Text, fmt: Format) -> np.ndarray:
+    """The design as one picture on the CPU: the preview's, and the export's when the GPU engine is off."""
+    parts, groups = layout(item, fmt, lambda part, plain: _Drawn(letters(part, fmt, plain)))
+    out = None
+    if groups:
+        from app.services.title_art import draw
+        out = draw(groups, (fmt.width, fmt.height))
+    for part in parts:
+        out = part.picture if out is None else over(part.picture, out)
+    return np.zeros((fmt.height, fmt.width, 4), np.float32) if out is None else out
+
+
+def gpu_plan(item: Text, fmt: Format, folder: Path, name: str) -> dict | None:
+    """The design for the GPU engine (gpu_render.swift, designPicture): each word part as libass's masks, moved into
+    place, laid and premultiplied there, over the backing's groups, which the engine draws itself from their shapes.
+    None without libass here (the picture is used then)."""
+    from app.services import ass_masks
+    if not ass_masks.available():
+        return None
+    from app.services.gpu_render import ass_plan
+    parts, groups = layout(item, fmt, lambda part, plain: _Masks(letter_masks(part, fmt, plain), (fmt.width, fmt.height)))
+    return {'words': [ass_plan(part.plan(), folder, f'{name}-words{number}') for number, part in enumerate(parts)], 'groups': groups}
 
 
 def render_design(item: Text, fmt: Format, target: Path) -> None:

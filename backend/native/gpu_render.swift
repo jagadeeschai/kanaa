@@ -21,6 +21,7 @@ struct Item: Decodable {
     let ass: AssTitle?  // A plain title as libass's letter masks (ass_masks), coloured and laid here (assPicture).
     let around: [Double]?  // A knockout title's card colour and cover (0-255) past its edges: posed as zoom_reveal.frames (knockoutPosed).
     let assStates: [AssTitle]?  // A caption as libass's masks per highlight state (gpu_documentary.caption); `shown` picks the state.
+    let design: DesignTitle?  // A laid-out title (title_design.gpu_plan): its words as masks over a backing drawn here (designPicture).
     let sprites: Sprites?  // A diagram laid from small sprites per state (diagram_graphics.sprite_sheet); `shown` picks the state.
     let bars: MusicBars?
     let particles: [[Double]]?  // Per frame [mode, progress]: 1 particle-form, 2 magic, 3 write-on (particle_frames).
@@ -65,6 +66,26 @@ struct AssTitle: Decodable {
     let fill: Fill?  // Gold, a gradient or a picture refilling the white letters' body (title_finish, text_fill).
     struct Knockout: Decodable { let colour: [Double]; let wash: Double; let ring: Double }
     struct Fill: Decodable { let kind: String; let box: [Double]; let colours: [[Double]]; let picture: String }
+}
+
+// A laid-out title (title_design.layout): its word parts as libass's masks, bottom to top, over a backing of groups of
+// shapes (title_art), each group drawn at its scale (2: twice the size, then shrunk, as title_art.draw does with Pillow).
+struct DesignTitle: Decodable {
+    struct Part: Decodable {
+        let kind: String  // ellipse, round, polygon, line (drawn at the group's scale); ramp, rect (whole pixels).
+        let colour: [Double]  // 0-255, straight; a ramp's or rect's alpha is its opacity.
+        let box: [Double]?  // Frame pixels, y down: x0, y0, x1, y1.
+        let radius: Double?
+        let points: [[Double]]?
+        let offset: Double?  // A polygon moved by this much both ways (the paper's shadow).
+        let width: Double?  // A line's width in drawn pixels.
+        let opacity: Double?
+        let solid: Double?  // A ramp is solid to here, then fades out over `fade` (title_design: the gradient bar).
+        let fade: Double?
+    }
+    struct Group: Decodable { let scale: Int; let parts: [Part]; let blur: Double?; let grain: Double?; let seed: Double?; let alpha: Double? }
+    let words: [AssTitle]
+    let groups: [Group]
 }
 
 struct Sprites: Decodable {
@@ -1004,6 +1025,335 @@ func laidSprites(_ index: Int, _ sheet: Sprites, _ state: Int) -> CIImage {
     return canvas
 }
 
+// Laid-out titles (title_design, title_art): the backing's shapes drawn here as Pillow draws them in title_art.draw, at
+// twice the size with hard edges, then softened and shrunk (Lanczos) as there. Pillow's rules, measured against it: a
+// pixel i sits at i; a polygon's corners and an ellipse's box are cut to whole pixels, a polygon filled with its edges
+// (designEdges) and an ellipse reaching half a pixel past its box's end pixels; a rounded box is Pillow's own pieces
+// (rounded corners and whole-pixel rectangles); a wide line is Pillow's own pieces (designLine). Each shape gives a
+// coverage mask (1 in, 0 out); tinting colours it, premultiplied.
+let designEllipseKernel = CIColorKernel(source: """
+kernel vec4 designEllipse(vec4 box, float height) {
+    vec2 d = destCoord();
+    vec2 p = vec2(d.x - 0.5, height - d.y - 0.5);
+    vec2 r = (box.zw - box.xy + 1.0) * 0.5;
+    vec2 q = (p - (box.xy + box.zw) * 0.5) / r;
+    return vec4(dot(q, q) <= 1.0 ? 1.0 : 0.0);
+}
+""")!
+// A polygon, eight edges at a time: whether a ray from the pixel to the right crosses an odd number of them. The
+// pieces' answers are joined by designParity (|a − b|: exclusive or), so the whole polygon fills even-odd. Kernels
+// with no picture in are evaluated past their extent when laid over another (seen in this engine), so the generators
+// here that are not zero outside clear what lies outside their rect themselves.
+let designCrossingsKernel = CIColorKernel(source: """
+float crossed(vec4 s, vec2 p) {
+    if ((s.y > p.y) == (s.w > p.y)) return 0.0;
+    float x = s.x + (p.y - s.y) * (s.z - s.x) / (s.w - s.y);
+    return p.x < x ? 1.0 : 0.0;
+}
+kernel vec4 designCrossings(vec4 a, vec4 b, vec4 c, vec4 e, vec4 f, vec4 g, vec4 h, vec4 i, float height, vec4 rect) {
+    vec2 d = destCoord();
+    if (d.x < rect.x || d.y < rect.y || d.x > rect.z || d.y > rect.w) return vec4(0.0);
+    vec2 p = vec2(d.x - 0.5, height - d.y - 0.5);
+    float n = crossed(a, p) + crossed(b, p) + crossed(c, p) + crossed(e, p) + crossed(f, p) + crossed(g, p) + crossed(h, p) + crossed(i, p);
+    return vec4(mod(n, 2.0));
+}
+""")!
+// A polygon's own edges, which Pillow fills too: on each row, from its first edge to its last, it fills every pixel
+// whose centre lies within half a pixel of the span (ROUND_UP, ROUND_DOWN), its top and bottom rows included.
+let designEdgesKernel = CIColorKernel(source: """
+float onEdge(vec4 s, vec2 p) {
+    if (s.y == s.w) return p.y == s.y && p.x >= min(s.x, s.z) - 0.5 && p.x <= max(s.x, s.z) + 0.5 ? 1.0 : 0.0;
+    if (p.y < min(s.y, s.w) || p.y > max(s.y, s.w)) return 0.0;
+    return abs(s.x + (p.y - s.y) * (s.z - s.x) / (s.w - s.y) - p.x) <= 0.5 ? 1.0 : 0.0;
+}
+kernel vec4 designEdges(vec4 a, vec4 b, vec4 c, vec4 e, vec4 f, vec4 g, vec4 h, vec4 i, float height) {
+    vec2 d = destCoord();
+    vec2 p = vec2(d.x - 0.5, height - d.y - 0.5);
+    return vec4(max(max(max(onEdge(a, p), onEdge(b, p)), max(onEdge(c, p), onEdge(e, p))), max(max(onEdge(f, p), onEdge(g, p)), max(onEdge(h, p), onEdge(i, p)))));
+}
+""")!
+// A wide line as Pillow draws one (ImagingDrawWideLine): each piece a four-cornered polygon of whole pixels, filled
+// with its edges as a polygon is, two pieces at a time (four edges each); designLine works out the corners.
+let designQuadsKernel = CIColorKernel(source: """
+float crossed(vec4 s, vec2 p) {
+    if ((s.y > p.y) == (s.w > p.y)) return 0.0;
+    float x = s.x + (p.y - s.y) * (s.z - s.x) / (s.w - s.y);
+    return p.x < x ? 1.0 : 0.0;
+}
+float onEdge(vec4 s, vec2 p) {
+    if (s.y == s.w) return p.y == s.y && p.x >= min(s.x, s.z) - 0.5 && p.x <= max(s.x, s.z) + 0.5 ? 1.0 : 0.0;
+    if (p.y < min(s.y, s.w) || p.y > max(s.y, s.w)) return 0.0;
+    return abs(s.x + (p.y - s.y) * (s.z - s.x) / (s.w - s.y) - p.x) <= 0.5 ? 1.0 : 0.0;
+}
+float inQuad(vec4 a, vec4 b, vec4 c, vec4 e, vec2 p) {
+    float n = crossed(a, p) + crossed(b, p) + crossed(c, p) + crossed(e, p);
+    return max(mod(n, 2.0), max(max(onEdge(a, p), onEdge(b, p)), max(onEdge(c, p), onEdge(e, p))));
+}
+kernel vec4 designQuads(vec4 a, vec4 b, vec4 c, vec4 e, vec4 f, vec4 g, vec4 h, vec4 i, float height) {
+    vec2 d = destCoord();
+    vec2 p = vec2(d.x - 0.5, height - d.y - 0.5);
+    return vec4(max(inQuad(a, b, c, e, p), inQuad(f, g, h, i, p)));
+}
+""")!
+let designParityKernel = CIColorKernel(source: "kernel vec4 designParity(__sample a, __sample b) { return abs(a - b); }")!
+let designUnionKernel = CIColorKernel(source: "kernel vec4 designUnion(__sample a, __sample b) { return max(a, b); }")!
+let designClampKernel = CIColorKernel(source: """
+kernel vec4 designClamp(__sample s) { float a = clamp(s.a, 0.0, 1.0); return vec4(clamp(s.rgb, vec3(0.0), vec3(a)), a); }
+""")!
+let designTintKernel = CIColorKernel(source: "kernel vec4 designTint(__sample mask, vec4 colour) { return colour * mask.a; }")!
+// The gradient and formal bars, whole pixels (title_art.draw at scale 1): a ramp's alpha is opacity × (1 − (x − solid)
+// / fade) clamped, x the column's centre; a rect's is its opacity. Straight colour 0-1 in, premultiplied out. Also a
+// drawn rectangle's mask (white, opacity 1).
+let designBarKernel = CIColorKernel(source: """
+kernel vec4 designBar(vec4 colour, vec3 ramp, float kind, vec4 rect) {
+    vec2 d = destCoord();
+    if (d.x < rect.x || d.y < rect.y || d.x > rect.z || d.y > rect.w) return vec4(0.0);
+    float a = kind > 0.5 ? colour.a * clamp(1.0 - (destCoord().x - ramp.x) / ramp.y, 0.0, 1.0) : colour.a;
+    return vec4(colour.rgb * a, a);
+}
+""")!
+// The paper's grain: a normal spread added to the straight colour, clamped, as title_art.draw adds NumPy's (the same
+// spread, its own noise).
+let designGrainKernel = CIColorKernel(source: """
+float designHash(vec2 p) {
+    vec3 q = fract(vec3(p.xyx) * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+}
+kernel vec4 designGrain(__sample s, float spread, float seed) {
+    if (s.a <= 0.0) return s;
+    vec2 d = destCoord();
+    float u = max(designHash(d + vec2(seed, 0.37 * seed)), 0.0000001), v = designHash(d.yx + vec2(13.1 + seed, 7.7));
+    float n = spread * sqrt(-2.0 * log(u)) * cos(6.2831853 * v);
+    return vec4(clamp(s.rgb / s.a + n, 0.0, 1.0) * s.a, s.a);
+}
+""")!
+
+/// Whole drawn pixels round a box given in Pillow's coordinates (y down), as a Core Image rect (y up), with a margin.
+func designRect(_ x0: Double, _ y0: Double, _ x1: Double, _ y1: Double, _ height: Double, _ margin: Double = 2) -> CGRect {
+    let left = (x0 - margin).rounded(.down), right = (x1 + margin).rounded(.up), top = (y0 - margin).rounded(.down), bottom = (y1 + margin).rounded(.up)
+    return CGRect(x: left, y: height - bottom - 1, width: right - left + 1, height: bottom - top + 1)
+}
+
+/// A polygon's edges as vec4s (x0, y0, x1, y1), eight to a kernel, the last group padded with edges that never count.
+func designPieces(_ points: [[Double]]) -> [[CIVector]] {
+    var pieces: [CIVector] = []
+    for n in 0..<points.count {
+        let a = points[n], b = points[(n + 1) % points.count]
+        pieces.append(CIVector(x: a[0], y: a[1], z: b[0], w: b[1]))
+    }
+    let pad = CIVector(x: -1e7, y: -1e7, z: -1e7, w: -1e7)
+    return stride(from: 0, to: pieces.count, by: 8).map { at in (0..<8).map { at + $0 < pieces.count ? pieces[at + $0] : pad } }
+}
+
+func designEllipse(_ box: [Double], _ height: Double) -> CIImage {
+    let b = box.map { $0.rounded(.towardZero) }
+    let rect = designRect(b[0], b[1], b[2], b[3], height)
+    return designEllipseKernel.apply(extent: rect, arguments: [CIVector(x: b[0], y: b[1], z: b[2], w: b[3]), height])!.cropped(to: rect)
+}
+
+/// Whole pixels x0...x1, y0...y1 (ends included), as Pillow's rectangle.
+func designBox(_ box: [Double], _ height: Double) -> CIImage {
+    let b = box.map { $0.rounded(.towardZero) }
+    let rect = CGRect(x: b[0], y: height - b[3] - 1, width: b[2] - b[0] + 1, height: b[3] - b[1] + 1)
+    return designBarKernel.apply(extent: rect, arguments: [CIVector(x: 1, y: 1, z: 1, w: 1), CIVector(x: 0, y: 1, z: 0), 0.0,
+                                                           CIVector(x: rect.minX, y: rect.minY, z: rect.maxX, w: rect.maxY)])!.cropped(to: rect)
+}
+
+func designJoined(_ pieces: [CIImage]) -> CIImage? {
+    pieces.dropFirst().reduce(pieces.first) { mask, piece in
+        let rect = mask!.extent.union(piece.extent)
+        return designUnionKernel.apply(extent: rect, arguments: [mask!, piece])!.cropped(to: rect)
+    }
+}
+
+/// Pillow's rounded_rectangle as it draws one: the box rounded to whole pixels, then rounded corners (whole ellipses,
+/// as the rest of each lies under the rectangles) and the rectangles between them.
+func designRounded(_ box: [Double], _ radius: Double, _ height: Double) -> CIImage? {
+    var d = min(box[2] - box[0], box[3] - box[1], radius * 2)
+    let x0 = box[0].rounded(.toNearestOrEven), y0 = box[1].rounded(.toNearestOrEven), x1 = box[2].rounded(.toNearestOrEven), y1 = box[3].rounded(.toNearestOrEven)
+    let fullX = d >= x1 - x0 - 1
+    if fullX { d = x1 - x0 }
+    let fullY = d >= y1 - y0 - 1
+    if fullY { d = y1 - y0 }
+    if fullX && fullY { return designEllipse(box, height) }
+    if d == 0 { return designBox(box, height) }
+    let r = (d / 2).rounded(.down)
+    var pieces: [CIImage]
+    if fullX {
+        pieces = [designEllipse([x0, y0, x0 + d, y0 + d], height), designEllipse([x0, y1 - d, x0 + d, y1], height), designBox([x0, y0 + r + 1, x1, y1 - r - 1], height)]
+    } else {
+        pieces = (fullY ? [[x0, y0, x0 + d, y0 + d], [x1 - d, y0, x1, y0 + d]]
+                        : [[x0, y0, x0 + d, y0 + d], [x1 - d, y0, x1, y0 + d], [x1 - d, y1 - d, x1, y1], [x0, y1 - d, x0 + d, y1]]).map { designEllipse($0, height) }
+        if x1 - r - 1 >= x0 + r + 1 { pieces.append(designBox([x0 + r + 1, y0, x1 - r - 1, y1], height)) }
+        if !fullY { pieces += [designBox([x0, y0 + r + 1, x0 + r, y1 - r - 1], height), designBox([x1 - r, y0 + r + 1, x1, y1 - r - 1], height)] }
+    }
+    return designJoined(pieces)
+}
+
+/// Pillow's line(width:, joint: "curve"): each piece from its ends cut to whole pixels, widened by ImagingDrawWideLine's
+/// whole-pixel offsets (its ROUND_UP and ROUND_DOWN), and past four pixels wide a round joint (a pieslice, drawn whole:
+/// the rest of it lies under the pieces) at each bend. Pillow's small gap-filling lines at the joints are left out.
+func designLine(_ points: [[Double]], _ width: Double, _ height: Double) -> CIImage? {
+    guard points.count > 1 else { return nil }
+    func up(_ f: Double) -> Double { f >= 0 ? (f + 0.5).rounded(.down) : -(abs(f) + 0.5).rounded(.down) }
+    func down(_ f: Double) -> Double { f >= 0 ? (f - 0.5).rounded(.up) : -(abs(f) - 0.5).rounded(.up) }
+    var quads: [[[Double]]] = []
+    for n in 0..<(points.count - 1) {
+        let x0 = points[n][0].rounded(.towardZero), y0 = points[n][1].rounded(.towardZero)
+        let x1 = points[n + 1][0].rounded(.towardZero), y1 = points[n + 1][1].rounded(.towardZero)
+        let dx = x1 - x0, dy = y1 - y0
+        if dx == 0 && dy == 0 { quads.append([[x0, y0], [x0, y0], [x0, y0], [x0, y0]]); continue }
+        let big = (dx * dx + dy * dy).squareRoot(), small = (width - 1) / 2
+        let most = up(small) / big, least = down(small) / big
+        let dxmin = down(least * dy), dxmax = down(most * dy), dymin = down(least * dx), dymax = down(most * dx)
+        quads.append([[x0 - dxmin, y0 + dymax], [x1 - dxmin, y1 + dymax], [x1 + dxmax, y1 - dymin], [x0 + dxmax, y0 - dymin]])
+    }
+    let far = [[-1e7, -1e7], [-1e7, -1e7], [-1e7, -1e7], [-1e7, -1e7]]
+    var pieces: [CIImage] = []
+    for at in stride(from: 0, to: quads.count, by: 2) {
+        let pair = [quads[at], at + 1 < quads.count ? quads[at + 1] : far]
+        let edges = pair.flatMap { q in (0..<4).map { CIVector(x: q[$0][0], y: q[$0][1], z: q[($0 + 1) % 4][0], w: q[($0 + 1) % 4][1]) } }
+        let corners = pair.flatMap { $0 }.filter { $0[0] > -1e6 }
+        let rect = designRect(corners.map { $0[0] }.min()!, corners.map { $0[1] }.min()!, corners.map { $0[0] }.max()!, corners.map { $0[1] }.max()!, height)
+        pieces.append(designQuadsKernel.apply(extent: rect, arguments: edges + [height])!.cropped(to: rect))
+    }
+    if width > 4 && points.count > 2 {
+        for point in points[1..<(points.count - 1)] {
+            pieces.append(designEllipse([point[0] - width / 2 + 1, point[1] - width / 2 + 1, point[0] + width / 2 - 1, point[1] + width / 2 - 1], height))
+        }
+    }
+    return designJoined(pieces)
+}
+
+func designMask(_ part: DesignTitle.Part, _ s: Double, _ height: Double) -> CIImage? {
+    switch part.kind {
+    case "ellipse":
+        return designEllipse(part.box!.map { $0 * s }, height)
+    case "round":
+        return designRounded(part.box!.map { $0 * s }, (part.radius ?? 0) * s, height)
+    case "polygon":
+        let shift = (part.offset ?? 0) * s, points = part.points!.map { [($0[0] * s + shift).rounded(.towardZero), ($0[1] * s + shift).rounded(.towardZero)] }
+        guard points.count > 2 else { return nil }
+        let left = points.map { $0[0] }.min()!
+        var inside: CIImage?
+        var edges: [CIImage] = []
+        for group in designPieces(points) {
+            let real = group.filter { $0.y > -1e6 }
+            let rect = designRect(left, real.map { min($0.y, $0.w) }.min()!, real.map { max($0.x, $0.z) }.max()!, real.map { max($0.y, $0.w) }.max()!, height)
+            let piece = designCrossingsKernel.apply(extent: rect, arguments: group + [height, CIVector(x: rect.minX, y: rect.minY, z: rect.maxX, w: rect.maxY)])!.cropped(to: rect)
+            inside = inside.map { mask in
+                let both = mask.extent.union(rect)
+                return designParityKernel.apply(extent: both, arguments: [mask, piece])!.cropped(to: both)
+            } ?? piece
+            let near = designRect(real.map { min($0.x, $0.z) }.min()!, real.map { min($0.y, $0.w) }.min()!, real.map { max($0.x, $0.z) }.max()!, real.map { max($0.y, $0.w) }.max()!, height)
+            edges.append(designEdgesKernel.apply(extent: near, arguments: group + [height])!.cropped(to: near))
+        }
+        return designJoined([inside!] + edges)
+    case "line":
+        return designLine(part.points!.map { [$0[0] * s, $0[1] * s] }, part.width ?? 1, height)
+    default:
+        return nil
+    }
+}
+
+// Pillow's box blur, its fractional radius l + a included: the 2l + 1 pixels about each one, and the next one out each
+// side weighted a, over 2(l + a) + 1. CIBoxBlur only takes whole odd widths, which drops a small radius altogether.
+let designBoxKernel = CIKernel(source: """
+kernel vec4 designBox(sampler src, vec2 dir, float l, float a) {
+    vec2 d = destCoord();
+    vec4 sum = sample(src, samplerTransform(src, d));
+    for (int k = 1; k <= 128; k++) {
+        if (float(k) > l) break;
+        sum += sample(src, samplerTransform(src, d + dir * float(k))) + sample(src, samplerTransform(src, d - dir * float(k)));
+    }
+    sum += a * (sample(src, samplerTransform(src, d + dir * (l + 1.0))) + sample(src, samplerTransform(src, d - dir * (l + 1.0))));
+    return sum / (2.0 * (l + a) + 1.0);
+}
+""")!
+
+/// Pillow's GaussianBlur over a drawn canvas, in that canvas's own rect: three box blurs each way of the radius
+/// Pillow works out for a standard deviation (_gaussian_blur_radius), edges extended.
+func designBlur(_ image: CIImage, _ radius: Double, _ rect: CGRect) -> CIImage {
+    let s2 = radius * radius / 3, wide = (12 * s2 + 1).squareRoot(), l = ((wide - 1) / 2).rounded(.down)
+    let box = l + (2 * l + 1) * (l * (l + 1) - 3 * s2) / (6 * (s2 - (l + 1) * (l + 1)))
+    let whole = box.rounded(.down), part = box - whole, reach = CGFloat(whole + 2)
+    var blurred = image
+    for dir in [CIVector(x: 1, y: 0), CIVector(x: 0, y: 1)] {
+        for _ in 0..<3 {
+            let source = blurred.clampedToExtent()
+            blurred = designBoxKernel.apply(extent: rect, roiCallback: { _, r in r.insetBy(dx: dir.x > 0 ? -reach : 0, dy: dir.y > 0 ? -reach : 0) },
+                                            arguments: [source, dir, whole, part])!.cropped(to: rect)
+        }
+    }
+    return blurred
+}
+
+/// One group of a backing, premultiplied, the frame's size (title_art.draw).
+func designGroup(_ group: DesignTitle.Group) -> CIImage {
+    let clear = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0))
+    if group.scale <= 1 {
+        var canvas = clear.cropped(to: frameRect)
+        for part in group.parts {
+            let b = part.box!, c = part.colour
+            let rect = CGRect(x: b[0], y: Double(H) - b[3], width: b[2] - b[0], height: b[3] - b[1])
+            let bar = designBarKernel.apply(extent: rect, arguments: [CIVector(x: c[0] / 255, y: c[1] / 255, z: c[2] / 255, w: part.opacity ?? 1),
+                                                                       CIVector(x: part.solid ?? 0, y: part.fade ?? 1, z: 0), part.kind == "ramp" ? 1.0 : 0.0,
+                                                                       CIVector(x: rect.minX, y: rect.minY, z: rect.maxX, w: rect.maxY)])!.cropped(to: rect)
+            canvas = bar.composited(over: canvas)
+        }
+        return canvas.cropped(to: frameRect)
+    }
+    let s = Double(group.scale), drawn = CGRect(x: 0, y: 0, width: Double(W) * s, height: Double(H) * s)
+    var canvas = clear.cropped(to: drawn)
+    for part in group.parts {
+        guard let mask = designMask(part, s, drawn.height) else { continue }
+        let c = part.colour, a = c[3] / 255
+        canvas = designTintKernel.apply(extent: mask.extent, arguments: [mask, CIVector(x: c[0] / 255 * a, y: c[1] / 255 * a, z: c[2] / 255 * a, w: a)])!.cropped(to: mask.extent).composited(over: canvas)
+    }
+    canvas = canvas.cropped(to: drawn)
+    if let radius = group.blur, radius > 0 {
+        // Pillow blurs the straight channels (clear pixels black), then the shrink premultiplies.
+        canvas = premultiplyKernel.apply(extent: drawn, arguments: [designBlur(canvas.applyingFilter("CIUnpremultiply"), radius * s, drawn)])!
+    }
+    // Shrunk as Pillow's LANCZOS shrinks (premultiplied), its overshoot clipped as Pillow's 8 bits clip it.
+    let shrunk = canvas.clampedToExtent().applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: 1 / s, kCIInputAspectRatioKey: 1]).cropped(to: frameRect)
+    var out = designClampKernel.apply(extent: frameRect, arguments: [shrunk])!
+    if let spread = group.grain, spread > 0 {
+        out = designGrainKernel.apply(extent: frameRect, arguments: [out, spread, group.seed ?? 0])!
+    }
+    if let alpha = group.alpha, alpha < 1 { out = weighted(out, alpha) }
+    return out
+}
+
+var designPictures: [Int: CIImage] = [:]
+let designQueue = device.makeCommandQueue()
+
+/// A laid-out title: the backing's groups bottom to top, then each word part laid from its masks (assLaid) and
+/// premultiplied, as title_design.design_picture lays them. Drawn once and kept.
+func designPicture(_ index: Int, _ design: DesignTitle, at frame: Int) -> CIImage {
+    if let done = designPictures[index] { return done }
+    // A frame-sized texture each: those of titles already over are let go.
+    designPictures = designPictures.filter { plan.items[$0.key].start + plan.items[$0.key].frames > frame }
+    var picture = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: frameRect)
+    for group in design.groups { picture = designGroup(group).composited(over: picture) }
+    for words in design.words {
+        let laid = assLaid(words, on: CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: frameRect))
+        picture = premultiplyKernel.apply(extent: frameRect, arguments: [laid])!.composited(over: picture)
+    }
+    // Drawn once into a texture on the GPU and kept there: the shapes are not worked out again each frame.
+    let description = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: W, height: H, mipmapped: false)
+    description.usage = [.shaderRead, .shaderWrite, .renderTarget]
+    description.storageMode = .private
+    guard let texture = device.makeTexture(descriptor: description), let commands = designQueue?.makeCommandBuffer() else { fail("Could not keep a title design on the GPU") }
+    context.render(picture.cropped(to: frameRect), to: texture, commandBuffer: commands, bounds: frameRect, colorSpace: CGColorSpaceCreateDeviceRGB())
+    commands.commit()
+    commands.waitUntilCompleted()
+    guard let drawn = CIImage(mtlTexture: texture, options: [.colorSpace: NSNull()]) else { fail("Could not read a title design back") }
+    designPictures[index] = drawn
+    return drawn
+}
+
 // zoom_reveal.frames: the card scaled by scale × zoom about its middle, put at the moved centre, the frame around it
 // filled with the card's colour (cv2's border), then faded. cv2 maps pixel centres (y down); here edges, y up.
 func knockoutPosed(_ card: CIImage, _ around: [Double], _ item: Item, _ k: Int) -> CIImage {
@@ -1026,6 +1376,8 @@ func posed(_ index: Int, _ k: Int) -> CIImage? {
         picture = musicBars(bars, k)
     } else if let title = item.ass {
         picture = assPicture(index, title)
+    } else if let design = item.design {
+        picture = designPicture(index, design, at: item.start + k)
     } else if let titles = item.assStates {
         let state = item.shown![min(k, item.shown!.count - 1)]
         picture = assPicture(index, titles[min(state, titles.count - 1)], state: state)
