@@ -84,6 +84,22 @@ class Pictures(unittest.TestCase):
         self.assertEqual([line for line, _ in lines], ['Architecture'], 'one long word gets smaller, not cut')
         self.assertLessEqual(lines[0][1][2] - lines[0][1][0], 200)
 
+    def test_a_crowded_box_shrinks_its_words_to_stay_inside(self):
+        # A two-line title over a second line in a short box spilled past the border; every row now shrinks together.
+        from PIL import Image, ImageDraw
+        draw = ImageDraw.Draw(Image.new('RGBA', (10, 10)))
+        white = (255, 255, 255, 255)
+        rows = [('Knowledge', 30, 'semi', white, False), ('graph', 30, 'semi', white, False), ('relationships', 22, 'regular', white, False)]
+        fitted, gap = dg._inside(draw, rows, 6, 150, 70)
+        wide = max(draw.textlength(said, font=dg._font(said, size, weight)) for said, size, weight, _, _ in fitted)
+        self.assertLessEqual(wide, 150)
+        self.assertLessEqual(sum(size * 1.18 for _, size, _, _, _ in fitted) + gap, 70)
+        ratios = [a[1] / b[1] for a, b in zip(fitted, rows)]
+        self.assertLess(max(ratios) - min(ratios), .08, 'all rows by the same amount')
+        self.assertLess(max(ratios), 1)
+        roomy, same_gap = dg._inside(draw, rows, 6, 600, 400)
+        self.assertEqual((roomy, same_gap), (rows, 6), 'words that fit are left alone')
+
     def test_a_badge_is_a_filled_circle_beside_the_words(self):
         with self.assertRaises(ValidationError):
             sample(diagram_nodes=[{'id': 'a', 'label': 'Option', 'x': .5, 'y': .5, 'badge': 'ABC'}])

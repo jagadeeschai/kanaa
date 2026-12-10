@@ -519,9 +519,10 @@ def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
         rows = [(said, font.size, 'semi', ink_words or words, False) for said, _ in label_lines]
         sub_fill = ink_words[:3] + (215,) if brick or piece else (tint(colour, (255, 255, 255), .55) + (255,)) if cards else quiet
         rows += [(said, sub_font.size, 'regular', (253, 164, 175, 255) if wrong and node.resolve_note else sub_fill, wrong and bool(node.resolve_note)) for said, _ in sub_lines]
-        heights = [size * 1.18 for _, size, _, _, _ in rows]
         gap = box_h * 0.05 if sub_lines else 0
         text_bottom = rect[3] - box_h * 0.15 if brick or piece else rect[3]  # Above a brick's or piece's darker base.
+        rows, gap = _inside(pen, rows, gap, inner_w, text_bottom - text_top - box_h * 0.16)
+        heights = [size * 1.18 for _, size, _, _, _ in rows]
         y = text_top + (text_bottom - text_top) / 2 - (sum(heights) + gap) / 2
         overlay = Image.new('RGBA', image.size) if node.resolve and r > 0 else None
         for index, ((said, size, weight, colour_of_row, on_top), height) in enumerate(zip(rows, heights)):
@@ -551,6 +552,20 @@ def _draw(item: Text, fmt: Format, progress: float) -> Image.Image:
         from app.services.board_graphics import pen
         pen(image, graphic.style, pen_at, fmt.height)
     return image
+
+
+def _inside(draw, rows, gap, width: float, height: float):
+    """A box's words kept inside it: if the wrapped title and second line together are wider or taller than the room
+    (a long title on two lines over a second line, in a short box), every row shrinks by the same amount until they fit,
+    so nothing spills past the border. Returns the rows and the gap between title and second line."""
+    if not rows or width <= 0 or height <= 0:
+        return rows, gap
+    wide = max(draw.textlength(said, font=_font(said, size, weight)) for said, size, weight, _, _ in rows)
+    tall = sum(size * 1.18 for _, size, _, _, _ in rows) + gap
+    scale = min(1.0, width / max(wide, 1e-6), height / max(tall, 1e-6))
+    if scale >= 1:
+        return rows, gap
+    return [(said, max(6, int(size * scale)), weight, fill, top) for said, size, weight, fill, top in rows], gap * scale
 
 
 def _wrap(draw, text: str, size: int, width: float, height: float, smallest: int, weight: str = 'regular'):
@@ -849,9 +864,10 @@ def _node(target, node, rect, current, mix, wrong, right, hue, cards, fill, main
     rows = [(said, font.size, 'semi', ink_words or words, False) for said, _ in label_lines]
     sub_fill = ink_words[:3] + (215,) if brick or piece else (tint(colour, (255, 255, 255), .55) + (255,)) if cards else quiet
     rows += [(said, sub_font.size, 'regular', sub_fill, wrong and bool(node.resolve_note)) for said, _ in sub_lines]
-    heights = [size * 1.18 for _, size, _, _, _ in rows]
     gap = box_h * 0.05 if sub_lines else 0
     text_bottom = rect[3] - box_h * 0.15 if brick or piece else rect[3]
+    rows, gap = _inside(pen, rows, gap, inner_w, text_bottom - text_top - box_h * 0.16)
+    heights = [size * 1.18 for _, size, _, _, _ in rows]
     y = text_top + (text_bottom - text_top) / 2 - (sum(heights) + gap) / 2
     words_pen = ImageDraw.Draw(target)
     for index, ((said, size, weight, colour_of_row, on_top), height) in enumerate(zip(rows, heights)):
