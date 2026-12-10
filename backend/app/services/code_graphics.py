@@ -52,6 +52,17 @@ def code_steps(graphic) -> list[int]:
     return (ends + extra)[:MAX_STEPS]
 
 
+def view(graphic, ends: list[int], step: int) -> tuple[int, int]:
+    """(rows the window is sized for, the first line it shows at this step). With code_rows set, longer code is drawn
+    that many lines tall and scrolls: the step being explained stays in view, with the lines before it above it."""
+    total = len(graphic.code_lines or [])
+    rows = graphic.code_rows if graphic.code_rows and graphic.code_rows < total else max(total, 4)
+    if rows >= total:
+        return rows, 0
+    before = ends[step - 1] if step else 0
+    return rows, max(0, min(before, ends[step] - rows))
+
+
 def special_steps(graphic) -> tuple:
     """(the result step, the release step), each None when absent or crowded out."""
     typed, count = len(typed_steps(graphic)), len(code_steps(graphic))
@@ -145,7 +156,7 @@ def _draw(item: Text, fmt: Format, progress: float):
         font, box, title = _fit(draw, graphic.code_title, max(least(fmt), round(bar * 0.45)), width * 0.5, bar * 0.7, least(fmt))
         draw.text((left + (width - (box[2] - box[0])) / 2 - box[0], top + (bar - (box[3] - box[1])) / 2 - box[1]), title, font=font, fill=(170, 178, 192, 255))
     # Text size: every line fits the window (the layout never moves as lines are typed in).
-    rows = max(len(lines), 4)
+    rows, offset = view(graphic, ends, step)
     code_h = (height - bar) * (0.6 if graphic.code_result else 1.0)  # A result table takes the lower part.
     line_h = code_h / (rows + 1.2)
     longest = max((len(line) for line in lines), default=1) + 5
@@ -156,7 +167,9 @@ def _draw(item: Text, fmt: Format, progress: float):
     step_chars = sum(len(l) for l in lines[shown_before:shown_now])
     left_to_type = round(step_chars * typed) if typing else None  # Characters of this step typed so far.
     for n, line in enumerate(lines[:shown_now]):
-        y = top + bar + line_h * (0.6 + n)
+        if n < offset:
+            continue  # Scrolled up out of the window.
+        y = top + bar + line_h * (0.6 + n - offset)
         current = shown_before <= n < shown_now
         visible = line
         caret = False
@@ -293,7 +306,7 @@ def _parts(item: Text, fmt: Format, progress: float) -> list:
             font, box, title = _fit(draw, graphic.code_title, max(least(fmt), round(bar * 0.45)), width * 0.5, bar * 0.7, least(fmt))
             draw.text((left + (width - (box[2] - box[0])) / 2 - box[0], top + (bar - (box[3] - box[1])) / 2 - box[1]), title, font=font, fill=(170, 178, 192, 255))
     parts.append((('window',), frame, 1.0, 0, 0))
-    rows = max(len(lines), 4)
+    rows, offset = view(graphic, ends, step)
     code_h = (height - bar) * (0.6 if graphic.code_result else 1.0)
     line_h = code_h / (rows + 1.2)
     longest = max((len(line) for line in lines), default=1) + 5
@@ -304,7 +317,9 @@ def _parts(item: Text, fmt: Format, progress: float) -> list:
     step_chars = sum(len(l) for l in lines[shown_before:shown_now])
     left_to_type = round(step_chars * typed) if typing else None
     for n, line in enumerate(lines[:shown_now]):
-        y = top + bar + line_h * (0.6 + n)
+        if n < offset:
+            continue  # Scrolled up out of the window.
+        y = top + bar + line_h * (0.6 + n - offset)
         current = shown_before <= n < shown_now
         visible, caret = line, False
         if current and typing:
@@ -319,12 +334,12 @@ def _parts(item: Text, fmt: Format, progress: float) -> list:
                 pen.rectangle((left + 2, y - line_h * 0.12, right - 2, y + line_h * 0.88), fill=(255, 255, 255, 18))
             def mark(layer, y=y):
                 ImageDraw.Draw(layer).rectangle((left + 2, y - line_h * 0.12, left + 2 + max(2, round(fmt.height * 0.003)), y + line_h * 0.88), fill=accent)
-            parts.append((('band', n), band, 1.0, 0, 0))
-            parts.append((('bar', n), mark, 1.0, 0, 0))
+            parts.append((('band', n, offset), band, 1.0, 0, 0))
+            parts.append((('bar', n, offset), mark, 1.0, 0, 0))
         f = bright(n)
         def number(layer, n=n, y=y):
             ImageDraw.Draw(layer).text((left + width * 0.02, y), f'{n + 1:>2}', font=font, fill=(90, 98, 112, 255))
-        parts.append((('number', n), number, f, 0, 0))
+        parts.append((('number', n, offset), number, f, 0, 0))
         x, budget = gutter, len(visible)
         for text, kind in tokens(line, graphic.code_language):
             if budget <= 0:
@@ -337,11 +352,11 @@ def _parts(item: Text, fmt: Format, progress: float) -> list:
             for text, kind in tokens(line, graphic.code_language):
                 pen.text((at, y), text, font=font, fill=COLOURS[kind] + (255,))
                 at += font.getlength(text)
-        parts.append((('line', n), words, f, 0, 0, None if len(visible) == len(line) else x))
+        parts.append((('line', n, offset), words, f, 0, 0, None if len(visible) == len(line) else x))
         if caret:
             def caret_at(layer, x=x, y=y):
                 ImageDraw.Draw(layer).rectangle((x + 1, y, x + max(2, size * 0.12), y + size * 1.05), fill=accent)
-            parts.append((('caret', n, round(x)), caret_at, 1.0, 0, 0))
+            parts.append((('caret', n, offset, round(x)), caret_at, 1.0, 0, 0))
             break
     if graphic.code_result and result_step is not None and step >= result_step:
         appear = q / (TYPE_STATES - 1) if step == result_step else 1.0

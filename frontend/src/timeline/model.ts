@@ -78,7 +78,7 @@ export type ExplainerGraphic = { kind: GraphicKind; style: GraphicStyle; from: [
   points?: { date: string; label: string }[] | null; timeline_vertical?: boolean; icon?: GraphicIcon; icon_badge?: boolean;
   diagram_nodes?: DiagramNode[] | null; diagram_edges?: DiagramEdge[] | null; diagram_groups?: DiagramGroup[] | null;
   /** Diagram and code: earlier steps dim to this while the current one is explained; focus_release adds a step lighting all again. */ focus_dim?: number | null; focus_release?: boolean;
-  code_lines?: string[] | null; code_language?: 'sql' | 'python' | 'bash' | 'json' | 'yaml' | 'text'; code_steps?: number[] | null; code_title?: string | null; code_result?: CodeResult | null;
+  code_lines?: string[] | null; code_language?: 'sql' | 'python' | 'bash' | 'json' | 'yaml' | 'text'; code_steps?: number[] | null; code_title?: string | null; code_result?: CodeResult | null; code_rows?: number | null;
   map_places?:{name:string;lat:number;lon:number}[]|null;map_region?:'world'|'india'|'tamil-nadu';map_route?:boolean;map_zoom?:boolean;
   /** Before / after split: the overlay clip shown right of the divider, and how the divider slides. */
   compare_clip?: string | null; split_from?: number; split_to?: number; split_delay?: number; split_move?: number; before_label?: string; after_label?: string;

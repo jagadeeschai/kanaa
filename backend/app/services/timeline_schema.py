@@ -721,6 +721,7 @@ class ExplainerGraphic(Strict):
     code_steps: Optional[List[Annotated[int, Field(ge=1, le=24)]]] = Field(default=None, max_length=8)
     code_title: Optional[str] = Field(default=None, max_length=60)
     code_result: Optional[CodeResult] = None  # A result table that appears after the last code step.
+    code_rows: Optional[int] = Field(default=None, ge=3, le=24)  # Lines shown at once: longer code is drawn larger and scrolls to the step being explained.
     map_places:Optional[List[MapPlace]]=Field(default=None,min_length=1,max_length=8)
     map_region:Literal['world','india','tamil-nadu']='india'
     map_route:bool=True

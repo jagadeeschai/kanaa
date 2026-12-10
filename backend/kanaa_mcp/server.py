@@ -376,7 +376,8 @@ def build_server(api: KanaaApi) -> MCPServer:
           code (SQL or other code typed in step by step, syntax coloured): code_lines [≤24 lines], code_language
           sql|python|bash|json|yaml|text, code_title (e.g. a file name), code_steps [lines shown after each step, increasing],
           code_result {columns ≤5, rows ≤6, highlight_rows} (a result table that slides in under the code as one more
-          step), focus_dim and focus_release as for diagrams (earlier lines dim while new ones are typed), step_times as for diagrams.
+          step), code_rows 3-24 (lines shown at once: longer code is drawn larger and scrolls to the step being explained; about
+          8 to 10 keeps code readable on a phone), focus_dim and focus_release as for diagrams (earlier lines dim while new ones are typed), step_times as for diagrams.
           compare-divider (before / after): compare_clip (an overlay clip's id; it shows right of the line), split_from,
           split_to, split_delay, split_move, before_label, after_label; its start and length follow that clip.
         Numbers on screen must be real: only put figures you have a source for. Returns the item, with its id."""

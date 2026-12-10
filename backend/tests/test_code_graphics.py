@@ -40,6 +40,25 @@ class Code(unittest.TestCase):
         self.assertEqual(eg.state_at(code, 2.45, 30), 12 + 5)   # 0.45 s into the second step's typing.
         self.assertEqual(eg.state_at(code, 6.0, 30), 23)        # Typed.
 
+    def test_long_code_scrolls_to_the_step_being_explained(self):
+        lines = [f'line_{n} = {n}' for n in range(12)]
+        code = item(code_lines=lines, code_steps=[3, 8, 12], code_rows=6)
+        ends = cg.code_steps(code.graphic)
+        self.assertEqual([cg.view(code.graphic, ends, s) for s in range(3)], [(6, 0), (6, 2), (6, 6)])
+        self.assertEqual(cg.view(item(code_lines=lines, code_steps=[3, 8, 12]).graphic, ends, 2), (12, 0))  # Unset: all of it.
+        with self.assertRaises(ValidationError):
+            item(code_rows=2)
+        from app.services.timeline_schema import Format
+        fmt = Format(width=640, height=360, fps=30)
+        whole, scrolled = (cg._draw(item(code_lines=lines, code_steps=[3, 8, 12], **extra), fmt, 1.0) for extra in ({}, {'code_rows': 6}))
+        # Scrolled, the last step's lines are larger: they reach further across the window.
+        width = lambda image: image.getbbox()[2] - image.getbbox()[0]
+        self.assertEqual(width(whole), width(scrolled))  # The window itself is the same.
+        ink = lambda image: sum(image.crop(image.getbbox()).convert('L').histogram()[151:])
+        self.assertGreater(ink(scrolled), ink(whole))
+        parts = cg._parts(item(code_lines=lines, code_steps=[3, 8, 12], code_rows=6), fmt, 1.0)
+        self.assertFalse(any(key[0] == 'line' and key[1] < 6 for key, *_ in parts))  # Scrolled away, not drawn.
+
     def test_syntax_colours(self):
         kinds = dict(cg.tokens("SELECT COUNT(*) FROM t WHERE x = 'a' -- note", 'sql'))
         self.assertEqual((kinds['SELECT'], kinds['COUNT'], kinds["'a'"], kinds['-- note']), ('keyword', 'function', 'string', 'comment'))

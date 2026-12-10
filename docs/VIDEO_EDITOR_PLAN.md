@@ -743,6 +743,7 @@ Diagram and code graphics are drawn in `diagram_graphics.py` and `code_graphics.
 - **Code:**
   - `focus_dim` dims earlier lines while new ones are typed.
   - `code_result` is a result table (5 columns, 6 rows at most, with highlighted rows) that slides in under the code as one more step.
+  - `code_rows` (3 to 24) sizes the text for that many lines: longer code scrolls so the step being explained is in view, with the lines before it above. Without it every line fits the window, which made 15-line files about 17 px tall at 1080p, too small on a phone; 8 to 10 rows roughly doubles that.
   - `focus_release` works as it does for diagrams.
 
 - **Agentic AI icons** (drawn in Kanaa's line style): agent, llm, tool, memory, vector-store, retrieval, mcp, guardrail, prompt, orchestrator, human-review, evaluation and embedding.

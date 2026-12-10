@@ -91,7 +91,7 @@ class LyricParticles(Rendered):
         self.assertGreater(min(values), 28)
 
 
-    def test_code_matches_ffmpeg(self):
+    def test_code_matches_ffmpeg(self, name='code', **graphic):
         """Code typed in with syntax colours, on the GPU as the export draws it."""
         import json
         from app.services.timeline_schema import Text
@@ -99,13 +99,18 @@ class LyricParticles(Rendered):
         work = timeline(12)
         code = json.loads(json.dumps(SAMPLE))
         code.update(start=1, length=9)
+        code['graphic'].update(graphic)
         work.layers[3].items = [Text.model_validate(code)]
         self.assertEqual(gpu_render.unsupported(work, self.facts.__getitem__), [])
-        values, *_ = self.compare(work, 'code')
-        print(f'\ncode PSNR: average {sum(values) / len(values):.1f} dB, worst {min(values):.1f} dB')
+        values, *_ = self.compare(work, name)
+        print(f'\n{name} PSNR: average {sum(values) / len(values):.1f} dB, worst {min(values):.1f} dB')
         self.assertGreater(sum(values) / len(values), 35)
         self.assertGreater(min(values), 28)
 
+
+    def test_scrolled_code_matches_ffmpeg(self):
+        """Longer code than the window shows: drawn larger, scrolled to the step being explained, the same on the GPU."""
+        self.test_code_matches_ffmpeg('code-scrolled', code_rows=3)
 
     def test_chalkboard_matches_ffmpeg(self):
         """A step list written on a chalkboard and a diagram drawn on one, on the GPU as the export draws them."""
