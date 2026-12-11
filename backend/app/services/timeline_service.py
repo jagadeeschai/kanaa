@@ -546,6 +546,14 @@ def sound_steps(item: Clip | Sound, layer_volume: float = 1) -> list[str]:
     fade_in, fade_out = item.fade_in / excess, item.fade_out / excess
     steps = [AUDIO_FORMAT, *atempo_chain(item.speed), f'volume={item.volume * layer_volume:.4f}']
     from app.services.audio_presets import preset_filters
+    if isinstance(item, Sound) and item.music_dips:
+        # Same source-time regions and half gain as AudioMixer.sync. Apply before atempo
+        # so t is relative to the source trim; fades, presets and ducking still compose.
+        bands = [f'gte(t,{dip.start - item.in_:.9f})*lt(t,{dip.end - item.in_:.9f})'
+                 for dip in item.music_dips if dip.start < item.out and dip.end > item.in_]
+        if bands:
+            inside = '+'.join(bands)
+            steps.insert(1, f"volume='if({inside},0.5,1)':eval=frame")
     steps += preset_filters(item.audio_presets)  # One-click EQ and evening out, after the level, as the preview.
     if fade_in:
         steps.append(f'afade=t=in:st=0:d={fade_in}')

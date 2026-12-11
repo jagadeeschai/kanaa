@@ -211,6 +211,13 @@ def build_server(api: KanaaApi) -> MCPServer:
         return out
 
     @server.tool(annotations=READ_ONLY)
+    def propose_passage_music(project_id: int, start: float, end: float, sound_ids: list[str]) -> dict:
+        """Preview a half-volume music edit for timeline seconds start–end. Pass only the chosen music
+        sound IDs from get_project. Returns source-time dips by sound ID without changing the project."""
+        return api.post('/agent/passage-music', {'timeline': timeline_of(project_id), 'start': start,
+                                                 'end': end, 'sound_ids': sound_ids})
+
+    @server.tool(annotations=READ_ONLY)
     def list_projects() -> list[dict]:
         """Kanaa's projects, newest first: id, name and when each was last changed."""
         projects = api.get('/projects')

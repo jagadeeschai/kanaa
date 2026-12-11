@@ -29,7 +29,17 @@ from app.services.video_edit_service import LYRIC_FONTS_DIR, check_disk_space, r
 from app.services.video_service import serve_file_with_ranges
 from app.db.database import get_connection
 
+from app.services.passage_music import PassageRequest, propose as propose_passage_music
+
 router = APIRouter()
+
+
+@router.post('/agent/passage-music')
+def passage_music_proposal(body: PassageRequest):
+    try:
+        return propose_passage_music(body)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 def media_facts(identifier: int) -> MediaFacts:

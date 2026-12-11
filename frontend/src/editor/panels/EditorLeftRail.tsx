@@ -167,6 +167,7 @@ export type EditorLeftRailBindings = {
   usedIds: Set<number>;
   weather: { rainDensity: number; rainSpeed: number; rainDirection: "left" | "straight" | "right"; frequency: number; brightness: number; fogDensity: number; fogSpeed: number; fogDirection: "left" | "straight" | "right"; snowDensity: number; snowSpeed: number; snowDirection: "left" | "straight" | "right"; seed: number; };
   wordJob: { mediaId: number; id: string; progress: number; left: number[]; } | null;
+  openMusicReview: () => void;
   wordSelection: Set<string>;
 };
 

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SubTabs, useSubTab } from './panels/tabs/SubTabs';
+import { t } from '../i18n';
 import { Scissors, Sparkles } from 'lucide-react';
 import { tokenTime, type Tidy, type Token } from '../timeline/words';
 import type { Clip } from '../timeline/model';
@@ -8,6 +9,7 @@ import KanaaSelect from '../components/KanaaSelect';
 export const LANGUAGES = [{ id: 'auto', label: 'Detect language' }, { id: 'ta', label: 'Tamil' }, { id: 'en', label: 'English' }, { id: 'hi', label: 'Hindi' }, { id: 'te', label: 'Telugu' }, { id: 'ml', label: 'Malayalam' }, { id: 'kn', label: 'Kannada' }];
 
 type Props = {
+  onLowerMusic?: () => void;
   tokens: Token[]; clips: Clip[]; language: string; onLanguage: (language: string) => void; missing: number; busy: string | null; hasTracks: boolean; locked: boolean;
   onTranscribe: () => void; onCancel: () => void; onSeek: (t: number) => void; onCut: (keys: Set<string>) => void; onMenu: (event: React.MouseEvent, keys: Set<string>) => void; playhead: { current: number };
   selection: Set<string>; onSelection: (keys: Set<string>) => void;
@@ -19,7 +21,7 @@ export const PAUSE_LENGTHS = [0.4, 0.7, 1];
 const WORD_TABS = [{ id: 'transcript' as const, label: 'Transcript' }, { id: 'clean' as const, label: 'Clean up' }];
 
 /** The transcript. Selecting words and pressing Delete cuts them from the video. */
-export function WordsPanel({ tokens, clips, language, onLanguage, missing, busy, hasTracks, locked, onTranscribe, onCancel, onSeek, onCut, onMenu, playhead, selection, onSelection, tidy, pauseLength, onPauseLength, fillers, onFillers, onTidy }: Props) {
+export function WordsPanel({ onLowerMusic, tokens, clips, language, onLanguage, missing, busy, hasTracks, locked, onTranscribe, onCancel, onSeek, onCut, onMenu, playhead, selection, onSelection, tidy, pauseLength, onPauseLength, fillers, onFillers, onTidy }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const anchor = useRef<number | null>(null);
   const dragging = useRef(false);
@@ -57,7 +59,9 @@ export function WordsPanel({ tokens, clips, language, onLanguage, missing, busy,
     {tokens.length > 0 && <>
       <div className="ed-words-bar">{selection.size > 0
         ? <button className="ed-primary" disabled={locked} onClick={() => onCut(selection)}><Scissors size={14}/>Cut {selection.size === 1 ? 'selection' : `${selection.size} items`}</button>
-        : <span className="ed-tip">{words} words{pauses.size ? `, ${pauses.size} long pause${pauses.size === 1 ? '' : 's'}` : ''}</span>}</div>
+        : <span className="ed-tip">{words} words{pauses.size ? `, ${pauses.size} long pause${pauses.size === 1 ? '' : 's'}` : ''}</span>}
+        {onLowerMusic && tokens.some(token => token.text && selection.has(token.key)) &&
+          <button className="ed-button" onClick={onLowerMusic}><Sparkles size={14}/>{t('Lower music here')}</button>}</div>
       <div className="ed-script" ref={box} role="listbox" aria-multiselectable="true" aria-label="Transcript"
         onPointerUp={() => { dragging.current = false; setDragged(false); }} onPointerLeave={() => { dragging.current = false; }}>
         {tokens.map((token, index) => <button key={token.key} data-index={index} role="option" aria-selected={selection.has(token.key)} className={`${token.text ? 'word' : 'pause'} ${selection.has(token.key) ? 'on' : ''} ${dragged ? 'dragging' : ''}`}

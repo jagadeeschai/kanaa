@@ -16,7 +16,7 @@ import { coverBrand } from '../timeline/brand';
 import { buildCaptions,DEFAULT_CAPTION_OPTIONS } from '../timeline/captions';
 import { type Options } from '../timeline/commands';
 import { applyBypass,clipEffects,playingTimeline } from '../timeline/effects';
-import { commit,redo,startHistory,undo,type History } from '../timeline/history';
+import { EMPTY_TIMELINE_HISTORY,timelineReducer } from '../timeline/history';
 import { karaokePictures, setKaraoke as setKaraokeFor } from '../timeline/karaoke';
 import { addBlur,applyLayerStyles,audioLayers,captionLayers,captionStates,captionText,clipLength,duration,findBlur,findCaption,findClip,findSound,findText,FORMATS,freezeFrame,isLocked,layerOf,mainLayer,markOwn,MAX_PHOTO_SECONDS,newClip,normalizeTimeline,overrideLayerItems,removeBlur,removeCaption,removeClip,removeSound,removeText,REST_TRANSFORM,setCaptions,setLayerStyle,sharedKeys,splitClip,splitSound,textLayers,timecode,updateBlur,updateClip,type BlurBox,type Caption,type CaptionLayer,type CinemaReveal,type Clip,type Format,type ShapeMask,type Sound,type SourceFacts,type TextItem,type Timeline } from '../timeline/model';
 import { type Focus } from '../timeline/presets';
@@ -43,6 +43,8 @@ import { createThemeActions } from './actions/themes-and-stories';
 import { createTitleEditingActions } from './actions/title-editing';
 import { createTitleSceneActions } from './actions/title-scene';
 import CommandPalette from './CommandPalette';
+import { usePassageMusic, usePassagePlayback } from './hooks/usePassageMusic';
+import { selectedPassage } from '../timeline/passageMusic';
 import { ContextMenu,type MenuState } from './ContextMenu';
 import { ExportDialog } from './dialogs/ExportDialog';
 import { FormatDialog } from './dialogs/FormatDialog';
@@ -75,22 +77,14 @@ import { useClipboard } from './useClipboard';
 import { findAdjust, removeAdjust } from '../timeline/adjust';
 import { deleteAndStretch, factsFrom, isSongVideo } from '../timeline/songSafe'; import { comparedTimeline, usePreviewCompare } from './hooks/usePreviewCompare';
 type Props = { projectId: number; projectName: string; photo: Photo; onClose: () => void; onOpenOutput: (id: number) => void; theme: string; themeChoice: ThemeChoice; nextTheme: () => void; setTheme?: (choice: ThemeChoice) => void };
-type Action = { type: 'load'; timeline: Timeline } | { type: 'change'; timeline: Timeline; group?: string | null } | { type: 'undo' } | { type: 'redo' };
-const EMPTY = startHistory<Timeline | null>(null);
 type StemChoice = 'music' | 'vocals' | 'both';
 type StemJob = { soundId: string; jobId: string; choice: StemChoice; progress: number };
 type Box = [number, number, number, number];
 type FollowJob = { itemId: string; underId: string; jobId: string; progress: number; queued?: boolean; drawnAt: number; from: number; size: boolean; place: Box | null; own: boolean; grew: boolean;
   /** Set while looking for a face under a blur box: where the box is in the source, and what to follow instead when no face is there. */
   faces?: { box: Box; at: number; own: Box; grow?: number } };
-function reducer(state: History<Timeline | null>, action: Action): History<Timeline | null> {
-  if (action.type === 'load') return startHistory(action.timeline);
-  if (action.type === 'change') return commit(state, action.timeline, action.group ?? null);
-  const next = action.type === 'undo' ? undo(state) : redo(state);
-  return next.present === null ? state : next;
-}
 export default function Editor({ projectId, projectName, photo, onClose, onOpenOutput, theme, themeChoice, nextTheme, setTheme }: Props) {
-  const [history, dispatch] = useReducer(reducer, EMPTY);
+  const [history, dispatch] = useReducer(timelineReducer, EMPTY_TIMELINE_HISTORY);
   const timeline = history.present;
   const [choosingFormat, setChoosingFormat] = useState(false);
   const [media, setMedia] = useState<Photo[]>([photo]);
@@ -427,8 +421,10 @@ export default function Editor({ projectId, projectName, photo, onClose, onOpenO
     } catch (problem) { setError((problem as Error).message); }
   }, [playhead]);
 
+  const change = useCallback((next: Timeline, group?: string | null) => dispatch({ type: 'change', timeline: applyLayerStyles(next), group }), []);
+  const { reviewing, audition, musicReview, open, passageDialog } = usePassageMusic(timeline, timelineRef, engineRef, playhead, () => { setLeftTab('words'); setPanelOpen(true); }, setNote, change);
   useEffect(() => { if (!timeline) return;
-    const flat = !comparing && !hoverLook && rendered && rendered.key === JSON.stringify(timeline) ? rendered : null;
+    const flat = !reviewing && !comparing && !hoverLook && rendered && rendered.key === JSON.stringify(timeline) ? rendered : null;
     if (engineRef.current) engineRef.current.letterMap = (item) => {
       const found = textLetterMaps.current.get(textKey(item, timeline.format));
       return found && found !== 'loading' ? found : null;
@@ -439,13 +435,14 @@ export default function Editor({ projectId, projectName, photo, onClose, onOpenO
       const source = target && mediaById.get(target.clip.media_id);
       return target && track && source ? sceneMatrix(track, target.clip, { width: source.width || timeline.format.width, height: source.height || timeline.format.height }, timeline.format, time, item.pin!.at) : null;
     };
-    if (!flat) { engineRef.current?.setTimeline(comparedTimeline(playingTimeline(coverBrand(timeline)), comparing, hoverLook, (id) => mediaById.has(id)), sourceFor, soundUrl, textUrl, captionUrl); return; }
+    if (!flat) { engineRef.current?.setTimeline(comparedTimeline(playingTimeline(coverBrand(reviewing && audition ? audition.timeline : timeline)), comparing, hoverLook, (id) => mediaById.has(id)), sourceFor, soundUrl, textUrl, captionUrl); return; }
     // The rendered copy plays as one clip, so nothing else has to keep up.
     const length = duration(timeline);
     const base = newClip({ media_id: RENDERED_ID, media_type: 'video', duration: length, ...timeline.format }, 'rendered');
     const single: Timeline = { version: 2, format: timeline.format, layers: [{ id: 'rendered', kind: 'video', magnetic: true, items: [{ ...base, out: length }] }] };
     engineRef.current?.setTimeline(single, (id) => (id === RENDERED_ID ? { url: flat.url, kind: 'video', ...timeline.format } : sourceFor(id)), soundUrl, textUrl);
-  }, [timeline, sourceFor, soundUrl, textUrl, textVersion, rendered, sceneTracks, mediaById, comparing, hoverLook]);
+  }, [timeline, sourceFor, soundUrl, textUrl, textVersion, rendered, sceneTracks, mediaById, comparing, hoverLook, reviewing, audition]);
+  usePassagePlayback(engineRef, musicReview, audition, reviewing);
   // Pinned titles in a project that has just opened: fetch their scene tracks, or make them in the background.
   const pinnedNeeded = useMemo(() => (timeline ? timeline.layers.flatMap((layer) => (layer.kind === 'text' ? layer.items : [])).flatMap((item) => { const target = pinTarget(timeline, item); return target && !sceneTracks[target.key] ? [JSON.stringify([target.clip.media_id, target.stretch, target.key])] : []; }) : []).join('|'), [timeline, sceneTracks]);
   useEffect(() => {
@@ -596,7 +593,6 @@ export default function Editor({ projectId, projectName, photo, onClose, onOpenO
     };
   }, []);
 
-  const change = useCallback((next: Timeline, group?: string | null) => dispatch({ type: 'change', timeline: applyLayerStyles(next), group }), []);
   const [layerSettings, setLayerSettings] = useState<string | null>(null);
   useEffect(() => { if (!selectedId) { setLayerSettings(null); setMoreIds(new Set()); } }, [selectedId]);
   const selected = timeline ? findClip(timeline, selectedId) : null;
@@ -894,6 +890,7 @@ export default function Editor({ projectId, projectName, photo, onClose, onOpenO
     if (first === undefined) return;
     try { const { job_id } = await startWords(first, language); setWordJob({ mediaId: first, id: job_id, progress: 0, left: rest }); } catch (problem) { setError((problem as Error).message); }
   };
+  const openMusicReview = () => timeline && open(selectedPassage(timeline, tokens, wordSelection, selectedId));
   const cutWords = useCallback((keys: Set<string>) => {
     if (!timeline || mainLayer(timeline).locked) return;
     const next = cutTokens(timeline, tokens, keys, newId);
@@ -1125,7 +1122,7 @@ const followPanel = followTarget && <InspectorBindingsProvider name="follow" bin
   const matchingClipEffects = CLIP_EFFECT_PRESETS.filter((preset) => !effectNeedle || `${preset.label} ${preset.group} ${preset.about}`.toLocaleLowerCase().includes(effectNeedle));
   const matchingOverlayEffects = effects.filter((effect) => !effectNeedle || `${effect.label} ${effect.tamil} ${effect.mood} ${effect.about}`.toLocaleLowerCase().includes(effectNeedle));
   const activeClipEffects = selected ? clipEffects(selected) : [];
-  return <EditorContext.Provider value={{ ...editorShared, panels: { left: ({ saved, closeEditor, projectName, layout, LEFT_TABS, LITE_TABS, panelOpen, leftTab, RAIL_BREAK_BEFORE, LEFT_TAB_LABELS, TAB_TIPS, setPanelOpen, setLeftTab, TAB_ICONS, updateLayout, timeline, setCreatingAIImage, setMedia, folders, media, folder, setFolder, inVideo, otherMedia, draggableAs, addMedia, openMediaMenu, usedIds, addOverlayMedia, tokens, mainClips, language, setLanguage, setWordSelection, missingWords, wordJob, transcribeClips, seek, cutWords, playhead, wordSelection, tidy, pauseLength, setPauseLength, removeFillers, setRemoveFillers, removePauses, setMenu, story, setStory, mediaById, storyMedia, facts, themeBusy, momentProgress, makeStory, chooseTheme, thumbs, themeWithMusic, setThemeWithMusic, library, changeThemeMusic, change, transitionPick, setTransitionPick, applyToSelected, setConfirmingClear, askOptions, askProject, runAsk, effectSearch, setEffectSearch, selected, activeClipEffects, matchingClipEffects, effectNeedle, effectSection, setEffectSection, clipEffectApplied, applyClipEffect, timelineRef, newId, engineRef, setSelectedId, matchingOverlayEffects, weather, setWeather, effectBusy, total, addEffect, thunderBusy, addThunder, effects, addBlurBox, faceJob, setFaceJob, blurFaces, faceNote, addTitle, myStyles, forgetStyle, captionsWaiting, makeCaptions, captionWords, setCaptionWords, clearing, keepClearOfFaces, clearNote, libraryFolder, musicSearch, musicMood, setMusicSearch, MOODS, setMusicMood, MOOD_LABELS, listening, listen, addingMusic, addLibraryTrack, addMusic, soundEffects, sfxChoice, setSfxChoice, sfxBusy, addSoundEffects, sfxNote, beatBusy, cutClipsToBeat, beatNote } satisfies EditorLeftRailBindings), preview: ({ fullScreen, stageRef, saved, projectName, timeline, firstRunClosed, total, setLeftTab, setPanelOpen, exportedOnce, engineRef, setExporting, setFirstRunClosed, openGuide, ratio, canvasRef, openPreviewMenu, previewDown, previewMove, dragPreview, titleAt, setPickedInPreview, setSelectedId, setEditingTitle, placing, pickingKey, selected, selectedLayer, shaping, drawing, now, sourceFor, local, updateSelected, seek, selectedText, updateSelectedText, pickedInPreview, titleRect, editingTitle, selectedBlur, updateSelectedBlur, followTarget, followJob, ownBox, followHere, renderJob, reframeJob, sceneJob, faceJob, faceNote, followNote, setRenderJob, setHeavy, setReframeJob, setSceneJob, setFaceJob, setFollowJob, setFaceNote, setFollowNote, setShaping, finishShape, frameAt, drawStart, setDrawing, finishDrawing, drawnBox, safeArea, isEmpty, choosingFormat, clockRef, togglePlay, playing, toggleFullScreen, comparing, setComparing } satisfies EditorPreviewStageBindings), toolbar: ({ dispatch, history, clipboard, selectedId, split, total, freeze, timeline, snapshot, removeSelected, selected, selectedSound, selectedText, selectedBlur, selectedCaption, selectedLayer, fitZoom, snapping, setSnapping, setZoom, zoom, openViewMenu } satisfies EditorTimelineToolbarBindings), inspector: ({ layerSettings, inspectorOpen, selectedIdentity, selected, settingsLayer, mediaById, change, timeline, moreIds, mixedSettings, setMoreIds, selectedLayer, selectedText, scopeBar, selectedCaption, textTiming, setSelectedId, selectedBlur, blurLocal, updateSelectedBlur, seek, pauseEngine, followPanel, setKaraoke, decorateTitle, effectBusy, saveStyle, engineRef, setShaping, shaping, showEnter, setKeepClearNote, clipUnderTitle, setNote, setMedia, setError, placing, setPlacing, placeInScene, pinProgress, pinTitle, stayProgress, stayNote, stayWithPeople, setStayNote, clearProgress, keepClearNote, keepTitleClear, updateSelectedText, showExit, selectedSound, loopSelectedSound, looping, soundTiming, updateSelectedSound, stems, stemJob, separate, reframeClip, reframeJob, moveSelected, media, newBackground, sourceFor, updateSelected, hasSound, detach, preparedReady, splitScreen, pickingKey, startPicking, clipTiming, clipsInOrder, clipIndex, introProgress, addBrandIntro, firstClipFormat, setLeftTab, setPanelOpen } satisfies EditorInspectorRailBindings) } }}><SimpleContext.Provider value={layout.simple}><div className={`ed ${layout.simple ? 'ed-simple' : ''} `} ref={rootRef} data-ed-theme={theme} style={shellStyle} onClick={releaseClickedButton} onContextMenu={openGeneralMenu} role="application" aria-label="Video editor">
+  return <EditorContext.Provider value={{ ...editorShared, panels: { left: ({ saved, closeEditor, projectName, layout, LEFT_TABS, LITE_TABS, panelOpen, leftTab, RAIL_BREAK_BEFORE, LEFT_TAB_LABELS, TAB_TIPS, setPanelOpen, setLeftTab, TAB_ICONS, updateLayout, timeline, setCreatingAIImage, setMedia, folders, media, folder, setFolder, inVideo, otherMedia, draggableAs, addMedia, openMediaMenu, usedIds, addOverlayMedia, tokens, mainClips, language, setLanguage, setWordSelection, missingWords, wordJob, transcribeClips, seek, cutWords, openMusicReview, playhead, wordSelection, tidy, pauseLength, setPauseLength, removeFillers, setRemoveFillers, removePauses, setMenu, story, setStory, mediaById, storyMedia, facts, themeBusy, momentProgress, makeStory, chooseTheme, thumbs, themeWithMusic, setThemeWithMusic, library, changeThemeMusic, change, transitionPick, setTransitionPick, applyToSelected, setConfirmingClear, askOptions, askProject, runAsk, effectSearch, setEffectSearch, selected, activeClipEffects, matchingClipEffects, effectNeedle, effectSection, setEffectSection, clipEffectApplied, applyClipEffect, timelineRef, newId, engineRef, setSelectedId, matchingOverlayEffects, weather, setWeather, effectBusy, total, addEffect, thunderBusy, addThunder, effects, addBlurBox, faceJob, setFaceJob, blurFaces, faceNote, addTitle, myStyles, forgetStyle, captionsWaiting, makeCaptions, captionWords, setCaptionWords, clearing, keepClearOfFaces, clearNote, libraryFolder, musicSearch, musicMood, setMusicSearch, MOODS, setMusicMood, MOOD_LABELS, listening, listen, addingMusic, addLibraryTrack, addMusic, soundEffects, sfxChoice, setSfxChoice, sfxBusy, addSoundEffects, sfxNote, beatBusy, cutClipsToBeat, beatNote } satisfies EditorLeftRailBindings), preview: ({ fullScreen, stageRef, saved, projectName, timeline, firstRunClosed, total, setLeftTab, setPanelOpen, exportedOnce, engineRef, setExporting, setFirstRunClosed, openGuide, ratio, canvasRef, openPreviewMenu, previewDown, previewMove, dragPreview, titleAt, setPickedInPreview, setSelectedId, setEditingTitle, placing, pickingKey, selected, selectedLayer, shaping, drawing, now, sourceFor, local, updateSelected, seek, selectedText, updateSelectedText, pickedInPreview, titleRect, editingTitle, selectedBlur, updateSelectedBlur, followTarget, followJob, ownBox, followHere, renderJob, reframeJob, sceneJob, faceJob, faceNote, followNote, setRenderJob, setHeavy, setReframeJob, setSceneJob, setFaceJob, setFollowJob, setFaceNote, setFollowNote, setShaping, finishShape, frameAt, drawStart, setDrawing, finishDrawing, drawnBox, safeArea, isEmpty, choosingFormat, clockRef, togglePlay, playing, toggleFullScreen, comparing, setComparing } satisfies EditorPreviewStageBindings), toolbar: ({ dispatch, history, clipboard, selectedId, split, total, freeze, timeline, snapshot, removeSelected, selected, selectedSound, selectedText, selectedBlur, selectedCaption, selectedLayer, fitZoom, snapping, setSnapping, setZoom, zoom, openViewMenu } satisfies EditorTimelineToolbarBindings), inspector: ({ layerSettings, inspectorOpen, selectedIdentity, selected, settingsLayer, mediaById, change, timeline, moreIds, mixedSettings, setMoreIds, selectedLayer, selectedText, scopeBar, selectedCaption, textTiming, setSelectedId, selectedBlur, blurLocal, updateSelectedBlur, seek, pauseEngine, followPanel, setKaraoke, decorateTitle, effectBusy, saveStyle, engineRef, setShaping, shaping, showEnter, setKeepClearNote, clipUnderTitle, setNote, setMedia, setError, placing, setPlacing, placeInScene, pinProgress, pinTitle, stayProgress, stayNote, stayWithPeople, setStayNote, clearProgress, keepClearNote, keepTitleClear, updateSelectedText, showExit, selectedSound, loopSelectedSound, looping, soundTiming, updateSelectedSound, stems, stemJob, separate, reframeClip, reframeJob, moveSelected, media, newBackground, sourceFor, updateSelected, hasSound, detach, preparedReady, splitScreen, pickingKey, startPicking, clipTiming, clipsInOrder, clipIndex, introProgress, addBrandIntro, firstClipFormat, setLeftTab, setPanelOpen } satisfies EditorInspectorRailBindings) } }}><SimpleContext.Provider value={layout.simple}><div className={`ed ${layout.simple ? 'ed-simple' : ''} `} ref={rootRef} data-ed-theme={theme} style={shellStyle} onClick={releaseClickedButton} onContextMenu={openGeneralMenu} role="application" aria-label="Video editor">
     {error && <ErrorBanner message={error} onDismiss={() => setError('')}/>}
     {heavy && !isRendered && <div className="ed-heavy" role="status"><span>This project is too heavy to play smoothly here. Your export isn't affected.</span><button className="ed-button" disabled={Boolean(renderJob)} onClick={() => { void renderPreview(); }}>Render smooth preview</button><button className="ed-icon small" aria-label="Dismiss" onClick={() => setHeavy(false)}><X size={14}/></button></div>}
     {note && <div className="ed-note" role="status">{note}<button className="ed-icon small" aria-label="Dismiss" onClick={() => setNote('')}><X size={13}/></button></div>}
@@ -1186,7 +1183,8 @@ const followPanel = followTarget && <InspectorBindingsProvider name="follow" bin
     {menu && <ContextMenu menu={menu} onClose={closeMenu}/>}
     {filing && <FolderDialog item={filing} folders={folders} onClose={() => setFiling(null)} onSaved={(saved) => setMedia((current) => current.map((item) => (item.id === filing.id ? { ...item, folder: saved } : item)))}/>}
     {deleting && <DeleteMediaDialog item={deleting} onClose={() => setDeleting(null)} onDeleted={() => setMedia((current) => current.filter((item) => item.id !== deleting.id))}/>}
-    {palette && createPortal(<div data-ed-theme={theme}><CommandPalette commands={paletteCommands()} onClose={() => setPalette(false)} onSettings={findSetting}/></div>, rootRef.current ?? document.body)}
+    {passageDialog}
+    {palette && createPortal(<div data-ed-theme={theme}><CommandPalette commands={[...paletteCommands(), { id: 'passage-music', label: t('Lower music here'), group: t('Ask AI'), keywords: 'lower the music here under this selected spoken passage quieter reduce volume background audio இசையை குறை', run: openMusicReview }]} onClose={() => setPalette(false)} onSettings={findSetting}/></div>, rootRef.current ?? document.body)}
     {showingHelp && createPortal(<div className="ed-guide-layer" data-ed-theme={theme}><Guide article={guideArticle} shortcuts={SHORTCUTS} onClose={() => setShowingHelp(false)} onResetLayout={resetLayout}/></div>, rootRef.current ?? document.body)}
     {choosingFormat && timeline && <FormatDialog clipFormat={firstClipFormat} current={timeline.format} onChoose={chooseFormat}/>}
     {exporting && timeline && <ExportDialog timeline={timeline} projectId={projectId} projectName={projectName} withSound={hasAudibleAudio} onNormalize={(normalize_audio) => change({ ...timeline, normalize_audio })} onClose={() => setExporting(false)} onOpen={onOpenOutput}/>}

@@ -12,6 +12,7 @@ const ASK_TABS = [{ id: 'ask' as const, label: 'Ask for edits' }, { id: 'post' a
 const EXAMPLES = ['Make it a warm wedding reel with captions', 'Make the chorus pop, with light hits and a warm mood', 'Add a title “Pongal 2026” at the start and fireworks at the end', 'Make it vertical and cut it to the beat', 'Translate the captions to Tamil'];
 
 type Props = {
+  onLowerMusic?: () => void;
   timeline: Timeline;
   options: Options;
   project: () => Record<string, unknown>;
@@ -19,7 +20,7 @@ type Props = {
   onApply: (commands: Proposed[]) => Promise<string[]>;
 };
 
-export default function AskPanel({ timeline, options, project, onApply }: Props) {
+export default function AskPanel({ timeline, options, project, onApply, onLowerMusic }: Props) {
   const [settings, setSettings] = useState<AISettings | null>(null);
   const [editing, setEditing] = useState(false);
   const [request, setRequest] = useState('');
@@ -39,6 +40,9 @@ export default function AskPanel({ timeline, options, project, onApply }: Props)
 
   const ask = async (text = request) => {
     if (!text.trim()) return;
+    if (onLowerMusic && /^(please )?(lower|reduce|turn down) (the )?(background )?music (here|there|in (this|the selected) passage)[.!]?$/i.test(text.trim())) {
+      onLowerMusic(); return;
+    }
     setBusy('plan'); setError(''); setPlan(null); setResults([]);
     try {
       const answer = await planEdits({ request: text, project: project(), options });
@@ -63,6 +67,7 @@ export default function AskPanel({ timeline, options, project, onApply }: Props)
   };
 
   return <section className="ed-add ed-ask" aria-label="Ask AI">
+    {onLowerMusic && <button className="ed-button wide" onClick={onLowerMusic}><Sparkles size={14}/>{t('Lower music here')}</button>}
     {settings && !editing && <div className="ed-add-row"><span>AI: <b>{settings.text_model}</b> {settings.local ? '· on this Mac' : '· cloud'}</span><button className="ed-button" onClick={() => setEditing(true)}>AI settings</button></div>}
     {editing && <div className="ed-ask-connect" role="group" aria-label="AI settings">
       <h3 className="ed-sub">AI settings</h3>

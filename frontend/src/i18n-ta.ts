@@ -3,6 +3,15 @@
  * one sentence. Names (YouTube, VHS, LUT, font names) stay as they are. A label missing here simply shows in English.
  */
 export const TAMIL: Record<string, string> = {
+  'Lower music here': 'இங்கே இசையைக் குறை',
+  'Half volume during this passage': 'இந்தப் பகுதியில் இசை பாதி அளவில் ஒலிக்கும்',
+  'Music to lower': 'குறைக்க வேண்டிய இசை',
+  'Hear before': 'முன்பு கேள்',
+  'Hear after': 'மாற்றத்தைக் கேள்',
+  'Add or unlock a music clip that plays during this passage.': 'இந்தப் பகுதியில் இசையைச் சேர் அல்லது இசைத்தடத்தின் பூட்டை நீக்கு.',
+  'The project changed. Close this review and select the passage again.': 'திட்டம் மாறிவிட்டது. இந்தச் சாளரத்தை மூடிவிட்டு பகுதியை மீண்டும் தேர்ந்தெடு.',
+  'Select words in the transcript, a narration clip, or a caption first.': 'முதலில் உரையிலுள்ள சொற்கள், ஒரு குரல் துண்டு அல்லது வசனத்தைத் தேர்ந்தெடு.',
+  'Music lowered. Undo restores the previous mix.': 'இசை குறைக்கப்பட்டது. செயல்தவிர் மூலம் பழைய ஒலி அளவை மீட்கலாம்.',
   'Chalkboard': 'கரும்பலகை', 'Whiteboard': 'வெண்பலகை',
   'Code': 'நிரல்', 'Window title': 'சாளரத் தலைப்பு', 'Steps end at lines': 'படிகள் முடியும் வரிகள்', 'e.g. 1, 4, 7 (empty: a step per line)': 'எ.கா. 1, 4, 7 (வெறுமை: வரிக்கு ஒரு படி)', 'Add the code, one line per line.': 'நிரலை வரிக்கு வரியாகச் சேருங்கள்.', 'Each step must show more lines than the last, up to the last line.': 'ஒவ்வொரு படியும் முந்தையதை விட அதிக வரிகளைக் காட்ட வேண்டும், கடைசி வரி வரை.', 'Shell': 'ஷெல்',
   'Diagram': 'வரைபடம் (பெட்டிகள்)', 'Boxes': 'பெட்டிகள்', 'Arrows': 'அம்புகள்', 'Box words': 'பெட்டியின் சொற்கள்', 'Appears in': 'தோன்றும் படி', 'Box settings': 'பெட்டி அமைப்பு', 'Remove box': 'பெட்டியை நீக்கு', 'Second line': 'இரண்டாம் வரி', 'Rounded': 'வளைந்த', 'Database': 'தரவுத்தளம்', 'Cloud': 'மேகம்', 'Across': 'கிடைமட்டம்', 'New box': 'புதிய பெட்டி', 'Add box': 'பெட்டி சேர்', 'Remove arrow': 'அம்பை நீக்கு', 'Arrow words': 'அம்புச் சொற்கள்', 'Data flows': 'தரவு ஓடும்', 'Dashed': 'புள்ளிக்கோடு', 'Add arrow': 'அம்பு சேர்', 'Step': 'படி',

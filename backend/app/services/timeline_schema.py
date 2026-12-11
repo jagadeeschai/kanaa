@@ -919,6 +919,18 @@ class BlurBox(Strict):
         check_size(self.transform)
         return self
 
+class MusicDip(Strict):
+    """Source seconds, so a dip stays on its material through trims and moves."""
+    start: float = Field(ge=0)
+    end: float = Field(gt=0)
+
+    @model_validator(mode='after')
+    def ordered(self):
+        if self.end <= self.start:
+            raise ValueError('A music dip needs a positive duration.')
+        return self
+
+
 class Sound(Strict):
     """Audio on an audio layer: an uploaded song, or the sound of a media item."""
     id: str = Field(min_length=1, max_length=64)
@@ -932,6 +944,7 @@ class Sound(Strict):
     muted: bool = False
     fade_in: float = Field(default=0, ge=0)
     fade_out: float = Field(default=0, ge=0)
+    music_dips: List[MusicDip] = Field(default_factory=list, max_length=256)
     duck: bool = False  # Dips under the timeline's other sound.
     duck_preset: Optional[Literal['light', 'medium', 'strong']] = None
     duck_threshold: Optional[float] = Field(default=None, ge=-60, le=0)

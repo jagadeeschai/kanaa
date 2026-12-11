@@ -143,7 +143,9 @@ export class AudioMixer {
         // Down over the fade, back up over twice it: attack and release, as the export's compressor.
         if (dip) player.dip.gain.setTargetAtTime(dipTo, context.currentTime, Math.max(0.01, dipTo < player.dip.gain.value ? dip.fade : dip.fade * 2) / 3);
         else player.dip.gain.setTargetAtTime(1, context.currentTime, 0.008);
-        player.gain.gain.setTargetAtTime(active && !sound.muted && !layer.muted ? sound.volume * (layer.volume ?? 1) * fadeGain(sound, t - sound.start, length) : 0, context.currentTime, 0.008);
+        const sourceTime = sound.in + (t - sound.start) * sound.speed;
+        const passageGain = sound.music_dips?.some(dip => sourceTime >= dip.start && sourceTime < dip.end) ? 0.5 : 1;
+        player.gain.gain.setTargetAtTime(active && !sound.muted && !layer.muted ? passageGain * sound.volume * (layer.volume ?? 1) * fadeGain(sound, t - sound.start, length) : 0, context.currentTime, 0.008);
         if (playing && active && player.element.paused) void player.element.play().catch(() => {});
         if ((!playing || !active) && !player.element.paused) player.element.pause();
       }

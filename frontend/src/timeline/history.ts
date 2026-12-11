@@ -1,3 +1,4 @@
+import type { Timeline } from './model';
 export type History<T> = { past: T[]; present: T; future: T[]; group: string | null };
 
 const LIMIT = 200;
@@ -21,4 +22,13 @@ export function redo<T>(history: History<T>): History<T> {
   const [next, ...rest] = history.future;
   if (next === undefined) return history;
   return { past: [...history.past, history.present], present: next, future: rest, group: null };
+}
+
+type Action = { type: 'load'; timeline: Timeline } | { type: 'change'; timeline: Timeline; group?: string | null } | { type: 'undo' } | { type: 'redo' };
+export const EMPTY_TIMELINE_HISTORY = startHistory<Timeline | null>(null);
+export function timelineReducer(state: History<Timeline | null>, action: Action): History<Timeline | null> {
+  if (action.type === 'load') return startHistory(action.timeline);
+  if (action.type === 'change') return commit(state, action.timeline, action.group ?? null);
+  const next = action.type === 'undo' ? undo(state) : redo(state);
+  return next.present === null ? state : next;
 }

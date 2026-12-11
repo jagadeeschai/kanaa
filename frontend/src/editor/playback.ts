@@ -600,6 +600,7 @@ export class PlaybackEngine {
   private textUrl: (text: TextItem, lit?: number | null, graphicFrame?: number | null) => string | undefined = () => undefined;
   private captionUrl: (layer: CaptionLayer, caption: Caption, lit: number | null) => string | undefined = () => undefined;
   private stopAt = Infinity;
+  private loopFrom: number | null = null;
   private gl: WebGL2RenderingContext;
   private backdrop!: WebGLTexture;
   private struggles: number[] = [];
@@ -1615,16 +1616,18 @@ export class PlaybackEngine {
   }
 
   /** Plays one stretch and stops, to show what a preset does. */
-  playRange(start: number, end: number) {
+  playRange(start: number, end: number, loop = false) {
     this.seek(start);
     this.play();
     this.stopAt = end;
+    this.loopFrom = loop ? start : null;
   }
 
   play(rate = 1) {
     if (!this.timeline || duration(this.timeline) === 0) return;
     if (this.skimHome !== null) { this.time = this.skimHome; this.skimHome = null; }  // Plays from the playhead, not the skim.
     this.stopAt = Infinity;
+    this.loopFrom = null;
     this.lastTick = 0;
     this.rate = rate;
     if (this.time >= duration(this.timeline) - 0.01) this.time = 0;
@@ -1657,7 +1660,10 @@ export class PlaybackEngine {
     this.lastTick = stamp;
     const end = duration(this.timeline);
     this.time = this.clockBase + ((performance.now() - this.clockStart) / 1000) * this.rate;
-    if (this.time >= this.stopAt) { this.onTime(this.time); this.pause(); return; }
+    if (this.time >= this.stopAt) {
+      if (this.loopFrom === null) { this.onTime(this.time); this.pause(); return; }
+      this.seek(this.loopFrom);
+    }
     if (this.time >= end) { this.time = end; this.onTime(end); this.pause(); return; }
     this.syncSlots();
     this.syncSound();
