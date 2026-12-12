@@ -11,7 +11,7 @@ type State = [step: number, build: number, phase: number];
 /** Steps up to the last part's (or reveal's) step, as diagram_graphics._base_steps counts them. */
 function baseSteps(item: TextItem): number {
   const g = item.graphic!, nodes = g.diagram_nodes ?? [];
-  const used = [...nodes.map((n) => n.step ?? 0), ...(g.diagram_edges ?? []).map((e) => e.step ?? 0), ...(g.diagram_groups ?? []).map((x) => x.step ?? 0),
+  const used = [g.spread_step ?? 0, ...nodes.map((n) => n.step ?? 0), ...(g.diagram_edges ?? []).map((e) => e.step ?? 0), ...(g.diagram_groups ?? []).map((x) => x.step ?? 0),
     ...nodes.filter((n) => n.resolve_step != null).map((n) => n.resolve_step as number)];
   return Math.min(MAX_STEPS, Math.max(0, ...used) + 1);
 }
@@ -45,8 +45,10 @@ export function diagramState(item: TextItem, local: number): number {
   const step = Math.max(0, starts.filter((at) => at <= local + 1e-9).length - 1);
   const since = Math.max(0, local - starts[step]);
   let key: State;
-  if (since < BUILD_SECONDS) key = [step, Math.min(BUILD_STATES - 2, Math.floor(since / BUILD_SECONDS * (BUILD_STATES - 1) + 1e-9)), -1];
-  else if (flowsBy(item, step)) key = [step, BUILD_STATES - 1, Math.floor((since - BUILD_SECONDS) / FLOW_PERIOD * FLOW_PHASES + 1e-9) % FLOW_PHASES];
+  const until = starts[step + 1] ?? item.length;
+  const buildSeconds = item.scene_anchor ? Math.min(BUILD_SECONDS, Math.max(1e-6, (until - starts[step]) * .7)) : BUILD_SECONDS;
+  if (since < buildSeconds) key = [step, Math.min(BUILD_STATES - 2, Math.floor(since / buildSeconds * (BUILD_STATES - 1) + 1e-9)), -1];
+  else if (flowsBy(item, step)) key = [step, BUILD_STATES - 1, Math.floor((since - buildSeconds) / FLOW_PERIOD * FLOW_PHASES + 1e-9) % FLOW_PHASES];
   else key = [step, BUILD_STATES - 1, -1];
   return diagramStates(item).findIndex((s) => s[0] === key[0] && s[1] === key[1] && s[2] === key[2]);
 }

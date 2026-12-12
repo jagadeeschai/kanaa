@@ -211,6 +211,29 @@ def build_server(api: KanaaApi) -> MCPServer:
         return out
 
     @server.tool(annotations=READ_ONLY)
+    def propose_spoken_scene(project_id: int, clip_id: str, source_start: float, source_cue: float,
+                             source_end: float, labels: list[str], style: Literal['warm-paper', 'whiteboard', 'dark-band'],
+                             action: Literal['Reveal', 'Move', 'Connect']) -> dict:
+        """Build an editable scene proposal from a transcript phrase. Times are seconds in the original clip.
+        Supply the trigger word's start as source_cue. Returns a timeline text item for review without saving."""
+        main = next((layer for layer in timeline_of(project_id)['layers'] if layer['kind'] == 'video'), {})
+        clip = next((item for item in main.get('items', []) if item['id'] == clip_id), None)
+        if not clip or clip.get('reverse') or clip.get('ramp') or clip.get('freeze') is not None:
+            raise ToolError('Choose a spoken passage on a forward-playing main clip.')
+        if not clip.get('in', 0) <= source_start <= source_cue < source_end <= clip['out']:
+            raise ToolError('The passage and cue must be within the source trim.')
+        if not (1 if action == 'Reveal' else 2) <= len(labels) <= 4 or any(not label.strip() or len(label) > 60 for label in labels):
+            raise ToolError('Choose up to four short labels. Move and Connect need at least two.')
+        params = {'clip': {'start': 0, 'in': 0, 'speed': 1, **clip},
+                  'anchor': {'clip_id': clip_id, 'from': source_start, 'cue': source_cue, 'to': source_end},
+                  'labels': labels, 'style': style, 'action': action, 'id': uuid.uuid4().hex}
+        result = subprocess.run(['node', 'scripts/spoken-scene.mjs'], input=json.dumps(params), text=True,
+                                capture_output=True, cwd=Path(__file__).resolve().parents[2] / 'frontend', timeout=15)
+        if result.returncode:
+            raise ToolError('Kanaa could not build the scene proposal.')
+        return json.loads(result.stdout)
+
+    @server.tool(annotations=READ_ONLY)
     def propose_passage_music(project_id: int, start: float, end: float, sound_ids: list[str]) -> dict:
         """Preview a half-volume music edit for timeline seconds start–end. Pass only the chosen music
         sound IDs from get_project. Returns source-time dips by sound ID without changing the project."""

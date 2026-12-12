@@ -235,6 +235,7 @@
      "style": {},
      "items": [
       {
+       "scene_anchor": null,
        "id": "title",
        "source": null,
        "layout_original": null,
@@ -296,6 +297,7 @@
      "style": {},
      "items": [
       {
+       "scene_anchor": null,
        "id": "note",
        "source": null,
        "layout_original": null,
@@ -376,6 +378,7 @@
         "split_move": 1.2,
         "before_label": "\u0bae\u0bc1\u0ba9\u0bcd",
         "after_label": "\u0baa\u0bbf\u0ba9\u0bcd",
+        "spread_step": null,
         "diagram_nodes": null,
         "diagram_edges": null,
         "diagram_groups": null,
@@ -387,6 +390,7 @@
         "code_steps": null,
         "code_title": null,
         "code_result": null,
+        "code_rows": null,
         "map_places": null,
         "map_region": "india",
         "map_route": true,
@@ -776,6 +780,7 @@
      "style": {},
      "items": [
       {
+       "scene_anchor": null,
        "id": "title",
        "source": null,
        "layout_original": null,
@@ -837,6 +842,7 @@
      "style": {},
      "items": [
       {
+       "scene_anchor": null,
        "id": "note",
        "source": null,
        "layout_original": null,
@@ -917,6 +923,7 @@
         "split_move": 1.2,
         "before_label": "\u0bae\u0bc1\u0ba9\u0bcd",
         "after_label": "\u0baa\u0bbf\u0ba9\u0bcd",
+        "spread_step": null,
         "diagram_nodes": null,
         "diagram_edges": null,
         "diagram_groups": null,
@@ -928,6 +935,7 @@
         "code_steps": null,
         "code_title": null,
         "code_result": null,
+        "code_rows": null,
         "map_places": null,
         "map_region": "india",
         "map_route": true,
@@ -1377,6 +1385,7 @@
      "style": {},
      "items": [
       {
+       "scene_anchor": null,
        "id": "title",
        "source": null,
        "layout_original": null,
@@ -1438,6 +1447,7 @@
      "style": {},
      "items": [
       {
+       "scene_anchor": null,
        "id": "note",
        "source": null,
        "layout_original": null,
@@ -1518,6 +1528,7 @@
         "split_move": 1.2,
         "before_label": "\u0bae\u0bc1\u0ba9\u0bcd",
         "after_label": "\u0baa\u0bbf\u0ba9\u0bcd",
+        "spread_step": null,
         "diagram_nodes": null,
         "diagram_edges": null,
         "diagram_groups": null,
@@ -1529,6 +1540,7 @@
         "code_steps": null,
         "code_title": null,
         "code_result": null,
+        "code_rows": null,
         "map_places": null,
         "map_region": "india",
         "map_route": true,
@@ -1841,6 +1853,7 @@
      "style": {},
      "items": [
       {
+       "scene_anchor": null,
        "id": "title",
        "source": null,
        "layout_original": null,
@@ -1902,6 +1915,7 @@
      "style": {},
      "items": [
       {
+       "scene_anchor": null,
        "id": "note",
        "source": null,
        "layout_original": null,
@@ -1982,6 +1996,7 @@
         "split_move": 1.2,
         "before_label": "\u0bae\u0bc1\u0ba9\u0bcd",
         "after_label": "\u0baa\u0bbf\u0ba9\u0bcd",
+        "spread_step": null,
         "diagram_nodes": null,
         "diagram_edges": null,
         "diagram_groups": null,
@@ -1993,6 +2008,7 @@
         "code_steps": null,
         "code_title": null,
         "code_result": null,
+        "code_rows": null,
         "map_places": null,
         "map_region": "india",
         "map_route": true,

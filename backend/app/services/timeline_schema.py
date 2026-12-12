@@ -661,7 +661,7 @@ class CodeResult(Strict):
 class ExplainerGraphic(Strict):
     """Editable explainer artwork; every coordinate is a share of the output frame."""
     kind: Literal['arrow-straight', 'arrow-curved', 'circle', 'box', 'callout', 'spotlight', 'backlight', 'outline', 'lower-third', 'count-up', 'chapter-card', 'bar-chart', 'line-chart', 'pie-chart', 'step-list', 'timeline-bar', 'icon', 'compare-divider', 'map', 'source', 'visualizer', 'diagram', 'code']
-    style: Literal['clean', 'hand-drawn', 'neon', 'documentary', 'dark-band', 'bold-colour', 'chalkboard', 'whiteboard', 'cards'] = 'clean'
+    style: Literal['clean', 'hand-drawn', 'neon', 'documentary', 'dark-band', 'bold-colour', 'chalkboard', 'whiteboard', 'warm-paper', 'cards'] = 'clean'
     from_: Tuple[float, float] = Field(alias='from')
     to: Tuple[float, float]
     width: float = Field(default=0.24, ge=0.03, le=1)
@@ -705,6 +705,7 @@ class ExplainerGraphic(Strict):
     split_move: float = Field(default=1.2, gt=0, le=10, allow_inf_nan=False)
     before_label: str = Field(default='முன்', max_length=40)
     after_label: str = Field(default='பின்', max_length=40)
+    spread_step: Optional[int] = Field(default=None, ge=0, le=7)  # Space a row of tiles apart on this beat.
     # Diagram: boxes and arrows that build up step by step (step_times give when each step starts).
     diagram_nodes: Optional[List[DiagramNode]] = Field(default=None, min_length=1, max_length=12)
     diagram_edges: Optional[List[DiagramEdge]] = Field(default=None, max_length=16)
@@ -809,7 +810,21 @@ class TextFill(Strict):
     media_id: Optional[int] = None
 
 
+class SceneAnchor(Strict):
+    clip_id: str = Field(min_length=1, max_length=64)
+    from_: float = Field(alias='from', ge=0)
+    cue: float = Field(ge=0)
+    to: float = Field(gt=0)
+
+    @model_validator(mode='after')
+    def cue_in_phrase(self):
+        if not self.from_ <= self.cue < self.to:
+            raise ValueError('The trigger word must start within the selected passage.')
+        return self
+
+
 class Text(Strict):
+    scene_anchor: Optional[SceneAnchor] = None
     id: str = Field(min_length=1, max_length=64)
     source:Optional[str]=Field(default=None,max_length=500)
     layout_original: Optional[LayoutOriginal] = None  # Set by a lyric layout; Original puts it back.

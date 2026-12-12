@@ -3,6 +3,14 @@
  * one sentence. Names (YouTube, VHS, LUT, font names) stay as they are. A label missing here simply shows in English.
  */
 export const TAMIL: Record<string, string> = {
+  'Unlink timing from speech': 'பேச்சிலிருந்து நேர இணைப்பை நீக்கு', 'Connect': 'இணை', 'Animate selected words': 'தேர்ந்தெடுத்த சொற்களுக்கு அசைவூட்டு',
+  'Scene style': 'காட்சிப் பாணி', 'Warm paper': 'மஞ்சள் தாள்', 'Dark studio': 'இருண்ட அரங்கம்',
+  'Start on word': 'இந்தச் சொல்லில் தொடங்கு', 'Tile labels, one per line': 'ஒவ்வொரு வரியிலும் ஒரு பெயர்',
+  'Preview with voice': 'குரலுடன் முன்னோட்டம்', 'Scene preview': 'காட்சி முன்னோட்டம்',
+  'Could not draw the scene preview.': 'காட்சி முன்னோட்டத்தை உருவாக்க முடியவில்லை.',
+  'Could not play the scene preview.': 'காட்சி முன்னோட்டத்தை இயக்க முடியவில்லை.',
+  'Select words from one clip to animate a scene.': 'அசைவூட்ட ஒரே துண்டிலிருந்து சொற்களைத் தேர்ந்தெடுக்கவும்.',
+  'Use up to four labels of 60 characters each. Move and Connect need at least two.': 'நான்கு பெயர்கள் வரை இடலாம். ஒவ்வொன்றுக்கும் 60 எழுத்துகள் வரை. நகர்த்த அல்லது இணைக்க இரண்டு பெயர்கள் தேவை.',
   'Lower music here': 'இங்கே இசையைக் குறை',
   'Half volume during this passage': 'இந்தப் பகுதியில் இசை பாதி அளவில் ஒலிக்கும்',
   'Music to lower': 'குறைக்க வேண்டிய இசை',

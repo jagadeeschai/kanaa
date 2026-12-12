@@ -71,6 +71,19 @@ class Server(unittest.TestCase):
             return result.structuredContent.get('result', result.structuredContent)
         return json.loads(result.content[0].text)
 
+    def test_spoken_scene_proposal_matches_word_cue_and_never_saves(self):
+        from app.services import diagram_graphics, gpu_render
+        from app.services.timeline_schema import Timeline
+        for action, style in [('Reveal', 'whiteboard'), ('Move', 'warm-paper'), ('Connect', 'dark-band')]:
+            scene = self.result('propose_spoken_scene', project_id=1, clip_id='c0', source_start=1,
+                                source_cue=2, source_end=2.25, labels=['One', 'Two'], style=style, action=action)
+            timeline = Timeline.model_validate({'layers': [{'id': 'scene', 'kind': 'text', 'items': [scene]}]})
+            item = timeline.layers[0].items[0]
+            self.assertEqual(item.graphic.step_times, [0, 1])
+            self.assertEqual(diagram_graphics.states(item)[diagram_graphics.state_at(item, 1.22)], (1, 9, -1))
+            self.assertEqual(gpu_render.unsupported(timeline, lambda _: None), [])
+        self.assertFalse(self.api.saved)
+
     def test_add_graphic_makes_what_the_editor_makes_and_takes_settings(self):
         bars = self.result('add_graphic', project_id=1, kind='bar-chart', start=1, settings={'data': [{'label': 'A', 'value': 3}, {'label': 'B', 'value': 5}], 'style': 'bold-colour'})
         layer = next(layer for layer in self.api.timeline['layers'] if layer.get('name') == 'Graphics')

@@ -588,3 +588,7 @@
 .ed-passage-buttons { display: flex; gap: .5rem; margin-top: .75rem; }
 .ed-passage-buttons:last-child { justify-content: flex-end; }
 .ed-passage-buttons [aria-pressed=true] { outline: 2px solid currentColor; }
+
+.ed-scene-form, .ed-scene-form label { display: grid; gap: .4rem; }
+.ed-scene-form label { margin-top: .4rem; }
+.ed-scene-form textarea { background: var(--well); color: var(--text); width: 100%; }

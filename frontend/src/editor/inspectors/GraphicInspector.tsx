@@ -39,7 +39,7 @@ const STYLES: { id: GraphicStyle; label: string }[] = [
   { id: 'clean', label: 'Clean white' }, { id: 'hand-drawn', label: 'Hand-drawn' },
   { id: 'neon', label: 'Neon' }, { id: 'documentary', label: 'Documentary yellow' },
 ];
-const BOARD_STYLES: { id: GraphicStyle; label: string }[] = [{ id: 'cards', label: 'Floating cards' }, { id: 'chalkboard', label: 'Chalkboard' }, { id: 'whiteboard', label: 'Whiteboard' }];
+const BOARD_STYLES: { id: GraphicStyle; label: string }[] = [{ id: 'warm-paper', label: 'Warm paper' }, { id: 'cards', label: 'Floating cards' }, { id: 'chalkboard', label: 'Chalkboard' }, { id: 'whiteboard', label: 'Whiteboard' }];
 const LOWER_STYLES: { id: GraphicStyle; label: string }[] = [
   { id: 'clean', label: 'Clean white' }, { id: 'documentary', label: 'Documentary yellow' },
   { id: 'dark-band', label: 'Dark band' }, { id: 'bold-colour', label: 'Bold colour' },

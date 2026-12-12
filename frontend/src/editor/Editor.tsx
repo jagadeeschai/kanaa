@@ -44,6 +44,7 @@ import { createTitleEditingActions } from './actions/title-editing';
 import { createTitleSceneActions } from './actions/title-scene';
 import CommandPalette from './CommandPalette';
 import { usePassageMusic, usePassagePlayback } from './hooks/usePassageMusic';
+import { retimeSpokenScenes } from '../timeline/spokenScene';
 import { selectedPassage } from '../timeline/passageMusic';
 import { ContextMenu,type MenuState } from './ContextMenu';
 import { ExportDialog } from './dialogs/ExportDialog';
@@ -421,7 +422,7 @@ export default function Editor({ projectId, projectName, photo, onClose, onOpenO
     } catch (problem) { setError((problem as Error).message); }
   }, [playhead]);
 
-  const change = useCallback((next: Timeline, group?: string | null) => dispatch({ type: 'change', timeline: applyLayerStyles(next), group }), []);
+  const change = useCallback((next: Timeline, group?: string | null) => dispatch({ type: 'change', timeline: applyLayerStyles(retimeSpokenScenes(next)), group }), []);
   const { reviewing, audition, musicReview, open, passageDialog } = usePassageMusic(timeline, timelineRef, engineRef, playhead, () => { setLeftTab('words'); setPanelOpen(true); }, setNote, change);
   useEffect(() => { if (!timeline) return;
     const flat = !reviewing && !comparing && !hoverLook && rendered && rendered.key === JSON.stringify(timeline) ? rendered : null;

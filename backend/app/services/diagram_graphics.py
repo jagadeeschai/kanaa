@@ -50,6 +50,8 @@ GROUP = (125, 211, 252)    # A boundary's default colour.
 def _base_steps(graphic) -> int:
     nodes = graphic.diagram_nodes or []
     used = [n.step for n in nodes] + [e.step for e in graphic.diagram_edges or []] + [g.step for g in graphic.diagram_groups or []]
+    if graphic.spread_step is not None:
+        used.append(graphic.spread_step)
     used += [n.resolve_step for n in nodes if n.resolve_step is not None]
     return min(MAX_STEPS, max(used, default=0) + 1)
 
@@ -92,10 +94,14 @@ def state_at(item: Text, local: float) -> int:
     starts = step_starts(item)
     step = max(0, bisect_right(starts, local + 1e-9) - 1)
     since = max(0.0, local - starts[step])
-    if since < BUILD_SECONDS:
-        key = (step, min(BUILD_STATES - 2, int(since / BUILD_SECONDS * (BUILD_STATES - 1) + 1e-9)), -1)
+    build_seconds = BUILD_SECONDS
+    if item.scene_anchor:
+        end = starts[step + 1] if step + 1 < len(starts) else item.length
+        build_seconds = min(BUILD_SECONDS, max(1e-6, (end - starts[step]) * .7))
+    if since < build_seconds:
+        key = (step, min(BUILD_STATES - 2, int(since / build_seconds * (BUILD_STATES - 1) + 1e-9)), -1)
     elif _flows_by(item.graphic, step):
-        key = (step, BUILD_STATES - 1, int((since - BUILD_SECONDS) / FLOW_PERIOD * FLOW_PHASES + 1e-9) % FLOW_PHASES)
+        key = (step, BUILD_STATES - 1, int((since - build_seconds) / FLOW_PERIOD * FLOW_PHASES + 1e-9) % FLOW_PHASES)
     else:
         key = (step, BUILD_STATES - 1, -1)
     return states(item).index(key)
@@ -754,13 +760,16 @@ def _parts(item: Text, fmt: Format, progress: float) -> list:
         brick, piece = node.shape == 'brick', node.shape == 'puzzle'
         lift = -(1 - amount) * (rest[3] - rest[1]) * 1.1 if brick else 0 if piece else (1 - amount) * fmt.height * 0.01
         shift = (1 - amount) * (rest[2] - rest[0]) * 0.5 if piece else 0
+        if graphic.spread_step is not None:
+            spread = shown(graphic.spread_step)
+            shift += (0.5 - node.x) * width_px * 0.32 * (1 - spread)
         if piece and node.resolve == 'wrong':
             lift += r * (rest[3] - rest[1]) * 1.2
             shift += r * (rest[2] - rest[0]) * 0.05
         current = node.step == step
         mix = r if node.resolve == 'right' else 0.0
         def paint(layer, node=node, rect=rest, current=current, mix=mix, wrong=wrong, right=right):
-            _node(layer, node, rect, current, mix, wrong, right, hue[node.id], cards, fill, main, accent, words, quiet, line, small, fmt, board=board)
+            _node(layer, node, rect, current, mix, wrong, right, hue[node.id], cards, fill, main, accent, words, quiet, line, small, fmt, board=board, paper=graphic.style == 'warm-paper')
         parts.append((('node', node.id, current, mix, wrong, right), paint, strength, shift, lift))
         if node.resolve and r > 0:
             def mark(layer, node=node, rect=rest, current=current, mix=mix, wrong=wrong, right=right):
@@ -768,7 +777,7 @@ def _parts(item: Text, fmt: Format, progress: float) -> list:
                 _mark(layer, node, rect, fmt, small, reason)
             parts.append((('mark', node.id, current, mix, wrong), mark, r * amount * bright(node.step, {node.id}) ** 0.5, shift, lift))
     parts += labels
-    if board:  # The chalk stick or marker at the tip of the arrow being drawn, drawn once and moved there.
+    if graphic.style in ('chalkboard', 'whiteboard'):  # The chalk stick or marker at the tip of the arrow being drawn, drawn once and moved there.
         for edge in graphic.diagram_edges or []:
             amount = shown(edge.step)
             if 0 < amount < 1:
@@ -793,7 +802,7 @@ def _draw_parts(item: Text, fmt: Format, progress: float) -> Image.Image:
     return compose(_parts(item, fmt, progress), (fmt.width, fmt.height))
 
 
-def _node(target, node, rect, current, mix, wrong, right, hue, cards, fill, main, accent, words, quiet, line, small, fmt, reason_only=False, board=False):
+def _node(target, node, rect, current, mix, wrong, right, hue, cards, fill, main, accent, words, quiet, line, small, fmt, reason_only=False, board=False, paper=False):
     """One box at rest, as _draw draws it. A ruled-out box's reason is drawn apart (reason_only), with its mark over the
     faded box: then the box itself goes to a scratch layer and only the reason to `target`."""
     layer = Image.new('RGBA', target.size) if reason_only else target
@@ -812,7 +821,12 @@ def _node(target, node, rect, current, mix, wrong, right, hue, cards, fill, main
         pen = ImageDraw.Draw(layer)
     else:
         _shape(pen, node if not tile else node.model_copy(update={'shape': 'round'}), rect, fill, outline, max(2, round(line * 0.9)))
-    if board and node.shape in ('box', 'round', 'tile'):
+    if paper and node.shape in ('box', 'round', 'tile'):
+        x0, y0, x1, y1 = rect
+        cut = [(x0, y0 + line), (x1 - line, y0), (x1, y1 - line), (x0 + line, y1)]
+        pen.polygon([(x + line * 1.8, y + line * 2.3) for x, y in cut], fill=(80, 57, 41, 95))
+        pen.polygon(cut, fill=tint(colour, (255, 245, 223), .77) + (255,), outline=main)
+    elif board and node.shape in ('box', 'round', 'tile'):
         # The outline redrawn by hand (a slight wobble) in place of the clean one, as _draw does.
         from app.services.explainer_graphics import _wobble
         layer.paste((0, 0, 0, 0), (0, 0, layer.width, layer.height))

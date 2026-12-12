@@ -81,6 +81,7 @@ export function DiagramGraphicFields({ text, onChange }: { text: TextItem; onCha
     <KanaaSelect aria-label={label} value={String(value ?? 0)} onChange={(event) => pick(Number(event.target.value))}>{STEPS.map((s) => <option key={s} value={String(s)}>{t('Step')} {s + 1}</option>)}</KanaaSelect>
   );
   return <>
+    {text.scene_anchor && <button className="ed-button" onClick={() => onChange({ scene_anchor: null })}>{t('Unlink timing from speech')}</button>}
     <div className="ed-diagram-list" role="list" aria-label={t('Boxes')}>
       <span className="ed-subhead">{t('Boxes')}</span>
       {nodes.map((n, i) => <div key={n.id} className="ed-diagram-row" role="listitem">
@@ -119,8 +120,8 @@ export function DiagramGraphicFields({ text, onChange }: { text: TextItem; onCha
     <button className="ed-btn" disabled={times.length >= steps} onClick={() => {
       const at = Math.round((now - text.start) * 1000000) / 1000000;
       if (at < 0 || at >= text.length || (times.length > 0 && at <= times[times.length - 1])) { setError('Move the playhead forward inside this clip.'); return; }
-      setError(''); onChange({ graphic: { ...graphic, step_times: [...times, at] } });
+      setError(''); onChange({ scene_anchor: null, graphic: { ...graphic, step_times: [...times, at] } });
     }}>{times.length >= steps ? t('All steps timed') : t('Time each step to the playhead')} ({Math.min(times.length + 1, steps)}/{steps})</button>
-    {times.length > 0 && <More><p>{times.map((at, i) => `${i + 1}: ${at.toFixed(2)}s`).join(' · ')}</p><button className="ed-btn" onClick={() => onChange({ graphic: { ...graphic, step_times: null } })}>{t('Use even timing')}</button></More>}
+    {times.length > 0 && <More><p>{times.map((at, i) => `${i + 1}: ${at.toFixed(2)}s`).join(' · ')}</p><button className="ed-btn" onClick={() => onChange({ scene_anchor: null, graphic: { ...graphic, step_times: null } })}>{t('Use even timing')}</button></More>}
   </>;
 }

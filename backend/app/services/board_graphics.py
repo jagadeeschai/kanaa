@@ -13,10 +13,10 @@ from functools import lru_cache
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
-STYLES = ('chalkboard', 'whiteboard')
+STYLES = ('chalkboard', 'whiteboard', 'warm-paper')
 WRITE_SECONDS = 0.9  # How long a line takes to be written on the board (a step list's build).
 HANDWRITING = 'Kavivanar-Regular.ttf'
-INK = {'chalkboard': ((238, 238, 228, 255), (247, 214, 102, 255)), 'whiteboard': ((28, 48, 104, 255), (204, 46, 46, 255))}
+INK = {'warm-paper': ((64, 46, 34, 255), (157, 66, 39, 255)), 'chalkboard': ((238, 238, 228, 255), (247, 214, 102, 255)), 'whiteboard': ((28, 48, 104, 255), (204, 46, 46, 255))}
 _on_board: ContextVar[bool] = ContextVar('on_board', default=False)
 
 
@@ -59,6 +59,9 @@ def surface(style: str, width: int, height: int, box: tuple[int, int, int, int])
         streaks = np.asarray(streaks.filter(ImageFilter.GaussianBlur(max(6, h // 30))), np.float32)
         body += streaks[..., None] * 0.6
         frame_colour = (122, 84, 52, 255)
+    elif style == 'warm-paper':
+        body = np.array([249, 236, 208], np.float32) + (noise[..., None] - .5) * 6
+        frame_colour = (202, 174, 132, 255)
     else:
         base = np.array([245, 245, 241], np.float32)
         body = base + (noise[..., None] - 0.5) * 4
@@ -99,7 +102,7 @@ def write_mask(layer: Image.Image, x0: float, x1: float, share: float, soft: flo
 
 def pen(image: Image.Image, style: str, tip: tuple[float, float], height: int) -> None:
     """The chalk stick or marker at the point being written, leaning back to the right as a hand holds it."""
-    if style not in STYLES:
+    if style not in ('whiteboard', 'chalkboard'):
         return
     size = max(10, height * 0.055)
     layer = Image.new('RGBA', image.size)

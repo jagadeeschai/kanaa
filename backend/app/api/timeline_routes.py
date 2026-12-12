@@ -34,6 +34,44 @@ from app.services.passage_music import PassageRequest, propose as propose_passag
 router = APIRouter()
 
 
+@router.post('/spoken-scene/preview')
+async def spoken_scene_preview(body: dict, request: Request):
+    """Render only the editable diagram. The editor plays the original narration against this local preview."""
+    import asyncio
+    import tempfile
+    from starlette.background import BackgroundTask
+    from app.services import gpu_render
+    try:
+        item = Text.model_validate(body['text'])
+        fmt = Format.model_validate(body['format'])
+        if not item.graphic or item.graphic.kind != 'diagram':
+            raise ValueError('Choose a diagram to preview.')
+        # Only the scene artwork is needed. Media, project settings and source paths stay outside the render.
+        timeline = Timeline.model_validate({'format': fmt.model_dump(), 'layers': [{'id': 'preview-layer', 'kind': 'text',
+            'items': [{'id': 'scene', 'text': item.text, 'color': item.color, 'size': item.size, 'start': 0,
+                       'length': item.length, 'scene_anchor': item.scene_anchor, 'graphic': item.graphic.model_dump(by_alias=True)}]}]})
+    except (KeyError, ValueError) as exc:
+        raise HTTPException(422, 'Invalid scene preview.') from exc
+    folder = tempfile.TemporaryDirectory(prefix='kanaa-scene-')
+    target = Path(folder.name) / 'preview.mp4'
+    stop = threading.Event()
+    render = asyncio.create_task(asyncio.to_thread(gpu_render.render, timeline, lambda _: None, target, should_cancel=stop.is_set))
+    try:
+        while not render.done():
+            await asyncio.wait([render], timeout=.2)
+            if await request.is_disconnected():
+                stop.set()
+        await render
+        return FileResponse(target, media_type='video/mp4', background=BackgroundTask(folder.cleanup))
+    except BaseException:
+        stop.set()
+        if render.done():
+            folder.cleanup()
+        else:
+            render.add_done_callback(lambda _: folder.cleanup())
+        raise
+
+
 @router.post('/agent/passage-music')
 def passage_music_proposal(body: PassageRequest):
     try:
