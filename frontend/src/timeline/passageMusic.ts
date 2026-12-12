@@ -31,3 +31,10 @@ export function withMusicDips(timeline: Timeline, dips: Record<string, MusicDip[
     ...layer, items: layer.items.map(sound => dips[sound.id] ? { ...sound, music_dips: dips[sound.id] } : sound),
   }) };
 }
+
+/** Lower music here: half level, eased over DIP_RAMP into and out of each passage. As timeline_service.sound_steps. */
+export const DIP_GAIN = 0.5, DIP_RAMP = 0.08;
+export function passageMusicGain(dips: { start: number; end: number }[] | undefined, sourceTime: number): number {
+  const depth = Math.max(0, ...(dips ?? []).map(dip => Math.min(1, Math.max(0, Math.min((sourceTime - dip.start) / DIP_RAMP, (dip.end - sourceTime) / DIP_RAMP)))));
+  return 1 - (1 - DIP_GAIN) * depth;
+}

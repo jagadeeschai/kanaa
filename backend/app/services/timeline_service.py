@@ -539,6 +539,9 @@ def atempo_chain(speed: float) -> list[str]:
     return [*steps, f'atempo={speed}'] if speed != 1 else steps
 
 
+DIP_GAIN, DIP_RAMP = 0.5, 0.08  # Lower music here: half level (-6 dB), eased over 80 ms each way. As audio.ts.
+
+
 def sound_steps(item: Clip | Sound, layer_volume: float = 1) -> list[str]:
     """Fades are in timeline seconds, so they follow the speed change. Overlong fades share the item's length."""
     length = item.length
@@ -547,13 +550,16 @@ def sound_steps(item: Clip | Sound, layer_volume: float = 1) -> list[str]:
     steps = [AUDIO_FORMAT, *atempo_chain(item.speed), f'volume={item.volume * layer_volume:.4f}']
     from app.services.audio_presets import preset_filters
     if isinstance(item, Sound) and item.music_dips:
-        # Same source-time regions and half gain as AudioMixer.sync. Apply before atempo
-        # so t is relative to the source trim; fades, presets and ducking still compose.
-        bands = [f'gte(t,{dip.start - item.in_:.9f})*lt(t,{dip.end - item.in_:.9f})'
+        # Same source-time regions, depth and ramps as passageGain in audio.ts. Applied before atempo, so t is the
+        # source trim's own time; fades, presets and ducking still compose. Each dip eases down and back up over
+        # DIP_RAMP, so the level never jumps (a step clicks and sounds like a cut).
+        bands = [f'clip(min((t-{dip.start - item.in_:.6f})/{DIP_RAMP},({dip.end - item.in_:.6f}-t)/{DIP_RAMP}),0,1)'
                  for dip in item.music_dips if dip.start < item.out and dip.end > item.in_]
         if bands:
-            inside = '+'.join(bands)
-            steps.insert(1, f"volume='if({inside},0.5,1)':eval=frame")
+            deepest = bands[0]
+            for band in bands[1:]:
+                deepest = f'max({deepest},{band})'
+            steps.insert(1, f"volume='1-{1 - DIP_GAIN}*{deepest}':eval=frame")
     steps += preset_filters(item.audio_presets)  # One-click EQ and evening out, after the level, as the preview.
     if fade_in:
         steps.append(f'afade=t=in:st=0:d={fade_in}')
