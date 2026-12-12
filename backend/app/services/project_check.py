@@ -27,6 +27,8 @@ GAP = 0.1            # Seconds without any picture that count as a black gap.
 STILL = 8.0          # Seconds of a still picture with nothing over it.
 TOGETHER = 0.3       # Seconds two items must share before covering each other matters.
 COVER = 0.05         # Share of the smaller item hidden by the other.
+TOUCH = 0.005        # Titles: share of the smaller one touching the other, each grown by a little.
+GROW = 0.006         # How much a title's letters grow for that, as a share of the frame's height.
 BACKDROP = 0.5       # A picture covering this much of the frame is a backdrop (a full card), not compared.
 OUTSIDE = 0.01       # Share of the frame's height letters may reach past an edge before it counts.
 SMALL = 0.022        # Capital letters shorter than this share of the frame's height are hard to read on a phone.
@@ -93,6 +95,12 @@ def _placed(alpha: np.ndarray, item: Text, fmt) -> tuple[Optional[tuple[float, f
     if a1 > a0 and b1 > b0:
         small[a0:a1, b0:b1] = shrunk[a0 - top:a1 - top, b0 - left:b1 - left]
     return box, small
+
+
+def _grown(mask: np.ndarray) -> np.ndarray:
+    import cv2
+    reach = max(1, round(GROW * mask.shape[0] * QUARTER / QUARTER))
+    return cv2.dilate(mask.astype(np.uint8), np.ones((2 * reach + 1, 2 * reach + 1), np.uint8)) > 0
 
 
 def _luminance(rgb) -> float:
@@ -180,8 +188,14 @@ def check(timeline: Timeline, picture_at: Optional[Callable[[float], Optional[np
             area_b = mask_b.sum()
             if together < TOGETHER or not area_b or area_b > BACKDROP * frame:
                 continue
-            shared = np.logical_and(mask_a, mask_b).sum()
-            if shared > COVER * min(area_a, area_b):
+            if not a.graphic and not b.graphic:
+                # Words against words: letters that touch already read as one jumble, so grow each a little first.
+                shared = np.logical_and(_grown(mask_a), _grown(mask_b)).sum()
+                limit = TOUCH * min(area_a, area_b)
+            else:
+                shared = np.logical_and(mask_a, mask_b).sum()
+                limit = COVER * min(area_a, area_b)
+            if shared > limit:
                 start = max(_shown_from(a), _shown_from(b))
                 issue('covers', start, start + together, f'The {_label(a)} and the {_label(b)} cover each other.', b, layer_b)
 

@@ -44,6 +44,10 @@ class ProjectCheck(unittest.TestCase):
         self.assertEqual(kinds(found), ['covers'])
         self.assertEqual(found['issues'][0]['start'], 2)
 
+    def test_titles_whose_letters_touch_are_found(self):
+        stacked = [title('a', 'Upper line', transform={'y': .45}), title('b', 'Lower line', start=1, transform={'y': .55})]
+        self.assertEqual(kinds(check(timeline(stacked))), ['covers'])
+
     def test_titles_apart_or_at_other_times_do_not(self):
         apart = [title('a', 'Top', transform={'y': .25}), title('b', 'Bottom', start=2, transform={'y': .75})]
         later = [title('a', 'First', length=2), title('b', 'Second', start=3, length=2)]
