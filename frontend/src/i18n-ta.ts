@@ -4,7 +4,7 @@
  */
 export const TAMIL: Record<string, string> = {
   'Unlink timing from speech': 'பேச்சிலிருந்து நேர இணைப்பை நீக்கு', 'Connect': 'இணை', 'Animate selected words': 'தேர்ந்தெடுத்த சொற்களுக்கு அசைவூட்டு',
-  'Scene style': 'காட்சிப் பாணி', 'Warm paper': 'மஞ்சள் தாள்', 'Dark studio': 'இருண்ட அரங்கம்',
+  'Scene style': 'காட்சிப் பாணி', 'Warm paper': 'மஞ்சள் தாள்', 'Dark studio': 'இருண்ட அரங்கம்', 'Cards over the video': 'வீடியோ மேல் அட்டைகள்',
   'Start on word': 'இந்தச் சொல்லில் தொடங்கு', 'Tile labels, one per line': 'ஒவ்வொரு வரியிலும் ஒரு பெயர்',
   'Preview with voice': 'குரலுடன் முன்னோட்டம்', 'Scene preview': 'காட்சி முன்னோட்டம்',
   'Could not draw the scene preview.': 'காட்சி முன்னோட்டத்தை உருவாக்க முடியவில்லை.',

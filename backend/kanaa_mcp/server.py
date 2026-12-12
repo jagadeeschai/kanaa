@@ -212,7 +212,7 @@ def build_server(api: KanaaApi) -> MCPServer:
 
     @server.tool(annotations=READ_ONLY)
     def propose_spoken_scene(project_id: int, clip_id: str, source_start: float, source_cue: float,
-                             source_end: float, labels: list[str], style: Literal['warm-paper', 'whiteboard', 'dark-band'],
+                             source_end: float, labels: list[str], style: Literal['warm-paper', 'whiteboard', 'dark-band', 'cards'],
                              action: Literal['Reveal', 'Move', 'Connect']) -> dict:
         """Build an editable scene proposal from a transcript phrase. Times are seconds in the original clip.
         Supply the trigger word's start as source_cue. Returns a timeline text item for review without saving."""

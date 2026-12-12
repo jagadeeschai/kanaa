@@ -1,7 +1,7 @@
 import KanaaSelect from '../../../components/KanaaSelect';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../../../i18n';
-import { SCENE_STYLES, spokenScene, type SceneStyle, type SceneAction } from '../../../timeline/spokenScene';
+import { SCENE_STYLES, placeScene, spokenScene, type SceneStyle, type SceneAction } from '../../../timeline/spokenScene';
 import type { Clip, Timeline } from '../../../timeline/model';
 import type { Token } from '../../../timeline/words';
 import { useEditorPanel } from '../../state/EditorContext';
@@ -78,10 +78,7 @@ function SceneForm({ timeline, clip, words }: { timeline: Timeline; clip: Clip; 
   function apply() {
     if (timelineRef.current !== timeline || !valid) return;
     const scene = { ...item, id: newId() };
-    const layers = [...timeline.layers];
-    const captions = layers.findIndex(layer => layer.kind === 'captions');
-    layers.splice(captions < 0 ? layers.length : captions, 0, { kind: 'text', id: newId(), name: 'Spoken scene', items: [scene] });
-    setOpen(false); change({ ...timeline, layers }); setSelectedId(scene.id);
+    setOpen(false); change(placeScene(timeline, scene, newId)); setSelectedId(scene.id);
   }
 
   if (!open) return <button className="ed-button wide" onClick={() => setOpen(true)}>{t('Animate selected words')}</button>;

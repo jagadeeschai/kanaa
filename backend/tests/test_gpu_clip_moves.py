@@ -32,11 +32,7 @@ class Accepted(unittest.TestCase):
         self.assertNotEqual(gpu_render._clip_look('pop', .3)['scale'], 1)
 
 
-class ClipMovesMatchFfmpeg(base.WhipZoomAndFinish):
-    test_whip_and_cross_zoom_match_ffmpeg = test_finish_matches_ffmpeg = test_finish_grain_is_as_strong = None
-    test_add_blend_matches_ffmpeg = test_colour_wheels_match_ffmpeg = test_film_grain_and_grade_match_ffmpeg = None
-    test_a_title_placed_in_the_scene_follows_the_camera_as_ffmpeg_draws_it = test_scratches_dust_and_weave_stay_on_ffmpeg = None
-    test_same_picture_and_faster = None
+class ClipMovesMatchFfmpeg(base.Rendered):  # Its own comparison only (the finish tests run in test_gpu_render_finish).
 
     def test_title_only_moves_on_clips_match_ffmpeg(self):
         # The same timeline without the moves sets the bar: its stills and testsrc video already measure about 38 dB
