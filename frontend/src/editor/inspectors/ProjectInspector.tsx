@@ -14,10 +14,11 @@ import { ValueSlider } from '../controls';
 import { Group, Panel, RailContext } from '../layout';
 import { CORNERS } from './clip-parts';
 import { Chips } from './parts';
-import { BadgeCheck, Captions, Monitor, Music, Search, SlidersHorizontal, Volume2 } from 'lucide-react';
+import { BadgeCheck, Captions, ListChecks, Monitor, Music, Search, SlidersHorizontal, Volume2 } from 'lucide-react';
 import { useContext, useEffect, useState } from 'react';
 import { BrandIntroGroup, FRAME_RATES, RATE_TIPS } from './project-parts';
 import { SignatureAddGroup } from './SignatureAddGroup';
+import { ProjectCheckGroup } from './ProjectCheck';
 
 export type ProjectInspectorBindings = {  introBusy: number | null; onBrandIntro: (logo: Photo, tamil: string, english: string) => void; clipFormat: Format | null; logos: Photo[]; logo: Photo | null; onBrand: (item: Photo) => void; onImported: (items: Photo[]) => void; onRemoveBrand: () => void; onThemes: () => void };
 
@@ -43,7 +44,8 @@ export function ProjectInspector() {
   const shapes = [...FORMATS.map((item) => ({ id: item.id as string, label: item.label, width: item.width, height: item.height })), ...(clipFormat ? [{ id: 'clip', label: 'Same as my clip', width: Math.min(clipFormat.width, 3840), height: Math.min(clipFormat.height, 3840) }] : [])];
   return <>
     {!useContext(RailContext).folded && <div className="ed-project-head"><h2>Project settings</h2><span>{format.width} × {format.height} · {ratio(format.width, format.height)} · {format.fps} fps</span></div>}
-    <Panel id="project" tabs={[{ id: 'format', label: 'Format', Icon: Monitor }, { id: 'look', label: 'Colour & finish', Icon: SlidersHorizontal, changed: Boolean(finish || theme || timeline.lut) }, { id: 'brand', label: 'Brand', Icon: BadgeCheck, changed: Boolean(brand) }, { id: 'sound', label: 'Sound', Icon: Volume2, changed: Boolean(timeline.normalize_audio) }]}>
+    <Panel id="project" tabs={[{ id: 'format', label: 'Format', Icon: Monitor }, { id: 'look', label: 'Colour & finish', Icon: SlidersHorizontal, changed: Boolean(finish || theme || timeline.lut) }, { id: 'brand', label: 'Brand', Icon: BadgeCheck, changed: Boolean(brand) }, { id: 'sound', label: 'Sound', Icon: Volume2, changed: Boolean(timeline.normalize_audio) }, { id: 'check', label: 'Check', Icon: ListChecks }]}>
+      <ProjectCheckGroup/>
       <Group title="Shape and size" tab="format" startOpen keywords="canvas aspect ratio resolution size vertical reels youtube square portrait" tip="Where will you post it? Clips refit to the new shape." help="project-settings">
         <div className="ed-shapes">{shapes.map((item) => { const on = item.width === format.width && item.height === format.height; return <button key={item.id} className={on ? 'on' : ''} aria-pressed={on} onClick={() => setFormat({ width: item.width, height: item.height })} title={`${item.width} × ${item.height}`}>
           <i style={{ aspectRatio: `${item.width} / ${item.height}` }}/><span><b>{item.label}</b><small>{ratio(item.width, item.height)} · {item.width} × {item.height}</small></span></button>; })}</div>

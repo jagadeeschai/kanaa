@@ -14,6 +14,7 @@ import copy
 import json
 import logging
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -51,6 +52,9 @@ Workflow for changing a project:
 3. Change things with update_item, set_keyframes, set_animation, add_title, place_in_scene, add_graphic, add_overlay,
    virtual_background and match_colour. Each is one undoable step;
    undo puts the last one back. Small steps, then look again.
+4. Before handing a project back: check_project finds black gaps, words off the picture or too small, things covering
+   each other and words hard to read; contact_sheet shows the whole video at a glance. find_words says when a phrase
+   is spoken, to time titles and graphics to the voice; set_layer hides, locks or renames a layer.
 
 Coordinates: x and y are shares of the frame (0 left/top, 1 right/bottom); the item's x, y is its middle. scale 1 is the
 title's own size. tilt_x leans a title back (top away, degrees), tilt_y turns it (right side away). Times: start and
@@ -327,6 +331,129 @@ def build_server(api: KanaaApi) -> MCPServer:
         if not pictures:
             raise ToolError('Kanaa rendered nothing for that stretch: is it inside the video?')
         return pictures
+
+    @server.tool(annotations=READ_ONLY)
+    def check_project(project_id: int) -> dict:
+        """What a viewer would notice, found before an export: a black gap, words running off the picture or too small
+        for a phone, titles and graphics covering each other, titles over the captions, words hard to read on the
+        picture behind them, and long stretches where a still picture has nothing over it. Each issue has its kind,
+        start and end (timeline seconds), the item and layer, and a sentence; look at a moment to see it. Changes nothing.
+        Each item is judged at its middle moment, and contrast against the main track's own frame."""
+        return api.get(f'/projects/{project_id}/check')
+
+    @server.tool(annotations=READ_ONLY)
+    def find_words(project_id: int, query: str | None = None, start: float | None = None, end: float | None = None) -> dict:
+        """When words are spoken, in timeline seconds: from the captions (narration's timed captions) and from the
+        transcripts of main-track videos (made in Kanaa's Words tab); narration's caption lines give each word's time
+        by where it falls in its line, so those are close, not exact. With `query` (any case, punctuation ignored), each
+        place that phrase is said: its start and end. Without, every word between `start` and `end` (default the whole
+        video; at most 400 words): use it to time a title or graphic to what is said."""
+        timeline = timeline_of(project_id)
+        words: list[dict] = []
+        for layer in timeline['layers']:
+            if layer['kind'] == 'captions':
+                for caption in layer['items']:
+                    spoken = caption['words']
+                    for index, word in enumerate(spoken):
+                        at = caption['start'] + word['s']
+                        until = caption['start'] + (spoken[index + 1]['s'] if index + 1 < len(spoken) else caption['length'])
+                        words.append({'w': word['w'], 's': round(at, 3), 'e': round(until, 3), 'from': 'captions'})
+            elif layer['kind'] == 'text' and (layer.get('name') or '').lower().startswith('captions'):
+                # Narration's caption lines: one item a line, each word placed by where it falls in the line's letters.
+                for line in layer['items']:
+                    text = line.get('text') or ''
+                    if line.get('graphic') or not text.strip():
+                        continue
+                    places = [(match.start(), match.end(), match.group()) for match in re.finditer(r'\S+', text)]
+                    for begin, finish, word in places:
+                        words.append({'w': word, 's': round(line['start'] + line['length'] * begin / len(text), 3),
+                                      'e': round(line['start'] + line['length'] * finish / len(text), 3), 'from': 'caption lines'})
+        main = next((layer for layer in timeline['layers'] if layer['kind'] == 'video'), {'items': []})
+        for clip in main['items']:
+            if media(clip['media_id']).get('media_type') != 'video' or clip.get('reverse') or clip.get('ramp') or clip.get('freeze') is not None:
+                continue
+            said = None
+            for language in ('auto', 'en', 'ta', 'hi', 'te', 'ml', 'kn'):
+                said = api.get(f"/photos/{clip['media_id']}/words?language={language}").get('words')
+                if said:
+                    break
+            for word in said or []:
+                if clip.get('in', 0) <= word['s'] < clip['out']:
+                    speed = clip.get('speed', 1)
+                    words.append({'w': word['w'], 's': round(clip['start'] + (word['s'] - clip.get('in', 0)) / speed, 3),
+                                  'e': round(clip['start'] + (min(word['e'], clip['out']) - clip.get('in', 0)) / speed, 3), 'from': 'speech'})
+        words.sort(key=lambda word: word['s'])
+        if not words:
+            return {'words': [], 'note': 'No timed words: add captions or narration, or transcribe a clip in the Words tab.'}
+        if query:
+            def plain(text: str) -> str:
+                return ''.join(ch for ch in text.lower() if ch.isalnum() or ch.isspace() or ord(ch) > 127).strip()
+            wanted = plain(query).split()
+            said = [plain(word['w']) for word in words]
+            found = [{'start': words[i]['s'], 'end': words[i + len(wanted) - 1]['e'], 'words': ' '.join(word['w'] for word in words[i:i + len(wanted)])}
+                     for i in range(len(words) - len(wanted) + 1) if said[i:i + len(wanted)] == wanted]
+            return {'found': found} if found else {'found': [], 'note': 'Not said in those words; list the words around the moment to find it.'}
+        chosen = [word for word in words if (start is None or word['e'] > start) and (end is None or word['s'] < end)]
+        return {'words': chosen[:400], **({'more': len(chosen) - 400} if len(chosen) > 400 else {})}
+
+    @server.tool(annotations=CHANGES)
+    def set_layer(project_id: int, layer_id: str, hidden: bool | None = None, locked: bool | None = None,
+                  muted: bool | None = None, name: str | None = None) -> dict:
+        """Hides or shows, locks or unlocks, mutes or unmutes, or renames a layer (ids and names from get_project; "main"
+        is the main track). A hidden layer is left out of the preview and export; a locked one can't be edited in Kanaa.
+        undo takes it back."""
+        before = timeline_of(project_id)
+        after = copy.deepcopy(before)
+        main = next((layer for layer in after['layers'] if layer['kind'] == 'video'), None)
+        layer = main if layer_id == 'main' else next((l for l in after['layers'] if l['id'] == layer_id or (l.get('name') and l.get('name') == layer_id)), None)
+        if layer is None:
+            raise ToolError(f'No layer {layer_id!r}: get_project lists them.')
+        for key, value in (('hidden', hidden), ('locked', locked), ('muted', muted)):
+            if value is not None:
+                layer[key] = value
+        if name is not None:
+            layer['name'] = name.strip()[:80]
+        save(project_id, before, after, f"Layer {layer.get('name') or layer['id']}")
+        return {key: layer.get(key) for key in ('id', 'name', 'kind', 'hidden', 'locked', 'muted')}
+
+    @server.tool(annotations=READ_ONLY)
+    def contact_sheet(project_id: int, times: list[float] | None = None, count: int = 12) -> Image:
+        """One picture of many moments, as they will export, each labelled with its time: for reviewing a whole video at
+        a glance. `times` (timeline seconds, up to 16) or `count` moments spread evenly through it (default 12).
+        Takes a second or two a moment."""
+        from PIL import Image as Picture, ImageDraw
+        timeline = timeline_of(project_id)
+        length = max((item.get('start', 0) + length_of(item) for layer in timeline['layers'] for item in layer['items']), default=0)
+        if length <= 0:
+            raise ToolError('This project is empty.')
+        if not times:
+            count = max(1, min(16, count))
+            times = [length * (index + 0.5) / count for index in range(count)]
+        times = [t for t in times if 0 <= t < length][:16]
+        if not times:
+            raise ToolError('Choose moments inside the video.')
+        tiles = []
+        with tempfile.TemporaryDirectory() as folder:
+            for index, at in enumerate(times):
+                status = api.wait(api.post(f'/projects/{project_id}/look', {'start': at, 'end': min(length, at + 0.2)})['job_id'])
+                target = Path(folder) / f'{index}.png'
+                subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-i', status['path'], '-frames:v', '1', '-vf', 'scale=480:-2', str(target)], check=False)
+                tile = Picture.open(target).convert('RGB') if target.is_file() else Picture.new('RGB', (480, 270))
+                draw = ImageDraw.Draw(tile)
+                label = f'{int(at // 60)}:{at % 60:04.1f}'
+                draw.rectangle((0, 0, 9 * len(label) + 10, 20), fill=(0, 0, 0))
+                draw.text((5, 4), label, fill=(255, 255, 255))
+                tiles.append(tile)
+        columns = 4 if len(tiles) > 6 else min(3, len(tiles))
+        width, height = tiles[0].size
+        rows = -(-len(tiles) // columns)
+        sheet = Picture.new('RGB', (columns * width + (columns - 1) * 4, rows * height + (rows - 1) * 4), (40, 40, 40))
+        for index, tile in enumerate(tiles):
+            sheet.paste(tile.resize((width, height)), ((index % columns) * (width + 4), (index // columns) * (height + 4)))
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / 'sheet.jpg'
+            sheet.save(target, quality=82)
+            return Image(data=target.read_bytes(), format='jpeg')
 
     @server.tool(annotations=CHANGES)
     def update_item(project_id: int, item_id: str, changes: dict) -> dict:

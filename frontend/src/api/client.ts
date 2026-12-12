@@ -151,6 +151,9 @@ export const startWords = (id: number, language: string) => requestJson<{ job_id
 export const clipFilmstripUrl = (id: number) => `/api/photos/${id}/filmstrip`;
 export const getClipPeaks = (id: number) => requestJson<{ peaks_per_second: number; peaks: number[] }>(`/api/photos/${id}/peaks`);
 export const getProjectTimeline = <T>(id: number) => requestJson<T>(`/api/projects/${id}/timeline`);
+export type CheckIssue = { kind: 'gap' | 'off-frame' | 'small' | 'captions' | 'contrast' | 'covers' | 'still'; start: number; end: number; item_id: string | null; layer: string | null; message: string };
+/** What a viewer would notice before an export, on the timeline as it is now (project_check.py). */
+export const checkProject = (id: number, timeline: unknown) => requestJson<{ issues: CheckIssue[]; counts: Record<string, number>; checked: { titles_and_graphics: number; seconds: number } }>(`/api/projects/${id}/check`, { method: 'POST', body: JSON.stringify(timeline) });
 /** Colour gains that bring a keyed clip toward what is behind it, measured at `at` (composite_match.py). */
 export const colourMatch = (timeline: unknown, clipId: string, at: number) => requestJson<{ gain: [number, number, number] }>('/api/timeline/colour-match', { method: 'POST', body: JSON.stringify({ timeline, clip_id: clipId, at }) });
 /** The green or blue screen a clip was shot on, or null (screen_colour.py). */

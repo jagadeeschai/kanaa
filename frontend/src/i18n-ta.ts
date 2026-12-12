@@ -3,6 +3,11 @@
  * one sentence. Names (YouTube, VHS, LUT, font names) stay as they are. A label missing here simply shows in English.
  */
 export const TAMIL: Record<string, string> = {
+  'Check': 'சரிபார்', 'Check the video': 'வீடியோவைச் சரிபார்', 'Run the check': 'சரிபார்ப்பைத் தொடங்கு', 'Checking…': 'சரிபார்க்கிறது…', 'Check again': 'மீண்டும் சரிபார்',
+  'Nothing found: no gaps, nothing off the picture, nothing covering anything.': 'எதுவும் இல்லை: இடைவெளி இல்லை, படத்துக்கு வெளியே எதுவும் இல்லை, எதுவும் எதையும் மறைக்கவில்லை.',
+  'Black gap': 'கருப்பு இடைவெளி', 'Off the picture': 'படத்துக்கு வெளியே', 'Small words': 'சிறிய எழுத்துகள்', 'Over the captions': 'வசனங்களின் மேல்',
+  'Hard to read': 'படிக்கக் கடினம்', 'Covering each other': 'ஒன்றையொன்று மறைக்கின்றன', 'Nothing changes': 'எதுவும் மாறவில்லை',
+  'Finds black gaps, words off the picture or too small, things covering each other and words hard to read.': 'கருப்பு இடைவெளிகள், படத்துக்கு வெளியே அல்லது மிகச் சிறிய எழுத்துகள், ஒன்றையொன்று மறைப்பவை, படிக்கக் கடினமான எழுத்துகளைக் கண்டுபிடிக்கும்.',
   'Compare labels side by side': 'பெயர்களை அருகருகே ஒப்பிடு', 'Right side': 'வலப்பக்கம்',
   'Edit the right side. Until the word, each box you change shows “?”; the others stay the same.': 'வலப்பக்கத்தைத் திருத்தவும். அந்தச் சொல் வரும்வரை, மாற்றிய பெட்டிகளில் “?” தெரியும்; மற்றவை அப்படியே இருக்கும்.',
   'Choose a spoken word and change a label on the right.': 'பேசப்பட்ட சொல்லைத் தேர்ந்தெடுத்து வலப்பக்கப் பெயரை மாற்றவும்.',

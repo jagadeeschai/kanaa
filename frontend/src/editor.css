@@ -701,3 +701,10 @@ html[lang="ta"] :where(.ed-chips) > button { white-space: normal; text-align: ce
 .tl-pacing-scroll { flex: 1; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .tl-pacing-scroll::-webkit-scrollbar { display: none; }
 .tl-pacing-canvas { display: block; cursor: pointer; }
+
+/* Check the video: the issues found, each a button to its moment. */
+.ed-check-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 360px; overflow: auto; }
+.ed-check-issue { width: 100%; text-align: left; background: var(--ed-surface-2, rgba(127,127,127,.08)); border: 1px solid var(--ed-border, rgba(127,127,127,.2)); border-radius: 6px; padding: 6px 8px; color: inherit; cursor: pointer; font: inherit; font-size: 12px; line-height: 1.35; }
+.ed-check-issue:hover { border-color: var(--ed-accent, #f5c11b); }
+.ed-check-when { font-variant-numeric: tabular-nums; opacity: .7; }
+.ed-check-message { display: block; opacity: .85; margin-top: 2px; }

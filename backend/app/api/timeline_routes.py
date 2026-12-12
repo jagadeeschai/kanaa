@@ -1499,6 +1499,56 @@ def preview_file(identifier: int) -> Path:
     return settings.data_dir / 'cache' / 'previews' / f'{identifier}.mp4'
 
 
+
+@router.get('/projects/{identifier}/check')
+def check_project(identifier: int):
+    return check_timeline(identifier, get_timeline(identifier))
+
+
+@router.post('/projects/{identifier}/check')
+def check_editing(identifier: int, timeline: dict):
+    """The same check on the timeline as the editor has it now, saved or not."""
+    project_for(identifier)
+    return check_timeline(identifier, timeline)
+
+
+def check_timeline(identifier: int, recipe):
+    """What a viewer would notice before an export (project_check): a black gap, words off the frame or too small,
+    graphics covering each other, titles over the captions, words hard to read, a long still. Changes nothing."""
+    import subprocess
+    import numpy as np
+    from PIL import Image
+    from app.services.project_check import check
+    try:
+        timeline = Timeline.model_validate(recipe)
+    except ValidationError:
+        raise HTTPException(400, 'This project has no timeline yet.')
+    main = next((layer for layer in timeline.layers if layer.kind == 'video'), None)
+    rows: dict[int, dict] = {}
+
+    def row_of(media_id: int) -> dict:
+        if media_id not in rows:
+            rows[media_id] = get_media(media_id)
+        return rows[media_id]
+
+    def picture_at(at: float):
+        clip = next((c for c in (main.items if main else []) if c.enabled and c.start <= at < c.start + c.length), None)
+        if clip is None:
+            return None
+        row = row_of(clip.media_id)
+        size = (480, max(2, round(480 * timeline.format.height / timeline.format.width)))
+        if row['media_type'] == 'image':
+            with Image.open(row['absolute_path']) as image:
+                return np.asarray(image.convert('RGB').resize(size))
+        source = clip.freeze if clip.freeze is not None else clip.in_ + (at - clip.start) * clip.speed
+        out = subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-ss', f'{max(0, source):.3f}', '-i', row['absolute_path'], '-frames:v', '1',
+                              '-vf', f'scale={size[0]}:{size[1]}', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], capture_output=True, timeout=30)
+        if len(out.stdout) != size[0] * size[1] * 3:
+            return None
+        return np.frombuffer(out.stdout, np.uint8).reshape(size[1], size[0], 3)
+
+    return check(timeline, picture_at, lambda media_id: row_of(media_id)['media_type'] == 'image')
+
 @router.post('/projects/{identifier}/preview-render')
 def preview_render(identifier: int, timeline: dict):
     """A quick flattened copy for watching a project too heavy to play live. It stays out of the library."""

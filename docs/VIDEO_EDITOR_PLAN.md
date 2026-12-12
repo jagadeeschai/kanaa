@@ -761,3 +761,34 @@ Diagram and code graphics are drawn in `diagram_graphics.py` and `code_graphics.
 - Elbow routes bend once (horizontal, then vertical) and do not route around boxes.
 - Group logos are set through MCP or the project JSON (the panel has no group controls yet).
 - To refresh the cloud icons, download the vendors' new packs (ask the owner first) and unpack them over `.data/icons/{aws,azure,gcp}`, then delete `.data/icons/_png`.
+
+## Check the video, and tools for agents (December 2026)
+
+**Check the video** (Project settings → Check; `project_check.py`, `GET`/`POST /projects/{id}/check`, MCP `check_project`)
+finds what a viewer would notice before an export, and changes nothing:
+- black gaps with no picture;
+- words running off the picture;
+- words too small for a phone, judged by the drawn height of a capital H (under 2.2% of the frame's height);
+- titles and graphics covering each other (more than 5% of the smaller one, for at least 0.3 s);
+- titles where the bottom captions show;
+- words hard to read on the main track's picture behind them (WCAG contrast under 3:1 for plain titles, 1.8:1 with a shadow);
+- stretches of 8 s or more where a still photo has nothing over it.
+
+How it works:
+- Each title and graphic is drawn once, with the same picture the export lays (`render_text_image`), and posed as the export poses it at its middle moment: scaled about the centre and laid at (x, y). Masks are compared at a quarter size.
+- Backdrops covering half the frame or more (a full chapter card's shade) are not compared.
+- A graphic that builds step by step counts from its first step.
+- Clicking an issue goes to it and selects the item.
+- On the 21 Agentic chapters it takes 4 to 6 s a chapter. Its first run found the "Simplified for clarity" note sitting off the bottom of every chapter.
+
+Limits:
+- It judges the middle moment, not entrances or keyframed paths.
+- Contrast is measured against the main clip's own frame, without overlays, framing or effects.
+
+**MCP tools for agents:**
+- `find_words`: when a phrase is spoken, or every word in a stretch. It reads from:
+  - captions layers;
+  - main-track transcripts;
+  - narration's caption lines, where each word is placed by its letters, so those times are close rather than exact.
+- `set_layer`: hide, lock, mute or rename a layer, undoable.
+- `contact_sheet`: up to 16 moments, rendered as they export, in one labelled picture. Takes about 1.2 s a moment.
