@@ -195,6 +195,8 @@ def build_server(api: KanaaApi) -> MCPServer:
             if item.get('transition_in'):
                 out['transition_in'] = item['transition_in']
         elif 'text' in item:
+            if (item.get('graphic') or {}).get('kind') == 'diagram':
+                out['diagram_boxes'] = [{'id': n['id'], 'label': n['label']} for n in item['graphic']['diagram_nodes']]
             out.update(kind='title', text=item['text'], subtitle=item.get('subtitle'), position=item.get('position'), size=item.get('size'))
             if item.get('pin'):
                 out['locked_to_scene'] = item['pin']
@@ -231,6 +233,30 @@ def build_server(api: KanaaApi) -> MCPServer:
                                 capture_output=True, cwd=Path(__file__).resolve().parents[2] / 'frontend', timeout=15)
         if result.returncode:
             raise ToolError('Kanaa could not build the scene proposal.')
+        return json.loads(result.stdout)
+
+    @server.tool(annotations=READ_ONLY)
+    def propose_diagram_comparison(project_id: int, diagram_id: str, clip_id: str,
+                                   source_start: float, source_cue: float, source_end: float,
+                                   right_labels: dict[str, str]) -> dict:
+        """Compare a selected diagram against new right-side labels keyed by diagram node ID. Supply original
+        media seconds for the spoken passage and trigger word. Returns an editable proposal without saving."""
+        timeline = timeline_of(project_id)
+        diagram = next((item for layer in timeline['layers'] if layer['kind'] == 'text' for item in layer['items']
+                        if item['id'] == diagram_id and (item.get('graphic') or {}).get('kind') == 'diagram'), None)
+        main = next((layer for layer in timeline['layers'] if layer['kind'] == 'video'), {})
+        clip = next((item for item in main.get('items', []) if item['id'] == clip_id), None)
+        if not diagram or not clip or clip.get('reverse') or clip.get('ramp') or clip.get('freeze') is not None:
+            raise ToolError('Choose a diagram and a forward-playing main clip.')
+        if not clip.get('in', 0) <= source_start <= source_cue < source_end <= clip['out']:
+            raise ToolError('Choose a passage and trigger word inside the source trim.')
+        params = {'source': diagram, 'replacements': right_labels, 'clip': {'start': 0, 'in': 0, 'speed': 1, **clip},
+                  'anchor': {'clip_id': clip_id, 'from': source_start, 'cue': source_cue, 'to': source_end},
+                  'id': uuid.uuid4().hex}
+        result = subprocess.run(['node', 'scripts/compare-ideas.mjs'], input=json.dumps(params), text=True,
+                                capture_output=True, cwd=Path(__file__).resolve().parents[2] / 'frontend', timeout=15)
+        if result.returncode:
+            raise ToolError('Change at least one existing box label to 1–60 characters.')
         return json.loads(result.stdout)
 
     @server.tool(annotations=READ_ONLY)

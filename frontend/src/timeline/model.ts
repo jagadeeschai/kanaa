@@ -77,6 +77,7 @@ export type ExplainerGraphic = { kind: GraphicKind; style: GraphicStyle; from: [
   data?: ChartRow[] | null; chart_orientation?: 'horizontal' | 'vertical'; highlight_index?: number | null; show_values?: boolean; donut?: boolean;
   steps?: string[] | null; step_times?: number[] | null; step_bullets?: boolean; highlight_current?: boolean;
   points?: { date: string; label: string }[] | null; timeline_vertical?: boolean; icon?: GraphicIcon; icon_badge?: boolean;
+  comparison_labels?: Record<string, string> | null;
   spread_step?: number | null;
   diagram_nodes?: DiagramNode[] | null; diagram_edges?: DiagramEdge[] | null; diagram_groups?: DiagramGroup[] | null;
   /** Diagram and code: earlier steps dim to this while the current one is explained; focus_release adds a step lighting all again. */ focus_dim?: number | null; focus_release?: boolean;

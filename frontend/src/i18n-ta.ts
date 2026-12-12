@@ -3,6 +3,10 @@
  * one sentence. Names (YouTube, VHS, LUT, font names) stay as they are. A label missing here simply shows in English.
  */
 export const TAMIL: Record<string, string> = {
+  'Compare two ideas': 'இரண்டு கருத்துகளை ஒப்பிடு', 'Right side': 'வலப்பக்கம்',
+  'Edit the right side. Matching boxes stay still when the cue plays.': 'வலப்பக்கத்தைத் திருத்தவும். குறிச்சொல் வரும்போது ஒரே மாதிரியான பெட்டிகள் அசையாது.',
+  'Choose a spoken word and change a label on the right.': 'பேசப்பட்ட சொல்லைத் தேர்ந்தெடுத்து வலப்பக்கப் பெயரை மாற்றவும்.',
+  'Select a passage in Words': 'சொற்கள் பகுதியில் ஒரு பகுதியைத் தேர்ந்தெடு',
   'Unlink timing from speech': 'பேச்சிலிருந்து நேர இணைப்பை நீக்கு', 'Connect': 'இணை', 'Animate selected words': 'தேர்ந்தெடுத்த சொற்களுக்கு அசைவூட்டு',
   'Scene style': 'காட்சிப் பாணி', 'Warm paper': 'மஞ்சள் தாள்', 'Dark studio': 'இருண்ட அரங்கம்', 'Cards over the video': 'வீடியோ மேல் அட்டைகள்',
   'Start on word': 'இந்தச் சொல்லில் தொடங்கு', 'Tile labels, one per line': 'ஒவ்வொரு வரியிலும் ஒரு பெயர்',

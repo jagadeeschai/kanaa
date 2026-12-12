@@ -705,6 +705,7 @@ class ExplainerGraphic(Strict):
     split_move: float = Field(default=1.2, gt=0, le=10, allow_inf_nan=False)
     before_label: str = Field(default='முன்', max_length=40)
     after_label: str = Field(default='பின்', max_length=40)
+    comparison_labels: Optional[dict[str, Annotated[str, Field(min_length=1, max_length=60)]]] = Field(default=None, max_length=12)
     spread_step: Optional[int] = Field(default=None, ge=0, le=7)  # Space a row of tiles apart on this beat.
     # Diagram: boxes and arrows that build up step by step (step_times give when each step starts).
     diagram_nodes: Optional[List[DiagramNode]] = Field(default=None, min_length=1, max_length=12)
@@ -757,6 +758,8 @@ class ExplainerGraphic(Strict):
             if not self.diagram_nodes:
                 raise ValueError('A diagram needs at least one box.')
             ids = [node.id for node in self.diagram_nodes]
+            if self.comparison_labels and not self.comparison_labels.keys() <= set(ids):
+                raise ValueError('Each comparison label needs an existing diagram box.')
             if len(set(ids)) != len(ids):
                 raise ValueError('Each box in a diagram needs its own id.')
             for edge in self.diagram_edges or []:

@@ -18,6 +18,7 @@ function baseSteps(item: TextItem): number {
 
 /** Plus a closing step that lights everything again when focus_release is on. */
 export function diagramSteps(item: TextItem): number {
+  if (Object.keys(item.graphic!.comparison_labels ?? {}).length) return (item.graphic!.step_times?.length ?? 0) > 1 ? 2 : 1;
   return Math.min(MAX_STEPS, baseSteps(item) + (item.graphic!.focus_release ? 1 : 0));
 }
 

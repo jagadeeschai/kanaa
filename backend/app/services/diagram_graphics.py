@@ -58,6 +58,8 @@ def _base_steps(graphic) -> int:
 
 def step_count(graphic) -> int:
     """Steps: up to the last part's (or reveal's) step, plus a closing step lighting everything when focus_release."""
+    if graphic.comparison_labels:
+        return 2 if len(graphic.step_times or []) > 1 else 1
     return min(MAX_STEPS, _base_steps(graphic) + (1 if graphic.focus_release else 0))
 
 
@@ -630,6 +632,52 @@ Part = tuple  # (key, paint(layer), strength, dx, dy)
 
 
 def _parts(item: Text, fmt: Format, progress: float) -> list:
+    graphic = item.graphic
+    if not graphic.comparison_labels:
+        return _ordinary_parts(item, fmt, progress)
+    states_for_item = states(item)
+    step, build, _ = states_for_item[round(progress * (len(states_for_item) - 1))]
+    triggered = step == step_count(graphic) - 1
+    amount = _ease(build / (BUILD_STATES - 1)) if triggered else 0
+    from app.services.board_graphics import STYLES
+    _, _, _, bounds, background, _, accent = _frame(item, fmt)
+    parts = []
+    if graphic.style not in STYLES:
+        colour = (background or (20, 23, 30))[:3] + (255,)
+        parts.append((('comparison-canvas',), lambda layer: ImageDraw.Draw(layer).rectangle((0, 0, fmt.width, fmt.height), fill=colour), 1, 0, 0))
+    middle = (bounds[0] + bounds[2]) / 2
+    def divider(layer):
+        ImageDraw.Draw(layer).line((middle, bounds[1] + fmt.height * .08, middle, bounds[3] - fmt.height * .08),
+                                   fill=accent[:3] + (120,), width=max(1, fmt.width // 550))
+    parts.append((('comparison-divider',), divider, 1, 0, 0))
+    for side, offset in [('left', -.25), ('right', .25)]:
+        nodes = [node.model_copy(update={'label_size': max(8, round(node.label_size * .65)) if node.label_size else None})
+                 for node in graphic.diagram_nodes]
+        panel = graphic.model_copy(update={'comparison_labels': None, 'width': graphic.width * .48,
+                'to': (graphic.to[0] + offset * graphic.width, graphic.to[1]), 'diagram_nodes': nodes,
+                'step_times': None})
+        changed = side == 'right' and triggered
+        if changed:
+            panel = panel.model_copy(update={'diagram_nodes': [node.model_copy(update={'label': graphic.comparison_labels.get(node.id, node.label)}) for node in nodes]})
+        pane = item.model_copy(update={'graphic': panel})
+        for key, paint, strength, *placement in _ordinary_parts(pane, fmt, 1):
+            variant = changed and key[0] == 'node' and key[1] in graphic.comparison_labels
+            parts.append(((side, variant, key), paint, strength, *placement))
+        if changed and amount:
+            _, _, _, (left, top, right, bottom), _, _, accent = _frame(pane, fmt)
+            for node in nodes:
+                if node.id not in graphic.comparison_labels:
+                    continue
+                x, y = left + node.x * (right-left), top + node.y * (bottom-top)
+                w, h = node.w * (right-left) / 2, node.h * (bottom-top) / 2
+                def outline(layer, box=(x-w, y-h, x+w, y+h)):
+                    ImageDraw.Draw(layer).rounded_rectangle(box, radius=max(2, fmt.height // 75),
+                                                            outline=accent, width=max(2, fmt.height // 120))
+                parts.append((('comparison-highlight', node.id), outline, amount, 0, 0))
+    return parts
+
+
+def _ordinary_parts(item: Text, fmt: Format, progress: float) -> list:
     graphic, _, _, (left, top, right, bottom), panel, main, accent = _frame(item, fmt)
     table = states(item)
     step, build, phase = table[min(len(table) - 1, max(0, round(progress * (len(table) - 1))))]

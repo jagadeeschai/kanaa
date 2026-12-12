@@ -1,3 +1,4 @@
+import { CompareIdeas } from './CompareIdeas';
 import { useEffect, useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { t } from '../../i18n';
@@ -72,7 +73,7 @@ export function DiagramGraphicFields({ text, onChange }: { text: TextItem; onCha
   const [open, setOpen] = useState<string | null>(null);
   const [error, setError] = useState('');
   const steps = diagramSteps(text), times = graphic.step_times ?? [];
-  const setNodes = (next: DiagramNode[], group?: string) => onChange({ graphic: { ...graphic, diagram_nodes: next, diagram_edges: edges.filter((e) => next.some((n) => n.id === e.source) && next.some((n) => n.id === e.target)) } }, group);
+  const setNodes = (next: DiagramNode[], group?: string) => onChange({ graphic: { ...graphic, diagram_nodes: next, comparison_labels: graphic.comparison_labels ? Object.fromEntries(Object.entries(graphic.comparison_labels).filter(([id]) => next.some(n => n.id === id))) : undefined, diagram_edges: edges.filter((e) => next.some((n) => n.id === e.source) && next.some((n) => n.id === e.target)) } }, group);
   const setEdges = (next: DiagramEdge[], group?: string) => onChange({ graphic: { ...graphic, diagram_edges: next } }, group);
   const node = (index: number, change: Partial<DiagramNode>, group?: string) => setNodes(nodes.map((n, i) => (i === index ? { ...n, ...change } : n)), group);
   const edge = (index: number, change: Partial<DiagramEdge>) => setEdges(edges.map((e, i) => (i === index ? { ...e, ...change } : e)));
@@ -81,6 +82,7 @@ export function DiagramGraphicFields({ text, onChange }: { text: TextItem; onCha
     <KanaaSelect aria-label={label} value={String(value ?? 0)} onChange={(event) => pick(Number(event.target.value))}>{STEPS.map((s) => <option key={s} value={String(s)}>{t('Step')} {s + 1}</option>)}</KanaaSelect>
   );
   return <>
+    <CompareIdeas key={text.id} source={text}/>
     {text.scene_anchor && <button className="ed-button" onClick={() => onChange({ scene_anchor: null })}>{t('Unlink timing from speech')}</button>}
     <div className="ed-diagram-list" role="list" aria-label={t('Boxes')}>
       <span className="ed-subhead">{t('Boxes')}</span>

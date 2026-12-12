@@ -71,6 +71,20 @@ class Server(unittest.TestCase):
             return result.structuredContent.get('result', result.structuredContent)
         return json.loads(result.content[0].text)
 
+    def test_comparison_proposal_keeps_the_source_and_is_read_only(self):
+        from app.services.timeline_schema import Text
+        source = self.api.timeline['layers'][1]['items'][0]
+        source['graphic'] = {'kind': 'diagram', 'style': 'warm-paper', 'from': [.5, .5], 'to': [.5, .5],
+                             'diagram_nodes': [{'id': 'n', 'label': 'river', 'x': .5, 'y': .5}]}
+        args = dict(project_id=1, diagram_id='t1', clip_id='c0', source_start=1, source_cue=2, source_end=3)
+        scene = Text.model_validate(self.result('propose_diagram_comparison', **args, right_labels={'n': 'savings'}))
+        self.assertEqual(scene.graphic.comparison_labels, {'n': 'savings'})
+        self.assertEqual(scene.graphic.step_times, [0, 1])
+        self.assertEqual(source['graphic']['diagram_nodes'][0]['label'], 'river')
+        self.assertFalse(self.api.saved)
+        with self.assertRaises(ToolError):
+            self.result('propose_diagram_comparison', **args, right_labels={'missing': 'savings'})
+
     def test_spoken_scene_proposal_matches_word_cue_and_never_saves(self):
         from app.services import diagram_graphics, gpu_render
         from app.services.timeline_schema import Timeline
