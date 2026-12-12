@@ -240,7 +240,9 @@ def build_server(api: KanaaApi) -> MCPServer:
                                    source_start: float, source_cue: float, source_end: float,
                                    right_labels: dict[str, str]) -> dict:
         """Compare a selected diagram against new right-side labels keyed by diagram node ID. Supply original
-        media seconds for the spoken passage and trigger word. Returns an editable proposal without saving."""
+        media seconds for the spoken passage and trigger word. Returns an editable proposal without saving. Until the
+        word each changed box shows “?”; the comparison lasts as long as the diagram did and replaces it (end the diagram
+        0.3 s after the comparison starts, with a 0.3 s fade, as the editor does)."""
         timeline = timeline_of(project_id)
         diagram = next((item for layer in timeline['layers'] if layer['kind'] == 'text' for item in layer['items']
                         if item['id'] == diagram_id and (item.get('graphic') or {}).get('kind') == 'diagram'), None)

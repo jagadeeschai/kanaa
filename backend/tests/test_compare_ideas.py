@@ -50,3 +50,17 @@ class ComparisonFrames(unittest.TestCase):
                 np.testing.assert_array_equal(before[:, :320], picture[:, :320])
                 np.testing.assert_array_equal(before[200:, 320:], picture[200:, 320:])
             self.assertGreater(np.abs(before[40:180, 350:] - after[40:180, 350:]).mean(), 2)
+            # Before the word the changed box waits with a "?", so the two sides already differ.
+            self.assertGreater(np.abs(before[40:180, 30:290] - before[40:180, 350:610]).mean(), 1)
+
+    def test_no_canvas_covers_the_picture(self):
+        timeline = comparison()
+        item = timeline.layers[0].items[0].model_copy(deep=True)
+        item.graphic.style = 'cards'
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'cards.png'
+            explainer_graphics.render(item, timeline.format, path, 0)
+            with Image.open(path) as image:
+                alpha = np.asarray(image.getchannel('A'))
+            self.assertEqual(alpha[:8, :8].max(), 0)  # The corners stay clear: the video or background shows.
+            self.assertLess(alpha[340:, :].max(), 8)  # And the strip below the boxes and divider.

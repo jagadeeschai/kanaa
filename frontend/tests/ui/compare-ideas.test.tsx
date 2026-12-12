@@ -23,7 +23,7 @@ it('auditions the selected passage before committing the editable comparison onc
   vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
   render(<EditorContext.Provider value={{ timeline, panels: { left } } as unknown as EditorStore}><CompareIdeas source={source}/></EditorContext.Provider>);
-  fireEvent.click(screen.getByRole('button', { name: 'Compare two ideas' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Compare labels side by side' }));
   fireEvent.change(screen.getByLabelText('Right side · river'), { target: { value: 'savings' } });
   const apply = screen.getByRole('button', { name: 'Apply' }) as HTMLButtonElement;
   await waitFor(() => expect(apply.disabled).toBe(false), { timeout: 5000 });

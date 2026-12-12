@@ -11,7 +11,7 @@ import { SceneReview } from '../panels/tabs/SceneReview';
 export function CompareIdeas({ source }: { source: TextItem }) {
   const [open, setOpen] = useState(false);
   return open ? <CompareForm source={source} close={() => setOpen(false)}/> :
-    <button className="ed-button wide" onClick={() => setOpen(true)}>{t('Compare two ideas')}</button>;
+    <button className="ed-button wide" onClick={() => setOpen(true)}>{t('Compare labels side by side')}</button>;
 }
 
 function CompareForm({ source, close }: { source: TextItem; close: () => void }) {
@@ -49,9 +49,9 @@ function CompareForm({ source, close }: { source: TextItem; close: () => void })
     const item = { ...draft, id: editExisting && !layer?.locked ? source.id : newId() };
     change(placeComparison(timeline, source.id, item, newId())); close(); setSelectedId(item.id);
   }
-  return <section className="ed-add ed-scene-form" aria-label={t('Compare two ideas')}>
-    <h3>{t('Compare two ideas')}</h3>
-    <p>{t('Edit the right side. Matching boxes stay still when the cue plays.')}</p>
+  return <section className="ed-add ed-scene-form" aria-label={t('Compare labels side by side')}>
+    <h3>{t('Compare labels side by side')}</h3>
+    <p>{t('Edit the right side. Until the word, each box you change shows “?”; the others stay the same.')}</p>
     {nodes.map(node => <label key={node.id}>{node.label}<input className="ed-text" maxLength={60}
       aria-label={t('Right side') + ' · ' + node.label} value={replacements[node.id] ?? node.label}
       onChange={e => setReplacements({ ...replacements, [node.id]: e.target.value })}/></label>)}
