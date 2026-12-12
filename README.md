@@ -2,6 +2,9 @@
 
 Kanaa means "dream" in Tamil. It's a video editor and lyric video creator that runs on your own Mac.
 
+For the whole picture (features, architecture, agent tools, data and limits), read
+[docs/KANAA_OVERVIEW.md](docs/KANAA_OVERVIEW.md).
+
 ## Mac app
 
 Run `desktop/build.sh` once. It installs `Kanaa.app` in Applications.
@@ -80,9 +83,8 @@ To connect Claude Code, add this to the `.mcp.json` of the folder you run it in 
 
 Then ask, for example: *"In Kanaa project 26, put the title BENGALURU on the wall on the right at 3 seconds, pop the letters
 in, and check how it looks."* Or: *"Make a 3-minute video of my Bengaluru clips: best moments, a few gentle transitions, an
-opening title and calm music."* Tools: list_media, look_at_media, best_moments, create_project, add_clips,
-set_transition, remove_item, list_music, add_music, list_projects, get_project, find_items, get_item, look, update_item,
-set_keyframes, set_animation, add_title, place_in_scene, history, undo, export. Undo history is kept in
+opening title and calm music."* All 64 tools, grouped by job, are listed in
+[docs/KANAA_OVERVIEW.md](docs/KANAA_OVERVIEW.md#7-driving-kanaa-with-an-ai-agent-mcp). Undo history is kept in
 `~/Library/Application Support/Kanaa/agent-history` (KANAA_MCP_HISTORY).
 
 ## Development and checks
