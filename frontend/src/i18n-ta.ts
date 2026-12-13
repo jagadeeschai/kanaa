@@ -1345,4 +1345,7 @@ export const TAMIL: Record<string, string> = {
   'Player photo': 'வீரர் படம்',
   'Bright storefront': 'பளிச்சென்ற கடை',
   'Minimal white': 'எளிய வெள்ளை',
+  // Motion blur.
+  'Blur on fast moves': 'வேக அசைவில் மங்கல்', 'Blur fast moves': 'வேக அசைவுகளை மங்கச்செய்', 'Fast moves smear as they do through a film camera\'s shutter.': 'வேகமான அசைவுகள் திரைப்படக் கேமராவின் ஷட்டரில் போல் சற்று மங்கும்.',
+  'Clips, titles and graphics that Kanaa moves. Still ones stay sharp.': 'கனா நகர்த்தும் கிளிப்புகள், தலைப்புகள், வரைபடங்கள். அசையாதவை தெளிவாக இருக்கும்.',
 };

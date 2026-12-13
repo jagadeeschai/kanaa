@@ -103,7 +103,7 @@ How it behaves:
 
 **Project settings** (the right panel when nothing is selected) has five tabs:
 - **Format:** shape, size and frame rate (24 to 60).
-- **Look:** theme, cinematic finish and LUT.
+- **Look:** theme, cinematic finish, LUT, and blur on fast moves (a 180° shutter smear on anything Kanaa moves fast).
 - **Brand:** watermark and brand intro.
 - **Sound:** even out loudness to −14 LUFS.
 - **Check:** finds problems before an export (see "Checking a video" below).

@@ -44,7 +44,7 @@ export function ProjectInspector() {
   const shapes = [...FORMATS.map((item) => ({ id: item.id as string, label: item.label, width: item.width, height: item.height })), ...(clipFormat ? [{ id: 'clip', label: 'Same as my clip', width: Math.min(clipFormat.width, 3840), height: Math.min(clipFormat.height, 3840) }] : [])];
   return <>
     {!useContext(RailContext).folded && <div className="ed-project-head"><h2>Project settings</h2><span>{format.width} × {format.height} · {ratio(format.width, format.height)} · {format.fps} fps</span></div>}
-    <Panel id="project" tabs={[{ id: 'format', label: 'Format', Icon: Monitor }, { id: 'look', label: 'Colour & finish', Icon: SlidersHorizontal, changed: Boolean(finish || theme || timeline.lut) }, { id: 'brand', label: 'Brand', Icon: BadgeCheck, changed: Boolean(brand) }, { id: 'sound', label: 'Sound', Icon: Volume2, changed: Boolean(timeline.normalize_audio) }, { id: 'check', label: 'Check', Icon: ListChecks }]}>
+    <Panel id="project" tabs={[{ id: 'format', label: 'Format', Icon: Monitor }, { id: 'look', label: 'Colour & finish', Icon: SlidersHorizontal, changed: Boolean(finish || theme || timeline.lut || timeline.shutter_blur) }, { id: 'brand', label: 'Brand', Icon: BadgeCheck, changed: Boolean(brand) }, { id: 'sound', label: 'Sound', Icon: Volume2, changed: Boolean(timeline.normalize_audio) }, { id: 'check', label: 'Check', Icon: ListChecks }]}>
       <ProjectCheckGroup/>
       <Group title="Shape and size" tab="format" startOpen keywords="canvas aspect ratio resolution size vertical reels youtube square portrait" tip="Where will you post it? Clips refit to the new shape." help="project-settings">
         <div className="ed-shapes">{shapes.map((item) => { const on = item.width === format.width && item.height === format.height; return <button key={item.id} className={on ? 'on' : ''} aria-pressed={on} onClick={() => setFormat({ width: item.width, height: item.height })} title={`${item.width} × ${item.height}`}>
@@ -97,6 +97,9 @@ export function ProjectInspector() {
       </Group>
       <SignatureAddGroup/>
       <BrandIntroGroup logos={logos} logo={logo} busy={introBusy} has={mainLayer(timeline).items.some((clip) => clip.id.startsWith('brand-intro'))} onMake={onBrandIntro}/>
+      <Group title="Blur on fast moves" tab="look" startOpen changed={Boolean(timeline.shutter_blur)} keywords="motion blur shutter smear film camera fast movement cinematic 180" tip="Fast moves smear as they do through a film camera's shutter." help="shutter-blur">
+        <label className="ed-check"><input type="checkbox" checked={Boolean(timeline.shutter_blur)} onChange={(event) => onChange({ ...timeline, shutter_blur: event.target.checked })}/><span>Blur fast moves<small>Clips, titles and graphics that Kanaa moves. Still ones stay sharp.</small></span></label>
+      </Group>
       <Group pro title="LUT colour grade" tab="look" startOpen changed={Boolean(timeline.lut)} keywords="lut cube color colour grade pack cinematic wedding" tip="A professional colour lookup over the whole film. Captions stay unchanged." help="cinematic-finish">
         <label className="ed-lut-field"><span>LUT</span><KanaaSelect searchable searchPlaceholder={`Search ${luts.length || ''} LUTs…`} aria-label="Project LUT" value={timeline.lut ?? ''} onChange={(event) => onChange({ ...timeline, lut: event.target.value || null, lut_amount: timeline.lut_amount ?? 1 })}>
           <option value="">None</option>{luts.map((lut) => <option key={lut.id} value={lut.id}>{lut.name}</option>)}

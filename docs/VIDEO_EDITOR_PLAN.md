@@ -804,3 +804,13 @@ A Studio tile, **Quick videos**, opens seven short vertical (1080×1920) templat
 - Checked with Check the video on 21 versions plus a Tamil one: nothing small, nothing off the frame, no words touching. Before and after's divider line runs under its words on purpose, so the check lists it as covering them.
 - Limits: the frames were checked as still pictures with stand-in photos, not as a full export of real photos. Width estimates are close but not measured per font, so an unusual word may still be wrapped by Kanaa onto one more line.
 
+## Blur on fast moves (December 2026)
+
+Project settings → Colour & finish → **Blur on fast moves** (`Timeline.shutter_blur`, off by default). Anything Kanaa moves fast (a slide, zoom, spin, keyframed move or entrance of a clip, overlay, title or graphic) is drawn several times across half of each frame and averaged, as a film camera's 180° shutter would see it. It is not a clip's own Motion blur look (`blur_service.py`), which smears the movement inside the video.
+
+- **How many samples:** from the pose half a frame apart (its middle as pose() places it, and its size), the distance travelled while the shutter is open; a sample about every 2 pixels, 3 to 16, none under 3 pixels, so still and slow things stay exactly as they were (`shutterTaps` in `gpu_render.swift` and `timeline/shutter.ts`, the same formula).
+- **Export (GPU):** `gpu_render.plan` marks the items (`shutter`, per frame); `posed()` places the picture at each sample, the pose straight between the frames either side (`poseValue`), and averages them in float.
+- **Preview:** the layer is drawn once per sample at that sample's pose (`poseShift`; opacity and everything else stay at the frame), summed at 1/N into a half-float buffer and laid over the frame (`drawShuttered`).
+- **Kept sharp:** transitions (the frames a transition draws), 3D and knockout titles, layers with a blend mode or light wrap, captions and the brand layer. The ffmpeg fallback (older projects without the GPU) draws no blur.
+- **Checked:** a GPU render of a square sliding 15 px a frame spreads its edge from 1 to 7 pixels, with still things unchanged (`tests/test_gpu_shutter_blur.py`). Preview against export at full size, on the pixels the shutter changes: 12 to 17 levels apart with it on, against 17 to 24 for the same pixels with it off, so it adds no difference of its own.
+

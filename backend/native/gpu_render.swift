@@ -71,6 +71,7 @@ struct Item: Decodable {
     let zoom: [Double]?
     let blur: [Double]?
     let transition: Transition?  // Mixes this item with the one before it (same layer) over its first frames.
+    let shutter: [Int]?  // Per frame, 1 where motion blur may smear the item (Timeline.shutter_blur; gpu_render.plan).
     let splitLeft: [Double]?  // Per frame: only what lies right of this x shows (pixels; a before / after divider's compared clip).
     let turn: [Double]?  // The clip's own turn (adjust_filters): quarter turns clockwise (0, 90, 180, 270), then flip across, flip up and down (0 or 1).
     let hdr: Hdr?  // An HDR video, tone mapped to BT.709 as the export's HDR_TO_BT709 does (hdrKernel).
@@ -2165,6 +2166,33 @@ func shapeCut(_ index: Int, _ shape: ShapeCut, _ shown: CIImage) -> CIImage {
     return alphaTimesKernel.apply(extent: frameRect, arguments: [shown.cropped(to: frameRect), shapeCovers[index]!])!
 }
 
+// MARK: Motion blur (Timeline.shutter_blur). Mirrored by shutterTaps in playback.ts.
+
+/// A per-frame pose value at fractional frame `f`, straight between the frames either side (held past the ends).
+func poseValue(_ values: [Double]?, _ f: Double, _ rest: Double) -> Double {
+    guard let values, !values.isEmpty else { return rest }
+    let at = min(max(f, 0), Double(values.count - 1))
+    let a = Int(at.rounded(.down)), b = min(a + 1, values.count - 1)
+    return values[a] + (values[b] - values[a]) * (at - Double(a))
+}
+
+let SHUTTER = 0.5  // A 180° shutter: open for half of each frame, centred on it.
+/// Where the shutter samples frame k (offsets in frames), or one sample when the item hardly moves. The count grows with
+/// how far its middle and size travel while the shutter is open: a sample about every 2 pixels, from 3 to 16.
+func shutterTaps(_ item: Item, _ k: Int) -> [Double] {
+    func pose(_ f: Double) -> (Double, Double, Double) {
+        let zoom = poseValue(item.zoom, f, 1)
+        return (0.5 + poseValue(item.dx, f, 0) + (poseValue(item.x, f, 0.5) - 0.5) * zoom,
+                0.5 + poseValue(item.dy, f, 0) + (poseValue(item.y, f, 0.5) - 0.5) * zoom,
+                poseValue(item.scale, f, 1) * zoom)
+    }
+    let (x0, y0, s0) = pose(Double(k) - SHUTTER / 2), (x1, y1, s1) = pose(Double(k) + SHUTTER / 2)
+    let travel = hypot((x1 - x0) * Double(W), (y1 - y0) * Double(H)) + abs(s1 - s0) * Double(H) / 2
+    if travel < 3 { return [0] }
+    let count = min(16, Int((travel / 2).rounded(.up)) + 1)
+    return (0..<count).map { SHUTTER * ((Double($0) + 0.5) / Double(count) - 0.5) }
+}
+
 func posed(_ index: Int, _ k: Int) -> CIImage? {
     let item = plan.items[index]
     var picture: CIImage?
@@ -2269,18 +2297,33 @@ func posed(_ index: Int, _ k: Int) -> CIImage? {
         shown = shown.transformed(by: CGAffineTransform(translationX: -r.minX, y: 0)).transformed(by: CGAffineTransform(scaleX: st, y: 1)).transformed(by: CGAffineTransform(translationX: r.minX, y: 0))
     }
     let e = shown.extent
-    let size = min(Double(W) / e.width, Double(H) / e.height) * item.scale[k]
-    shown = shown.transformed(by: CGAffineTransform(translationX: -e.midX, y: -e.midY))
-        .transformed(by: CGAffineTransform(rotationAngle: -(item.rotation?[k] ?? 0) * .pi / 180))
-        .transformed(by: CGAffineTransform(scaleX: size, y: size))
-        .transformed(by: CGAffineTransform(translationX: item.x[k] * Double(W), y: (1 - item.y[k]) * Double(H)))
-    shown = weighted(shown, item.opacity[k])
-    // pose(): blur and crop the posed full frame, then animate that frame about its centre.
-    shown = shown.cropped(to: frameRect)
-    let zoom = item.zoom?[k] ?? 1
-    shown = shown.transformed(by: CGAffineTransform(translationX: -Double(W) / 2, y: -Double(H) / 2))
-        .transformed(by: CGAffineTransform(scaleX: zoom, y: zoom))
-        .transformed(by: CGAffineTransform(translationX: Double(W) * (0.5 + (item.dx?[k] ?? 0)), y: Double(H) * (0.5 - (item.dy?[k] ?? 0))))
+    let seen = weighted(shown, item.opacity[k])
+    /// The picture posed at frame `f` (a fraction between frames for motion blur): sized, turned and placed, cropped
+    /// to the frame, then that frame animated about its centre, as pose() does.
+    func place(_ f: Double) -> CIImage {
+        let at = { (values: [Double]?, rest: Double) in poseValue(values, f, rest) }
+        let size = min(Double(W) / e.width, Double(H) / e.height) * at(item.scale, 1)
+        let zoom = at(item.zoom, 1)
+        return seen.transformed(by: CGAffineTransform(translationX: -e.midX, y: -e.midY))
+            .transformed(by: CGAffineTransform(rotationAngle: -at(item.rotation, 0) * .pi / 180))
+            .transformed(by: CGAffineTransform(scaleX: size, y: size))
+            .transformed(by: CGAffineTransform(translationX: at(item.x, 0.5) * Double(W), y: (1 - at(item.y, 0.5)) * Double(H)))
+            .cropped(to: frameRect)
+            .transformed(by: CGAffineTransform(translationX: -Double(W) / 2, y: -Double(H) / 2))
+            .transformed(by: CGAffineTransform(scaleX: zoom, y: zoom))
+            .transformed(by: CGAffineTransform(translationX: Double(W) * (0.5 + at(item.dx, 0)), y: Double(H) * (0.5 - at(item.dy, 0))))
+    }
+    let taps = (item.shutter?[min(k, item.shutter!.count - 1)] ?? 0) == 1 ? shutterTaps(item, k) : [0.0]
+    if taps.count == 1 {
+        shown = place(Double(k))
+    } else {
+        // Motion blur: the posed picture averaged over the open shutter, half a frame centred on this one.
+        var mixed = CIImage.empty().cropped(to: frameRect)
+        for offset in taps {
+            mixed = weighted(place(Double(k) + offset), 1 / Double(taps.count)).applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: mixed])
+        }
+        shown = mixed
+    }
     if let cut = item.shape { shown = shapeCut(index, cut, shown) }  // As Builder.shape: after the pose.
     if let left = item.splitLeft {  // As timeline_service.compare: the posed clip kept right of the divider.
         let x = left[min(k, left.count - 1)]

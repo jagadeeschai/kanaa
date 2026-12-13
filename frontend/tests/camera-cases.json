@@ -441,7 +441,8 @@
    "sources_roll": false,
    "finish": null,
    "lut": null,
-   "lut_amount": 1.0
+   "lut_amount": 1.0,
+   "shutter_blur": false
   },
   "baked": {
    "back": [
@@ -999,7 +1000,8 @@
    "sources_roll": false,
    "finish": null,
    "lut": null,
-   "lut_amount": 1.0
+   "lut_amount": 1.0,
+   "shutter_blur": false
   },
   "baked": {
    "back": [
@@ -1580,7 +1582,8 @@
    "sources_roll": false,
    "finish": null,
    "lut": null,
-   "lut_amount": 1.0
+   "lut_amount": 1.0,
+   "shutter_blur": false
   },
   "baked": {
    "back": [
@@ -2084,7 +2087,8 @@
    "sources_roll": false,
    "finish": null,
    "lut": null,
-   "lut_amount": 1.0
+   "lut_amount": 1.0,
+   "shutter_blur": false
   },
   "baked": {
    "back": [

@@ -6,6 +6,8 @@ import { dividerFor, splitAt } from '../timeline/compare';
 import { dipColour, animatedLook, cardCorners, CROSS_BLUR, dipWeights, LETTER_PRESETS, MOVING, MOVING_KINDS, type TransitionKind, letterLooks, LOOKS, MAX_LETTERS, PICTURE_REST, REST, STREAK_TAPS, TRICK_COPIES, WHIP_BLUR, type Look } from '../timeline/animation';
 import { keyChroma, keyKind, toHex } from '../timeline/chroma';
 import { valueAt } from '../timeline/evaluate';
+import { shutterTaps } from '../timeline/shutter';
+import { is3d as isTitle3d } from '../timeline/title3d';
 import { AudioMixer } from './audio';
 import { blurGrid, BLUR_FEATHER, BLUR_REACH } from '../timeline/blur';
 import { rampShare, rampSpeed } from '../timeline/ramp';
@@ -62,6 +64,10 @@ void main(){ uv=p; vec2 d=(p-.5)*box.zw*frame; float c=cos(turn), s=sin(turn);
 /** The cinematic finish over the whole frame. Matches finish_service.py: the same grade, glow, vignette, grain and bars. */
 const FINISH_VERTEX = `#version 300 es
 in vec2 p; void main(){ gl_Position = vec4(p * 2. - 1., 0., 1.); }`;
+// Blur on fast moves: the shutter's samples, summed at 1/N each in a float buffer, laid over the frame as one layer.
+const SHUTTER_FRAGMENT = `#version 300 es
+precision highp float; out vec4 color; uniform sampler2D tex; uniform vec2 viewport;
+void main(){ color = texture(tex, gl_FragCoord.xy / viewport); }`;
 const FINISH_FRAGMENT = `#version 300 es
 precision highp float; out vec4 color; uniform sampler2D backdrop; uniform vec2 viewport;
 uniform sampler2D lutTex; uniform int useLut; uniform float lutAmount;
@@ -603,6 +609,10 @@ export class PlaybackEngine {
   private loopFrom: number | null = null;
   private gl: WebGL2RenderingContext;
   private backdrop!: WebGLTexture;
+  private poseShift = 0;  // Seconds: while motion blur samples the shutter, where in it the pose is taken.
+  private shutterProgram!: WebGLProgram;
+  private shutterUniforms: Record<string, WebGLUniformLocation | null> = {};
+  private shutterBuffer: { frame: WebGLFramebuffer; texture: WebGLTexture; width: number; height: number } | null = null;
   private struggles: number[] = [];
   private warned = false;
   private lastTick = 0;
@@ -671,6 +681,13 @@ export class PlaybackEngine {
     gl.linkProgram(moving);
     this.movingProgram = moving;
     for (const name of ['a0', 'a1', 'b0', 'b1', 'under', 'frame', 'viewport', 'kind', 'q', 'cardA', 'cardB', 'splitRect', 'splitMove', 'splitShadow', 'screenA', 'screenB', 'screenMoves']) this.movingUniforms[name] = gl.getUniformLocation(moving, name);
+    const shutter = gl.createProgram()!;
+    gl.attachShader(shutter, shader(gl.VERTEX_SHADER, FINISH_VERTEX));
+    gl.attachShader(shutter, shader(gl.FRAGMENT_SHADER, SHUTTER_FRAGMENT));
+    gl.bindAttribLocation(shutter, position, 'p');
+    gl.linkProgram(shutter);
+    this.shutterProgram = shutter;
+    for (const name of ['tex', 'viewport']) this.shutterUniforms[name] = gl.getUniformLocation(shutter, name);
     this.backdrop = this.newTexture();
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -897,13 +914,14 @@ export class PlaybackEngine {
     if (bound) gl.bindTexture(gl.TEXTURE_2D, bound);
     else if (!source || !this.bindClip(layer, clip, source)) return;
     const local = this.time - clip.start;
+    const at = local + this.poseShift;  // Motion blur samples the pose across the shutter; the rest stays at this frame.
     const frame = look.scale * zoom;
     const moved = look.scale !== 1 || look.dx !== 0 || look.dy !== 0;
     const pulse = clip.beat_pulse;
     const interval = pulse ? 60 / pulse.bpm : 1;
-    const phase = pulse && local >= pulse.offset ? (local - pulse.offset) % interval : 1;
+    const phase = pulse && at >= pulse.offset ? (at - pulse.offset) % interval : 1;
     const beatZoom = pulse ? 1 + pulse.size * pulse.strength * Math.max(0, 1 - phase / 0.18) : 1;
-    const scale = valueAt(clip.transform, 'scale', local) * frame * beatZoom;
+    const scale = valueAt(clip.transform, 'scale', at) * frame * beatZoom;
     const fitted = source ? fittedSize(source, clip.adjust.rotation, format, clip.stretch ?? 1) : { width: format.width, height: format.height };
     const [red, green, blue, contrast, saturation] = LOOKS[clip.look ?? 'none'];
     const height = fitted.height * scale;
@@ -919,8 +937,8 @@ export class PlaybackEngine {
       const top = Math.max(0, (centerY - frame / 2) * h); const bottom = Math.min(h, (centerY + frame / 2) * h);
       gl.scissor(Math.round(left), Math.round(h - bottom), Math.max(0, Math.round(right - left)), Math.max(0, Math.round(bottom - top)));
     }
-    gl.uniform4f(uniforms.box, centerX + (valueAt(clip.transform, 'x', local) - 0.5) * frame, centerY + (valueAt(clip.transform, 'y', local) - 0.5) * frame, (fitted.width * scale) / format.width, height / format.height);
-    gl.uniform1f(uniforms.turn, (valueAt(clip.transform, 'rotation', local) * Math.PI) / 180);
+    gl.uniform4f(uniforms.box, centerX + (valueAt(clip.transform, 'x', at) - 0.5) * frame, centerY + (valueAt(clip.transform, 'y', at) - 0.5) * frame, (fitted.width * scale) / format.width, height / format.height);
+    gl.uniform1f(uniforms.turn, (valueAt(clip.transform, 'rotation', at) * Math.PI) / 180);
     const key = clip.id === this.unkeyedClip ? null : clip.chroma;
     gl.uniform1i(uniforms.keyType, key ? keyKind(key.color) : 0);
     if (key) {
@@ -1206,7 +1224,9 @@ export class PlaybackEngine {
     const index = clips.findIndex((item) => item.id === clip.id);
     const opensWithTransition = index > 0 && transitionHalf(clips[index - 1], clip, format.fps) > 0;
     const closesWithTransition = index + 1 < clips.length && transitionHalf(clip, clips[index + 1], format.fps) > 0;
-    this.drawClip(layer, clip, { look: animatedLook(opensWithTransition ? null : clip.enter, closesWithTransition ? null : clip.exit, this.time - clip.start, clipLength(clip)) });
+    const enter = opensWithTransition ? null : clip.enter, exit = closesWithTransition ? null : clip.exit;
+    const look = animatedLook(enter, exit, this.time - clip.start + this.poseShift, clipLength(clip));
+    this.drawClip(layer, clip, { look: this.poseShift ? { ...look, opacity: animatedLook(enter, exit, this.time - clip.start, clipLength(clip)).opacity } : look });
   }
 
   /** The caption on now, with the word being spoken lit. Drawn from the export's own text images. */
@@ -1246,7 +1266,10 @@ export class PlaybackEngine {
     // Keep the ordinary title visible while its letter bounds are being measured. Once ready, redraw it through the
     // perspective path. A failed measurement must not make a perfectly valid title disappear.
     if (!item.graphic && is3d(item) && image.box) { this.drawTitle3d(item, local, image.box, image.texture); return; }
-    const look = animatedLook(item.graphic && item.enter?.preset === 'reveal' ? null : item.enter, item.exit, local, item.length);
+    const entrance = item.graphic && item.enter?.preset === 'reveal' ? null : item.enter;
+    const at = local + this.poseShift;  // Motion blur samples the pose across the shutter; the rest stays at this frame.
+    const look = animatedLook(entrance, item.exit, at, item.length);
+    const seenLook = this.poseShift ? animatedLook(entrance, item.exit, local, item.length) : look;
     const { width, height } = this.timeline!.format;
     // The title's own move first, then its animation moves that whole frame, as the export's pose() does.
     const transform = item.transform ?? REST_TRANSFORM;
@@ -1256,13 +1279,13 @@ export class PlaybackEngine {
     const magicProgress = enterMagic ? Math.min(1, local / magic!.duration) : exitMagic ? Math.min(1, (item.length - local) / magic!.duration) : 1;
     gl.uniform1i(uniforms.titleParticle, magic ? (magic.preset === 'particle-form' ? 1 : magic.preset === 'write-on' ? 3 : 2) : 0);
     gl.uniform1f(uniforms.titleParticleProgress, magicProgress);
-    const size = valueAt(transform, 'scale', local) * look.scale;
-    const ty=item.graphic?.kind==='source' ? .5+Math.round((valueAt(transform,'y',local)-.5)*height)/height:valueAt(transform,'y',local);
-    gl.uniform4f(uniforms.box, 0.5 + look.dx + (valueAt(transform, 'x', local) - 0.5) * look.scale, 0.5 + look.dy + (ty - 0.5) * look.scale, size, size);
-    gl.uniform1f(uniforms.turn, (valueAt(transform, 'rotation', local) * Math.PI) / 180);
+    const size = valueAt(transform, 'scale', at) * look.scale;
+    const ty=item.graphic?.kind==='source' ? .5+Math.round((valueAt(transform,'y',at)-.5)*height)/height:valueAt(transform,'y',at);
+    gl.uniform4f(uniforms.box, 0.5 + look.dx + (valueAt(transform, 'x', at) - 0.5) * look.scale, 0.5 + look.dy + (ty - 0.5) * look.scale, size, size);
+    gl.uniform1f(uniforms.turn, (valueAt(transform, 'rotation', at) * Math.PI) / 180);
     gl.uniform2f(uniforms.frame, width, height);
     gl.uniform1i(uniforms.keyType, 0);
-    gl.uniform1f(uniforms.opacity, look.opacity * Math.max(0, Math.min(1, valueAt(transform, 'opacity', local))));
+    gl.uniform1f(uniforms.opacity, seenLook.opacity * Math.max(0, Math.min(1, valueAt(transform, 'opacity', local))));
     gl.uniform1f(uniforms.brightness, 1); gl.uniform1f(uniforms.contrast, 1); gl.uniform1f(uniforms.saturation, 1); gl.uniform1f(uniforms.gamma, 1); gl.uniform1f(uniforms.fade, 0);
     gl.uniform3f(uniforms.tint, 1, 1, 1);
     gl.uniform1f(uniforms.blur, look.blur / size);
@@ -1481,6 +1504,77 @@ export class PlaybackEngine {
     gl.useProgram(this.main);
   }
 
+  /** Where the shutter samples a layer now (offsets in frames), or [0] when it is drawn sharp: blur on fast moves is on, the
+   *  layer is plain (no blend mode, light wrap, transition, 3D or knockout title) and what is on it moves enough. The
+   *  pose is the export's: its middle as pose() places it and its size (gpu_render.swift shutterTaps). */
+  private shutterFor(layer: VideoLayer | TextLayer): number[] {
+    const timeline = this.timeline!;
+    if (!timeline.shutter_blur) return [0];
+    const { fps, width, height } = timeline.format;
+    if (layer.kind === 'text') {
+      const item = layer.items.find((entry) => this.time >= entry.start && this.time < entry.start + entry.length);
+      if (!item || isTitle3d(item) || item.knockout) return [0];
+      const transform = item.transform ?? REST_TRANSFORM;
+      const entrance = item.graphic && item.enter?.preset === 'reveal' ? null : item.enter;
+      return shutterTaps((offset) => {
+        const at = this.time - item.start + offset / fps;
+        const look = animatedLook(entrance, item.exit, at, item.length);
+        return [0.5 + look.dx + (valueAt(transform, 'x', at) - 0.5) * look.scale, 0.5 + look.dy + (valueAt(transform, 'y', at) - 0.5) * look.scale, valueAt(transform, 'scale', at) * look.scale];
+      }, width, height);
+    }
+    if ((layer.blend ?? 'normal') !== 'normal' || this.crossing(layer, this.time)) return [0];
+    const { clip } = this.clipFor(layer, this.time);
+    if (!clip || clip.composite?.wrap) return [0];
+    const clips = this.sorted(layer);
+    const index = clips.findIndex((item) => item.id === clip.id);
+    const enter = index > 0 && transitionHalf(clips[index - 1], clip, fps) > 0 ? null : clip.enter;
+    const exit = index + 1 < clips.length && transitionHalf(clip, clips[index + 1], fps) > 0 ? null : clip.exit;
+    const pulse = clip.beat_pulse;
+    return shutterTaps((offset) => {
+      const at = this.time - clip.start + offset / fps;
+      const look = animatedLook(enter, exit, at, clipLength(clip));
+      const phase = pulse && at >= pulse.offset ? (at - pulse.offset) % (60 / pulse.bpm) : 1;
+      const beat = pulse ? 1 + pulse.size * pulse.strength * Math.max(0, 1 - phase / 0.18) : 1;
+      return [0.5 + look.dx + (valueAt(clip.transform, 'x', at) - 0.5) * look.scale, 0.5 + look.dy + (valueAt(clip.transform, 'y', at) - 0.5) * look.scale, valueAt(clip.transform, 'scale', at) * look.scale * beat];
+    }, width, height);
+  }
+
+  /** A layer drawn once per shutter sample into a float buffer at 1/N each, then laid over the frame. */
+  private drawShuttered(taps: number[], drawOnce: () => void) {
+    const { gl, canvas } = this;
+    const { width, height } = canvas;
+    if (!this.shutterBuffer || this.shutterBuffer.width !== width || this.shutterBuffer.height !== height) {
+      if (this.shutterBuffer) { gl.deleteFramebuffer(this.shutterBuffer.frame); gl.deleteTexture(this.shutterBuffer.texture); }
+      const float = Boolean(gl.getExtension('EXT_color_buffer_float'));
+      const texture = this.newTexture();
+      gl.texImage2D(gl.TEXTURE_2D, 0, float ? gl.RGBA16F : gl.RGBA8, width, height, 0, gl.RGBA, float ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, null);
+      const frame = gl.createFramebuffer()!;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+      this.shutterBuffer = { frame, texture, width, height };
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.shutterBuffer.frame);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.blendColor(0, 0, 0, 1 / taps.length);
+    gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE);
+    const fps = this.timeline!.format.fps;
+    try {
+      for (const offset of taps) { this.poseShift = offset / fps; drawOnce(); }
+    } finally {
+      this.poseShift = 0;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    }
+    gl.useProgram(this.shutterProgram);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.shutterBuffer.texture);
+    gl.uniform1i(this.shutterUniforms.tex, 0);
+    gl.uniform2f(this.shutterUniforms.viewport, width, height);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.useProgram(this.main);
+  }
+
   private draw() {
     const { gl } = this;
     gl.clearColor(0, 0, 0, 1);
@@ -1492,8 +1586,11 @@ export class PlaybackEngine {
       if (layer.hidden) continue;
       if (layer.kind === 'video' && isBrandLayer(layer)) { brand.push(layer); continue; }
       if (layer.kind === 'captions' && !finished) { this.drawFinish(); this.drawBrand(brand); finished = true; }
-      if (layer.kind === 'video') this.drawLayer(layer);
-      else if (layer.kind === 'text') this.drawText(layer);
+      if (layer.kind === 'video' || layer.kind === 'text') {
+        const taps = this.shutterFor(layer);
+        const drawOnce = () => (layer.kind === 'video' ? this.drawLayer(layer) : this.drawText(layer));
+        if (taps.length > 1) this.drawShuttered(taps, drawOnce); else drawOnce();
+      }
       else if (layer.kind === 'blur') this.drawBlur(layer);
       else if (layer.kind === 'adjust') this.drawAdjust(layer);
       else if (layer.kind === 'captions') this.drawCaptions(layer);

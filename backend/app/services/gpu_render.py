@@ -645,6 +645,9 @@ def plan(timeline: Timeline, media: Callable[[int], MediaFacts], output: Path, b
                 items.append(_title(item, timeline.format, folder or output.parent, f'title-{position}-{number}', _pin(timeline, media, item)))
                 if (turning := flat_title_rotation(item, timeline.format.fps)) is not None:
                     items[-1]['rotation'] = turning
+                from app.services.title3d import is_3d
+                if timeline.shutter_blur and not is_3d(item) and not item.knockout and not items[-1].get('title_surface') and not items[-1].get('around'):
+                    items[-1]['shutter'] = [1] * items[-1]['frames']  # Flat titles and graphics; 3D and knockout ones keep sharp.
             continue
         clips = sorted((clip for clip in layer.items if clip.enabled), key=lambda clip: clip.start)
         halves = _halves(clips, fps)
@@ -712,6 +715,10 @@ def plan(timeline: Timeline, media: Callable[[int], MediaFacts], output: Path, b
                 divider = dividers[clip.id]
                 offset = (round(divider.start * fps) - (first - head)) / fps
                 items[-1]['split_left'] = [math.floor(timeline.format.width * split_at(divider.graphic, k / fps - offset, fps) + .5) for k in range(base + head + tail)]
+            if timeline.shutter_blur and layer.blend in (None, 'normal') and layer.id not in BRAND_LAYER_IDS and not (clip.composite and clip.composite.wrap):
+                # Not while a transition draws the clip (its first and last frames that cross the next or last clip).
+                count = base + head + tail
+                items[-1]['shutter'] = [0 if k < 2 * head or k >= count - 2 * tail else 1 for k in range(count)]
             if head:
                 items[-1]['transition'] = _transition(clip.transition_in, 2 * head, timeline.format.height, timeline.format.width)
     if brand_from is not None:

@@ -1111,6 +1111,10 @@ class Timeline(Strict):
     finish: Optional[Finish] = None
     lut: Optional[str] = Field(default=None, pattern=r'^[a-z0-9-]{1,64}$')
     lut_amount: float = Field(default=1, ge=0, le=1)
+    # Blur on fast moves: moving clips, titles and graphics are smeared over half a frame, as a film camera's 180° shutter does (gpu_render
+    # shutter_taps, playback.ts shutterTaps). Transitions, 3D titles, knockout titles and blend-mode layers keep sharp.
+    # Not a clip's own motion_blur (blur_service.py), which smears the movement inside its video.
+    shutter_blur: bool = False
 
     @model_validator(mode='after')
     def limits(self):
