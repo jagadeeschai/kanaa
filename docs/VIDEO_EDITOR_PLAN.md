@@ -804,6 +804,24 @@ A Studio tile, **Quick videos**, opens seven short vertical (1080×1920) templat
 - Checked with Check the video on 21 versions plus a Tamil one: nothing small, nothing off the frame, no words touching. Before and after's divider line runs under its words on purpose, so the check lists it as covering them.
 - Limits: the frames were checked as still pictures with stand-in photos, not as a full export of real photos. Width estimates are close but not measured per font, so an unusual word may still be wrapped by Kanaa onto one more line.
 
+## Introduce a person (December 2026)
+
+Films introduce a character by holding on them while the world around them loses its colour, with their name beside them. In Kanaa: select a video on the main track, open the Cinematic tab, choose a numbered person (`useFoundInClip`, the same finder as Who stays), type a name and, optionally, what they do, and press Introduce at the playhead.
+
+`frontend/src/timeline/introduce.ts` (`introducePerson`) builds it from parts Kanaa already draws, so nothing new is needed in the schema, the preview or the GPU engine:
+- `freezeFrame` holds the moment for 2, 3 or 4 seconds on the main track and moves the rest later. That still is turned grey (saturation 0, a little darker) or dark (brightness ×0.45, saturation ×0.6).
+- A layer above holds the same still in its own colour, with opacity keys 1 → 0 over the first 0.4 s and back to 1 over the last 0.4 s, so the colour drains and returns.
+- Above that, the same still with `cutout: 'remove'` and `cutout_pick {kind: 'people', ids: [person]}` keeps only that person, in colour.
+- All three share a scale key that eases in by 6% over the hold.
+- The Name card title template carries the name and role, on the side away from the person (from the finder's `centre`), sliding in from that side.
+
+Checked: `tests/introduce.test.mjs` (the layers and keys, the refusals, and `gpu_render.unsupported()` accepting it), and a 1080p GPU export of a phone clip from a toy shop (66 s, including the person masks) next to the editor's preview at the same moment. They matched: only the woman stayed in colour, and the boy beside her went grey with the rest.
+
+Limits:
+- It uses two more video layers (the limit is 8).
+- The person's mask comes from the moving clip's mask at the held moment, so a person half hidden at that moment is cut out half hidden.
+- The title does not follow the person; it is placed once from their centre.
+
 ## Blur on fast moves (December 2026)
 
 Project settings → Colour & finish → **Blur on fast moves** (`Timeline.shutter_blur`, off by default). Anything Kanaa moves fast (a slide, zoom, spin, keyframed move or entrance of a clip, overlay, title or graphic) is drawn several times across half of each frame and averaged, as a film camera's 180° shutter would see it. It is not a clip's own Motion blur look (`blur_service.py`), which smears the movement inside the video.

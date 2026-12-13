@@ -112,6 +112,7 @@ How it behaves:
 
 **Timing:**
 - Speed, speed ramps, freeze frame and reverse.
+- Introduce a person: the moment holds, everyone else drains to grey or shadow, and their name and role slide in beside them (clip panel → Cinematic).
 - Smooth slow motion (made copy).
 
 **Camera moves:**

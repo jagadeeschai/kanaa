@@ -1348,4 +1348,7 @@ export const TAMIL: Record<string, string> = {
   // Motion blur.
   'Blur on fast moves': 'வேக அசைவில் மங்கல்', 'Blur fast moves': 'வேக அசைவுகளை மங்கச்செய்', 'Fast moves smear as they do through a film camera\'s shutter.': 'வேகமான அசைவுகள் திரைப்படக் கேமராவின் ஷட்டரில் போல் சற்று மங்கும்.',
   'Clips, titles and graphics that Kanaa moves. Still ones stay sharp.': 'கனா நகர்த்தும் கிளிப்புகள், தலைப்புகள், வரைபடங்கள். அசையாதவை தெளிவாக இருக்கும்.',
+  'Introduce a person': 'ஒருவரை அறிமுகப்படுத்து', 'Who to introduce': 'யாரை அறிமுகப்படுத்த', 'What they do (optional)': 'அவர் யார் / என்ன செய்கிறார் (விருப்பம்)', 'Hold for': 'நிறுத்தும் நேரம்', 'Everyone else': 'மற்ற அனைவரும்', 'Grey': 'சாம்பல்', 'Introduce at the playhead': 'இந்த இடத்தில் அறிமுகப்படுத்து', 'Finding each person…': 'ஒவ்வொருவரையும் கண்டறிகிறது…',
+  'Move the playhead onto this clip, to the moment to hold.': 'நிறுத்த வேண்டிய கணத்துக்கு, இந்தக் கிளிப்பின் மேல் நேரக்குறியை நகர்த்துங்கள்.', 'Move the playhead onto a video on the main track.': 'முதன்மைத் தடத்திலுள்ள ஒரு காணொளியின் மேல் நேரக்குறியை நகர்த்துங்கள்.', 'Introduce works on videos, where Kanaa can follow each person.': 'அறிமுகம் காணொளிகளில் மட்டும்; அங்கேதான் கனா ஒவ்வொருவரையும் பின்தொடர முடியும்.',
+  'The moment holds, everyone else fades to grey, and their name slides in beside them.': 'கணம் நின்று, மற்ற அனைவரும் சாம்பலாக மங்க, அவர் பெயர் அருகே வழுக்கி வரும்.',
 };
