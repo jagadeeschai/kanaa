@@ -37,6 +37,7 @@ struct Item: Decodable {
     let sprites: Sprites?  // A diagram laid from small sprites per state (diagram_graphics.sprite_sheet); `shown` picks the state.
     let strokes: Strokes?  // Arrows, circles, boxes, callouts, spotlights, outlines and icons as shapes per state (stroke_graphics.plan).
     let bars: MusicBars?
+    let cinemaBars: [Int]?  // An adjustment span's cinema bars: each bar's height in pixels per frame.
     let particles: [[Double]]?  // Per frame [mode, progress]: 1 particle-form, 2 magic, 3 write-on (particle_frames).
     let titleSurface: TitleSurface?
     let colour: Colour?
@@ -2602,6 +2603,12 @@ func drawFrame(_ f: Int) {
         if item.kind == "grade" {
             // An adjustment span (adjust_layer.py): everything drawn so far, graded, laid back over itself as strongly as it shows now.
             if k >= 0, k < item.frames, item.opacity[k] > 0.0005 { frame = weighted(graded(frame, item), item.opacity[k]).composited(over: frame) }
+            // Its cinema bars (adjust_layer.bar_height): black strips this many pixels tall at the top and bottom.
+            if k >= 0, k < item.frames, let bars = item.cinemaBars, bars[k] > 0 {
+                let bar = CGFloat(bars[k]), black = CIImage(color: CIColor(red: 0, green: 0, blue: 0))
+                frame = black.cropped(to: CGRect(x: 0, y: CGFloat(H) - bar, width: CGFloat(W), height: bar))
+                    .composited(over: black.cropped(to: CGRect(x: 0, y: 0, width: CGFloat(W), height: bar))).composited(over: frame)
+            }
             continue
         }
         guard k >= 0, k < item.frames, !givesWay(index, f) else { continue }

@@ -104,7 +104,7 @@ export type CaptionLook = { style: 'outline' | 'shadow' | 'band'; position: 'top
 export type CaptionLayer = CaptionLook & { id: string; kind: 'captions'; shared_images?:boolean; name?: string; /** false: stays put when the main track is edited. */ ripple?: boolean; hidden?: boolean; muted?: boolean; locked?: boolean; items: Caption[] };
 export const DEFAULT_CAPTION_LOOK: CaptionLook = { style: 'outline', position: 'bottom', color: '#ffffff', highlight: '#ffd400', size: 48 };
 /** A span of an adjustment layer: its look, colour and glow change everything below it, fading in and out (adjust_layer.py). */
-export type AdjustItem = { id: string; name?: string; start: number; length: number; look?: LookName; adjust: Adjust; dreamy_glow?: DreamyGlow | null; wheels?: ColourWheels | null; fade_in: number; fade_out: number };
+export type AdjustItem = { id: string; name?: string; start: number; length: number; look?: LookName; adjust: Adjust; dreamy_glow?: DreamyGlow | null; wheels?: ColourWheels | null; fade_in: number; fade_out: number; /** 2.39 bars sliding in and out with the span (adjust.ts cinemaBarHeight). */ cinema_bars?: boolean };
 export type AdjustLayer = { id: string; kind: 'adjust'; name?: string; /** false: stays put when the main track is edited. */ ripple?: boolean; hidden?: boolean; muted?: boolean; locked?: boolean; items: AdjustItem[] };
 export type TrackLayer = VideoLayer | TextLayer | CaptionLayer | BlurLayer | AdjustLayer | AudioLayer;
 export type TrackItem = TextItem | Caption | BlurBox | AdjustItem | Sound | Clip;

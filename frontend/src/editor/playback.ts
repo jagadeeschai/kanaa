@@ -13,9 +13,9 @@ import { blurGrid, BLUR_FEATHER, BLUR_REACH } from '../timeline/blur';
 import { rampShare, rampSpeed } from '../timeline/ramp';
 import { litWord } from '../timeline/captions';
 import { lutAtlasUrl } from '../api/client';
-import { REST_TRANSFORM, barShares, clipLength, duration, fittedSize, transitionHalf, type AdjustLayer, type BlurLayer, type Caption, type ShapeMask, type CaptionLayer, type Clip, type Sound, type TextItem, type TextLayer, type Timeline, type VideoLayer } from '../timeline/model';
+import { DEFAULT_ADJUST, REST_TRANSFORM, barShares, clipLength, duration, fittedSize, transitionHalf, type Adjust, type AdjustItem, type AdjustLayer, type BlurLayer, type Caption, type ShapeMask, type CaptionLayer, type Clip, type Sound, type TextItem, type TextLayer, type Timeline, type VideoLayer } from '../timeline/model';
 import { isBrandLayer } from '../timeline/brand';
-import { adjustStrength } from '../timeline/adjust';
+import { adjustStrength, cinemaBarHeight } from '../timeline/adjust';
 import { wheelVectors } from '../timeline/colourWheels';
 import { alphaBox, corners, DEFAULT_DEPTH_ANGLE, hexColour, homography, invert, is3d, layers, layerShade, pinFade, poseAt, trickBounds, type Box, type Matrix, type Point } from '../timeline/title3d';
 import { graphicState } from '../timeline/graphics';
@@ -1465,6 +1465,21 @@ export class PlaybackEngine {
     const span = layer.items.find((item) => this.time >= item.start && this.time < item.start + item.length);
     const strength = span ? adjustStrength(span, this.time) : 0;
     if (!span || strength <= 0) return;
+    this.drawGrade(span, strength);
+    // Its cinema bars, over the graded picture: black strips at the top and bottom (adjust_layer.bar_height).
+    const bar = cinemaBarHeight(span, this.time, this.timeline!.format, this.canvas.height);
+    if (bar > 0) {
+      const { gl } = this;
+      gl.enable(gl.SCISSOR_TEST);
+      gl.clearColor(0, 0, 0, 1);
+      for (const y of [0, this.canvas.height - bar]) { gl.scissor(0, y, this.canvas.width, bar); gl.clear(gl.COLOR_BUFFER_BIT); }
+      gl.disable(gl.SCISSOR_TEST);
+    }
+  }
+
+  private drawGrade(span: AdjustItem, strength: number) {
+    const plain = (span.look ?? 'none') === 'none' && !span.dreamy_glow && !span.wheels && (Object.keys(DEFAULT_ADJUST) as (keyof Adjust)[]).every((key) => key === 'rotation' || span.adjust[key] === DEFAULT_ADJUST[key]);
+    if (plain) return;  // Bars only: nothing to grade.
     const { gl } = this;
     this.adjustTexture ??= this.newTexture();
     gl.activeTexture(gl.TEXTURE0);

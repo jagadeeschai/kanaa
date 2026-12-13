@@ -2,7 +2,7 @@
 import { SlidersHorizontal } from 'lucide-react';
 import { useEditor } from '../state/EditorContext';
 import { ADJUST_PRESETS, findAdjust, updateAdjust, withPreset } from '../../timeline/adjust';
-import { DEFAULT_ADJUST, moveItem, trimText, type AdjustItem, type Adjust } from '../../timeline/model';
+import { barShare, DEFAULT_ADJUST, moveItem, trimText, type AdjustItem, type Adjust } from '../../timeline/model';
 import { ValueSlider, type TimeFieldProps } from '../controls';
 import { Timing, timingSummary } from '../Timing';
 import { Group, More, Panel } from '../layout';
@@ -16,6 +16,7 @@ export function AdjustInspector() {
   const span = findAdjust(timeline, selectedId)?.span;
   if (!span) return null;
   const fps = timeline.format.fps;
+  const wide = barShare(timeline.format) > 0;
   const set = (changes: Partial<AdjustItem>, group?: string) => change(updateAdjust(timeline, span.id, changes), group);
   const tone = (key: keyof Adjust) => (value: number, group?: string) => set({ adjust: { ...span.adjust, [key]: value } }, group);
   const timing: TimeFieldProps[] = [
@@ -26,8 +27,9 @@ export function AdjustInspector() {
   const preset = ADJUST_PRESETS.find((entry) => entry.label === span.name)?.id ?? null;
   return <Panel id="adjust" tabs={[{ id: 'look', label: 'Look', Icon: SlidersHorizontal }]}>
     <Group title="Timing" summary={timingSummary(timing)} keywords="when start length duration" help="timing-and-trimming"><Timing fields={timing}/></Group>
-    <Group title="Scene look" tab="look" startOpen keywords="adjustment layer whole scene grade warm cool night dreamy film" tip={t('Changes everything below it while it plays, then fades away.')}>
+    <Group title="Scene look" tab="look" startOpen keywords="adjustment layer whole scene grade warm cool night dreamy film cinema bars letterbox widescreen black bars moment" tip={t('Changes everything below it while it plays, then fades away.')}>
       <Chips label="One click" options={ADJUST_PRESETS.map(({ id, label }) => ({ id, label }))} value={preset} onPick={(id) => set(withPreset(span, ADJUST_PRESETS.find((entry) => entry.id === id)!))}/>
+      <label className="ed-check"><input type="checkbox" checked={Boolean(span.cinema_bars)} disabled={!wide} onChange={(event) => set({ cinema_bars: event.target.checked })}/><span>{t('Cinema bars')}<small>{t(wide ? 'Widescreen bars slide in as it fades in and away as it fades out.' : 'Bars show only on landscape and square videos.')}</small></span></label>
       <More>
         <Chips label="Look" options={LOOK_NAMES} value={span.look ?? 'none'} onPick={(look) => set({ look })}/>
         <ValueSlider label="Brightness" value={span.adjust.brightness} min={0.25} max={2} step={0.01} defaultValue={DEFAULT_ADJUST.brightness} unit="%" factor={100} onChange={tone('brightness')}/>

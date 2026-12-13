@@ -804,6 +804,31 @@ A Studio tile, **Quick videos**, opens seven short vertical (1080×1920) templat
 - Checked with Check the video on 21 versions plus a Tamil one: nothing small, nothing off the frame, no words touching. Before and after's divider line runs under its words on purpose, so the check lists it as covering them.
 - Limits: the frames were checked as still pictures with stand-in photos, not as a full export of real photos. Width estimates are close but not measured per font, so an unusual word may still be wrapped by Kanaa onto one more line.
 
+## Cinema bars for one scene (December 2026)
+
+Films often drop into widescreen for one moment. In Kanaa, a clip's Cinematic tab has **Add cinema bars to this clip**, and any adjustment span has a **Cinema bars** switch. One-click Cinema moment is a new adjustment preset: the bars, plus contrast ×1.06 and saturation ×0.94.
+
+`AdjustItem.cinema_bars`:
+- The bars are the Cinematic finish's 2.39 bars (`finish_service.bar_share`), so they appear on landscape and square frames only.
+- Each bar's height is `round(round(share·H) · s²(3 − 2s))`, where s is the span's own strength (its fade in and out). That is a smoothstep, so the bars ease in and out (`adjust_layer.bar_height`, `adjust.ts` `cinemaBarHeight`).
+- A clip's Cinema moment fades over 0.8 s each way.
+- The bars sit at the adjustment layer's place in the stack. They cover everything below, and titles above stay in front.
+
+How each path draws them:
+- **GPU engine:** the span's `grade` item carries `cinema_bars`, the pixel heights per frame. `gpu_render.swift` lays two black strips after the grade. A span with only bars grades nothing (its opacity is 0).
+- **ffmpeg export:** a black `color` source is overlaid at the top and bottom (`bar_filters`), with y worked out per frame from the same formula. The overlay is in RGB, because in yuv420 an odd-height bar lost a row.
+- **Preview:** `drawAdjust` clears two scissored rectangles.
+
+Checked: `tests/test_gpu_adjust.py` (`CinemaBars`, `CinemaBarsOnTheGpu`) and `tests/cinema-moment.test.mjs`.
+- The preview's heights equal the export's, frame by frame.
+- The GPU and ffmpeg exports match at 41–42 dB (worst frame), with a title over the bottom bar staying in front.
+- That comparison leaves out the two rows about a bar's edge. Where a bar is an odd number of rows tall, the two encoders share colour between row pairs differently across the hard edge, by about 30 levels on those two rows.
+- I also looked at the preview on the toy-shop clip.
+
+Limits:
+- Only black bars of the 2.39 shape.
+- None on upright videos. A 9:16 frame between 2.39 bars would be a thin strip.
+
 ## Introduce a person (December 2026)
 
 Films introduce a character by holding on them while the world around them loses its colour, with their name beside them. In Kanaa: select a video on the main track, open the Cinematic tab, choose a numbered person (`useFoundInClip`, the same finder as Who stays), type a name and, optionally, what they do, and press Introduce at the playhead.

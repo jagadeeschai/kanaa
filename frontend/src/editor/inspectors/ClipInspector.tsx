@@ -40,6 +40,7 @@ import { AudioPresets } from './AudioPresetsGroup';
 import { EffectPicker } from './EffectPicker';
 import { openPopout } from '../RemovePersonDialog';
 import { IntroduceGroup } from './IntroduceGroup';
+import { CinemaMomentGroup } from './CinemaMomentGroup';
 
 export type InspectorBindings = { onReframe: (() => void) | null; reframing: boolean; onMove: (move: MovePreset) => void; backgrounds: Photo[]; onBackground: (item: Photo) => void; logos: Photo[]; clipBrandMarks: { id: string; name: string }[]; onClipBrand: (item: Photo) => void; onRemoveClipBrand: (id: string) => void; clip: Clip; source?: PlaybackSource; onChange: (changes: Partial<Clip>, group?: string) => void; canDetach: boolean; onDetach: () => void; follow: React.ReactNode; isMain: boolean; copyReady: boolean; onLayout: (layout: 'side' | 'stack') => void; picking: boolean; onPick: () => void; timing: TimeFieldProps[]; overlay: VideoLayer | null; onLayer: (changes: Partial<VideoLayer>) => void; closesWithTransition: boolean; onShowEnter: () => void; onShowExit: () => void };
 
@@ -284,6 +285,7 @@ export function Inspector() {
       tip="Every cinematic look in one place: switch looks on, pick presets, fine-tune, see a still preview, then Apply looks.">
       <CinematicPanel clip={clip}/></Group>}
     {isMain && source?.kind === 'video' && clip.freeze == null && !clip.freeze3d && <IntroduceGroup clip={clip}/>}
+    {isMain && <CinemaMomentGroup clip={clip}/>}
     <Group title="Animation" tab="motion" startOpen changed={Boolean(clip.enter || clip.exit)} keywords="animation entrance exit enter fade slide" tip="How the clip appears and leaves." help="animations-and-moves">
     {transition?.kind==='split' && <SplitOptions value={transition} onChange={(transition_in)=>onChange({transition_in})}/>}
     {transition && <p className="ed-tip">This clip opens with a {transition.kind} transition — set in the Transitions tab.</p>}

@@ -625,13 +625,17 @@ def plan(timeline: Timeline, media: Callable[[int], MediaFacts], output: Path, b
             finish_at = len(items)
         if layer.kind == 'adjust':
             # A grade of everything drawn so far, faded as adjust_layer.strength says (the engine's "grade" items).
-            from app.services.adjust_layer import strength
+            # Cinema bars (adjust_layer.bar_height) are laid over it, frame by frame; a span with only bars grades nothing.
+            from app.services.adjust_layer import bar_height, grade_filters, strength
             for item in sorted(layer.items, key=lambda entry: entry.start):
                 first, count = round(item.start * fps), max(1, round(item.length * fps))
+                grades = bool(grade_filters(item))
                 items.append({'kind': 'grade', 'path': '', 'start': first, 'frames': count, 'source_in': 0, 'speed': 1, 'x': [], 'y': [], 'scale': [],
-                              'opacity': [round(strength(item, (first + k) / fps), 5) for k in range(count)],
+                              'opacity': [round(strength(item, (first + k) / fps), 5) if grades else 0 for k in range(count)],
                               'colour': colour_constants(item.adjust, item.look), 'wheels': wheel_vectors(item.wheels),
                               'glow': glow_constants(item.dreamy_glow, 1.0)})
+                if item.cinema_bars:
+                    items[-1]['cinema_bars'] = [bar_height(item, (first + k) / fps, timeline.format.width, timeline.format.height) for k in range(count)]
             continue
         if layer.kind=='captions':
             for number,item in enumerate(layer.items):

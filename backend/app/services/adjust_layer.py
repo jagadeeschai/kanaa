@@ -36,15 +36,44 @@ def strength(item: AdjustItem, t: float) -> float:
     return max(0.0, min(1.0, up, down))
 
 
-def add_adjust_layer(graph: list[str], layer: AdjustLayer, position: int, base: str) -> str:
+def bar_height(item: AdjustItem, t: float, width: int, height: int) -> int:
+    """Each cinema bar's height in pixels at time t: the 2.39 bars (wide and square frames only), eased in over the
+    span's fade in and out over its fade out (smoothstep of strength). Matches cinemaBarHeight in adjust.ts."""
+    if not item.cinema_bars:
+        return 0
+    from app.services.finish_service import bar_share
+    p = strength(item, t)
+    return round(round(bar_share(width, height) * height) * p * p * (3 - 2 * p))  # The full bar in whole pixels first, as bar_filters.
+
+
+def bar_filters(graph: list[str], item: AdjustItem, name: str, base: str, width: int, height: int, fps: float) -> str:
+    """The cinema bars over `base`: a black strip overlaid at the top and bottom, moved per frame as bar_height says."""
+    from app.services.finish_service import bar_share
+    full = round(bar_share(width, height) * height)
+    if not item.cinema_bars or full <= 0:
+        return base
+    end = item.start + item.length
+    fade_in, fade_out = min(item.fade_in, item.length / 2), min(item.fade_out, item.length / 2)
+    up = f'(t-{item.start:.6f})/{fade_in:.6f}' if fade_in > 0 else '1'
+    down = f'({end:.6f}-t)/{fade_out:.6f}' if fade_out > 0 else '1'
+    p = f'clip(min(min({up},{down}),1),0,1)'
+    shown = f'round({full}*{p}*{p}*(3-2*{p}))'
+    graph += [f'color=c=black:s={width}x{full}:r={fps},format=gbrap,split=2[{name}_bt][{name}_bb]',
+              f"[{base}][{name}_bt]overlay=x=0:y='{shown}-{full}':eval=frame:shortest=1:format=gbrp:enable='between(t,{item.start:.4f},{end:.4f})'[{name}_top]",
+              f"[{name}_top][{name}_bb]overlay=x=0:y='{height}-{shown}':eval=frame:shortest=1:format=gbrp:enable='between(t,{item.start:.4f},{end:.4f})'[{name}_bars]"]
+    return f'{name}_bars'
+
+
+def add_adjust_layer(graph: list[str], layer: AdjustLayer, position: int, base: str, width: int = 0, height: int = 0, fps: float = 30) -> str:
     for number, item in enumerate(sorted(layer.items, key=lambda entry: entry.start)):
-        grade = grade_filters(item)
-        if not grade:
-            continue
         name = f'adj{position}_{number}'
-        end = item.start + item.length
-        steps = ','.join([*grade, 'format=gbrap', *fade_filters(item)])
-        graph += [f'[{base}]split=2[{name}_keep][{name}_src]', f'[{name}_src]{steps}[{name}_fx]',
-                  f"[{name}_keep][{name}_fx]overlay=format=gbrp:eof_action=pass:enable='between(t,{item.start:.4f},{end:.4f})'[{name}_out]"]
-        base = f'{name}_out'
+        grade = grade_filters(item)
+        if grade:
+            end = item.start + item.length
+            steps = ','.join([*grade, 'format=gbrap', *fade_filters(item)])
+            graph += [f'[{base}]split=2[{name}_keep][{name}_src]', f'[{name}_src]{steps}[{name}_fx]',
+                      f"[{name}_keep][{name}_fx]overlay=format=gbrp:eof_action=pass:enable='between(t,{item.start:.4f},{end:.4f})'[{name}_out]"]
+            base = f'{name}_out'
+        if width and height:
+            base = bar_filters(graph, item, name, base, width, height, fps)
     return base

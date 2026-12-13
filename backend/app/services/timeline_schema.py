@@ -1043,6 +1043,7 @@ class AdjustItem(Strict):
     wheels: Optional[ColourWheels] = None
     fade_in: float = Field(default=0.5, ge=0, le=5)
     fade_out: float = Field(default=0.5, ge=0, le=5)
+    cinema_bars: bool = False  # 2.39 bars slide in over fade_in and out over fade_out, over everything below (adjust_layer.bar_height).
 
 
 class AdjustLayer(LayerBase):

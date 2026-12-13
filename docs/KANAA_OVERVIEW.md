@@ -113,6 +113,7 @@ How it behaves:
 **Timing:**
 - Speed, speed ramps, freeze frame and reverse.
 - Introduce a person: the moment holds, everyone else drains to grey or shadow, and their name and role slide in beside them (clip panel → Cinematic).
+- Cinema bars for one scene: widescreen bars slide in over a clip and away after it, on an adjustment span (clip panel → Cinematic, or Cinema bars on any adjustment span).
 - Smooth slow motion (made copy).
 
 **Camera moves:**
