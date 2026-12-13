@@ -691,7 +691,7 @@ class ExplainerGraphic(Strict):
     highlight_current: bool = True
     points: Optional[List[TimelinePoint]] = Field(default=None, min_length=2, max_length=8)
     timeline_vertical: bool = False
-    icon: Literal['pin', 'warning', 'tick', 'cross', 'question', 'star', 'heart', 'trend-up', 'trend-down', 'database', 'lock', 'shield', 'cloud', 'key', 'user', 'clock', 'server', 'layers', 'bolt', 'gear', 'chart', 'share', 'search', 'snowflake', 'globe', 'money', 'code', 'table', 'warehouse', 'stream', 'task', 'pipe', 'stage', 'bucket', 'queue', 'api', 'function', 'container', 'ai', 'dashboard', 'laptop', 'file', 'network', 'sync', 'firewall', 'mobile', 'mail'] = 'pin'
+    icon: Literal['bag','tag','calendar','plate','record','headphones','quote','scoreboard','trophy', 'pin', 'warning', 'tick', 'cross', 'question', 'star', 'heart', 'trend-up', 'trend-down', 'database', 'lock', 'shield', 'cloud', 'key', 'user', 'clock', 'server', 'layers', 'bolt', 'gear', 'chart', 'share', 'search', 'snowflake', 'globe', 'money', 'code', 'table', 'warehouse', 'stream', 'task', 'pipe', 'stage', 'bucket', 'queue', 'api', 'function', 'container', 'ai', 'dashboard', 'laptop', 'file', 'network', 'sync', 'firewall', 'mobile', 'mail'] = 'pin'
     icon_badge: bool = False
     # Before / after split: the divider and labels are drawn here; `compare_clip` (an overlay clip) shows only to its right.
     compare_clip: Optional[str] = Field(default=None, min_length=1, max_length=64)

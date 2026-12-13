@@ -79,7 +79,7 @@ class SequenceGraphics(unittest.TestCase):
             hashes.add(pixels.tobytes()); ink=pixels[pixels[:,:,3]>240][:,:3]
             self.assertGreater(ink[:,0].mean(),220); self.assertLess(ink[:,1].mean(),80)
             early=np.asarray(render_icon(item,fmt,.3)); self.assertLess(np.count_nonzero(early[:,:,3]),np.count_nonzero(pixels[:,:,3]))
-        self.assertEqual(len(hashes),9)
+        self.assertEqual(len(hashes), len(ICONS))
 
     def test_timeline_marker_hits_each_point_exactly_when_label_appears(self):
         from app.services.timeline_graphics import marker, point_times, timeline_states, render_timeline_bar

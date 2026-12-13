@@ -1,0 +1,15 @@
+.everyday { margin: 24px 0; }
+.everyday h2 { font-size: 19px; margin-bottom: 14px; }
+.everyday-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(165px,1fr)); gap:10px; }
+.everyday-grid button { display:grid; gap:6px; text-align:left; color:inherit; padding:16px; border-radius:14px; border:1px solid color-mix(in srgb,currentColor 17%,transparent); background:color-mix(in srgb,currentColor 4%,transparent); }
+.everyday-grid button:hover { border-color:currentColor; }
+.everyday-grid svg { margin-bottom:8px; color:#a17bd8; }
+.everyday-grid span { font-size:12px; opacity:.78; }
+.everyday-form { display:grid; min-width:0; border:0; margin:0; padding:12px 2px; gap:14px; }
+.everyday-fields,.everyday-source,.everyday-looks { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.everyday-looks { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.everyday-looks button { padding:12px 4px; border-radius:9px; }
+.everyday-looks [aria-pressed=true] { outline:3px solid #9674da; outline-offset:2px; }
+.everyday-form label { display:grid; min-width:0; gap:5px; font-size:13px; }
+.everyday-form input { min-width:0; width:100%; color:inherit; background:transparent; padding:8px; border:1px solid #9997; border-radius:7px; }
+.everyday-form [role=alert] { color:#db6445; }

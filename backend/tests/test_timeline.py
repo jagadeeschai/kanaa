@@ -1093,6 +1093,17 @@ class Api(Clips):
         Image.new('RGB', (64, 64), (10, 20, 30)).save(picture, 'PNG')
         return self.client.post('/api/media', files={'file': (name, picture.getvalue())}).json()
 
+    def test_template_creation_saves_a_new_editable_recipe(self):
+        photo = self.add_media()
+        timeline = self.timeline_with(photo['id'])['recipe']
+        data = {'name': 'Offer', 'kind': 'edit', 'media_ids': [photo['id']], 'template_timeline': timeline}
+        project = self.client.post('/api/projects', json=data).json()
+        saved = self.client.get(f"/api/projects/{project['id']}").json()
+        self.assertEqual(saved['recipe'], timeline)
+        data['template_timeline'] = {'version': 99}
+        self.assertEqual(self.client.post('/api/projects', json=data).status_code, 422)
+        self.assertEqual(self.client.get(f"/api/projects/{project['id']}").json()['recipe'], timeline)
+
     def add_project(self, cover):
         video = shutil.copy(self.root / 'red.mp4', self.out / 'cover.mp4')
         with open(video, 'rb') as file:

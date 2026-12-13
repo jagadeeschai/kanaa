@@ -60,7 +60,7 @@ export type GraphicKind = 'arrow-straight' | 'arrow-curved' | 'circle' | 'box' |
 export type TechIcon = 'database' | 'lock' | 'shield' | 'cloud' | 'key' | 'user' | 'clock' | 'server' | 'layers' | 'bolt' | 'gear' | 'chart' | 'share' | 'search' | 'snowflake' | 'globe' | 'money' | 'code'
   | 'table' | 'warehouse' | 'stream' | 'task' | 'pipe' | 'stage' | 'bucket' | 'queue' | 'api' | 'function' | 'container' | 'ai' | 'dashboard' | 'laptop' | 'file' | 'network' | 'sync' | 'firewall' | 'mobile' | 'mail'
   | 'agent' | 'llm' | 'tool' | 'memory' | 'vector-store' | 'retrieval' | 'mcp' | 'guardrail' | 'prompt' | 'orchestrator' | 'human-review' | 'evaluation' | 'embedding';
-export type GraphicIcon = 'pin' | 'warning' | 'tick' | 'cross' | 'question' | 'star' | 'heart' | 'trend-up' | 'trend-down' | TechIcon;
+export type GraphicIcon = 'bag' | 'tag' | 'calendar' | 'plate' | 'record' | 'headphones' | 'quote' | 'scoreboard' | 'trophy' | 'pin' | 'warning' | 'tick' | 'cross' | 'question' | 'star' | 'heart' | 'trend-up' | 'trend-down' | TechIcon;
 export type GraphicStyle = 'clean' | 'hand-drawn' | 'neon' | 'documentary' | 'dark-band' | 'bold-colour' | 'chalkboard' | 'whiteboard' | 'warm-paper' | 'cards';
 export type ChartRow = { label: string; value: number };
 /** Editable explainer artwork. Coordinates are frame shares, so preview and export use the same geometry. */

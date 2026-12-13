@@ -5,7 +5,7 @@ import { ValueSlider } from '../controls';
 import { More } from '../layout';
 import { Chips } from './parts';
 
-const ICONS: {id:GraphicIcon;label:string}[]=[{id:'pin',label:'Pin'},{id:'warning',label:'Warning'},{id:'tick',label:'Tick'},{id:'cross',label:'Cross'},{id:'question',label:'Question'},{id:'star',label:'Star'},{id:'heart',label:'Heart'},{id:'trend-up',label:'Trend up'},{id:'trend-down',label:'Trend down'}];
+const ICONS: {id:GraphicIcon;label:string}[]=[{id:'bag',label:'Bag'},{id:'tag',label:'Tag'},{id:'calendar',label:'Calendar'},{id:'plate',label:'Plate'},{id:'record',label:'Record'},{id:'headphones',label:'Headphones'},{id:'quote',label:'Quote'},{id:'scoreboard',label:'Scoreboard'},{id:'trophy',label:'Trophy'},{id:'pin',label:'Pin'},{id:'warning',label:'Warning'},{id:'tick',label:'Tick'},{id:'cross',label:'Cross'},{id:'question',label:'Question'},{id:'star',label:'Star'},{id:'heart',label:'Heart'},{id:'trend-up',label:'Trend up'},{id:'trend-down',label:'Trend down'}];
 export function IconGraphicFields({text,onChange}:{text:TextItem;onChange:(changes:Partial<TextItem>,group?:string)=>void}) {
   const graphic=text.graphic!, {timeline:{format}}=useEditor();
   return <><Chips label="Icon" options={ICONS} value={graphic.icon ?? 'pin'} onPick={(icon)=>onChange({graphic:{...graphic,icon}})}/>

@@ -3,7 +3,7 @@ import math
 from PIL import Image, ImageDraw
 from app.services.chart_graphics import _frame, _partial, _smooth
 
-ICONS = ('pin','warning','tick','cross','question','star','heart','trend-up','trend-down')
+ICONS = ('pin','warning','tick','cross','question','star','heart','trend-up','trend-down','bag','tag','calendar','plate','record','headphones','quote','scoreboard','trophy')
 # For diagram boxes and explainers about software: what a box is, at a glance.
 TECH = ('database','lock','shield','cloud','key','user','clock','server','layers','bolt','gear','chart','share','search','snowflake','globe','money','code',
         'table','warehouse','stream','task','pipe','stage','bucket','queue','api','function','container','ai','dashboard','laptop','file','network','sync','firewall','mobile','mail',
@@ -16,6 +16,25 @@ def arc(cx,cy,rx,ry,start,end,count=48):
 
 
 def paths(kind):
+    if kind == 'bag':
+        return [_box(.2,.33,.8,.82), arc(.5,.34,.14,.18,180,360)]
+    if kind == 'tag':
+        return [[(.16,.18),(.52,.18),(.86,.52),(.52,.86),(.16,.5),(.16,.18)], arc(.34,.34,.045,.045,0,360)]
+    if kind == 'calendar':
+        return [_box(.17,.24,.83,.8),[(.17,.42),(.83,.42)],[(.34,.15),(.34,.3)],[(.66,.15),(.66,.3)],[(.36,.59),(.46,.68),(.65,.51)]]
+    if kind == 'plate':
+        return [arc(.5,.5,.34,.34,0,360),arc(.5,.5,.21,.21,0,360)]
+    if kind == 'record':
+        return [arc(.5,.5,.35,.35,0,360),arc(.5,.5,.1,.1,0,360),arc(.5,.5,.24,.24,190,265),arc(.5,.5,.24,.24,10,85)]
+    if kind == 'headphones':
+        return [arc(.5,.51,.33,.34,180,360),_box(.17,.51,.31,.78),_box(.69,.51,.83,.78)]
+    if kind == 'quote':
+        return [arc(x,.45,.12,.12,20,370)+[(x-.09,.72)] for x in (.32,.68)]
+    if kind == 'scoreboard':
+        return [_box(.13,.25,.87,.75),[(.5,.25),(.5,.75)],[(.26,.46),(.32,.4),(.32,.6)],_box(.62,.4,.74,.6)]
+    if kind == 'trophy':
+        return [[(.28,.2),(.72,.2)]+arc(.5,.39,.22,.21,0,180)+[(.28,.2)],[(.5,.6),(.5,.8)],[(.33,.8),(.67,.8)],[(.28,.26),(.14,.26),(.2,.44),(.3,.47)],[(.72,.26),(.86,.26),(.8,.44),(.7,.47)]]
+
     if kind == 'tick': return [[(.18,.52),(.4,.75),(.82,.25)]]
     if kind == 'cross': return [[(.24,.24),(.76,.76)],[(.76,.24),(.24,.76)]]
     if kind == 'warning': return [[(.5,.16),(.87,.8),(.13,.8),(.5,.16)],[(.5,.37),(.5,.57)],[(.5,.68),(.5,.69)]]

@@ -274,6 +274,7 @@ def download(identifier: int):
 
 
 class ProjectCreate(BaseModel):
+    template_timeline: dict | None = None
     name: str = Field(min_length=1, max_length=120)
     kind: Literal['edit', 'lyric']
     media_id: int | None = None
@@ -373,6 +374,17 @@ def create_video_project(data: ProjectCreate):
     """A blank video project, or one that starts with the chosen videos and photos in order."""
     ids = list(dict.fromkeys(data.media_ids or ([data.media_id] if data.media_id is not None else [])))
     recipe = starting_timeline(ids)
+    if data.template_timeline is not None:
+        from app.services.timeline_schema import Timeline
+        from app.services.gpu_render import unsupported
+        from app.api.timeline_routes import media_facts
+        try:
+            timeline = Timeline.model_validate(data.template_timeline)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        if unsupported(timeline, media_facts):
+            raise HTTPException(422, 'This template needs a supported GPU animation.')
+        recipe = data.template_timeline
     primary = ids[0] if ids else blank_canvas()
     with get_connection() as conn:
         cursor = conn.execute('INSERT INTO projects(name,kind,media_id,recipe,gpu_required) VALUES(?,?,?,?,1)', (data.name.strip(), 'edit', primary, json.dumps(recipe)))
