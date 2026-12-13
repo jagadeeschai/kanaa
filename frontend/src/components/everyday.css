@@ -1,5 +1,7 @@
-.everyday { margin: 24px 0; }
-.everyday h2 { font-size: 19px; margin-bottom: 14px; }
+.everyday-intro { margin: 4px 0 16px; color: var(--muted); font-size: 13px; }
+.everyday-top { display:flex; flex-wrap:wrap; gap:8px; }
+.everyday-top button { display:inline-flex; align-items:center; gap:6px; }
+.everyday-form output { font-variant-numeric: tabular-nums; }
 .everyday-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(165px,1fr)); gap:10px; }
 .everyday-grid button { display:grid; gap:6px; text-align:left; color:inherit; padding:16px; border-radius:14px; border:1px solid color-mix(in srgb,currentColor 17%,transparent); background:color-mix(in srgb,currentColor 4%,transparent); }
 .everyday-grid button:hover { border-color:currentColor; }

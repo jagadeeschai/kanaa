@@ -146,6 +146,8 @@ How it behaves:
 
 **Story templates:** seven stories of named moments, in English and Tamil. Kanaa picks the best stretch of each clip (steady, sharp, faces, movement).
 
+**Quick videos** (a Studio tile): seven 15-second vertical videos filled from a form: a shop offer, an event invitation, a before and after, the menu of the day, a song release teaser (20 s), a customer review and a match-day result, each in three colour styles. Words are wrapped to stay large on a phone, pictures fill the tall frame, and the result opens as an ordinary project (`timeline/everyday.ts`, `components/Everyday.tsx`).
+
 **Special effects:** eight effects drawn in code, laid on a Screen-blended Effects layer.
 
 ### People and objects (Apple Vision)

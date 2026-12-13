@@ -792,3 +792,15 @@ Limits:
   - narration's caption lines, where each word is placed by its letters, so those times are close rather than exact.
 - `set_layer`: hide, lock, mute or rename a layer, undoable.
 - `contact_sheet`: up to 16 moments, rendered as they export, in one labelled picture. Takes about 1.2 s a moment.
+
+## Quick videos: everyday templates (December 2026)
+
+A Studio tile, **Quick videos**, opens seven short vertical (1080×1920) templates: Shop offer, Event invitation, Before and after, Menu of the day, Song release teaser, Customer review and Match-day result, each in Warm paper, Bright storefront or Minimal white. A form takes the words (English or Tamil), the pictures and an optional logo and music; `buildEveryday` (`frontend/src/timeline/everyday.ts`) writes an ordinary version 2 timeline, and `POST /api/projects` with `template_timeline` saves it after checking it against the schema and `gpu_render.unsupported()`. Make another like this brings back the last brief for that template (saved by template id).
+
+- **Words that read on a phone.** At text size s a capital is about 1.1·s pixels tall on a 1080-wide frame, so details stay at 40 to 44 and headlines at 48 to 64. Longer words are wrapped onto two or three lines at the most even word break (a quote onto four), breaking after a separator such as · first, rather than shrunk; widths are estimated from Kanaa's own drawing (Tamil 1.05·s a letter, Latin about 0.86·s) and kept under the 800 pixels at which Kanaa would wrap a band line itself. Each detail sits under its headline from the band heights (37 + 2.28·s·lines pixels).
+- **Pictures fill the frame** (`fillScale`), cropping a landscape photo's sides. The song teaser keeps the whole cover art over a darkened copy of it that fills the frame.
+- **No part repeats a field** another part already shows (the shop name, the venue, the score).
+- Icons drawn for it: bag, tag, calendar, plate (with a fork and knife), record, headphones, quote (a speech bubble), scoreboard and trophy.
+- Checked with Check the video on 21 versions plus a Tamil one: nothing small, nothing off the frame, no words touching. Before and after's divider line runs under its words on purpose, so the check lists it as covering them.
+- Limits: the frames were checked as still pictures with stand-in photos, not as a full export of real photos. Width estimates are close but not measured per font, so an unusual word may still be wrapped by Kanaa onto one more line.
+

@@ -5,12 +5,13 @@ import { templates } from '../../src/timeline/everyday';
 import * as client from '../../src/api/client';
 
 it('reuses the saved offer and submits an independent editable project', async () => {
-  const saved = {index:0,fields:['Bakery','Cake','₹100','Friday','Call us'],media:[1],logo:2,look:'Minimal white',tamil:true};
-  localStorage.setItem('kanaa.everyday.v1.0', JSON.stringify(saved));
-  vi.spyOn(client,'getPhoto').mockImplementation(async id=>({id,media_type:'image'} as any));
+  const saved = {template:'shop',fields:['Bakery','Cake','₹100','Friday','Call us'],media:[1],logo:2,look:'Minimal white',tamil:true};
+  localStorage.setItem('kanaa.everyday.v2.shop', JSON.stringify(saved));
+  vi.spyOn(client,'getPhoto').mockImplementation(async id=>({id,media_type:'image',width:1080,height:1920} as any));
   const create = vi.spyOn(client,'requestJson').mockResolvedValue({id:123});
   const created=vi.fn();
   render(<Everyday media={[]} created={created}/>);
+  fireEvent.click(screen.getByText('Quick videos'));
   for(const spec of templates) expect(screen.getByText(spec.name)).toBeTruthy();
   fireEvent.click(screen.getByText('Shop offer'));
   fireEvent.click(screen.getByText('Make another like this'));
