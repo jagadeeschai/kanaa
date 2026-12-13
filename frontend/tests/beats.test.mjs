@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { beatSound, cutToBeats, timelineBeats } from '../src/timeline/beats.ts';
+import { beatSound, cutToBeats, timelineBeats, titlesOnBeats } from '../src/timeline/beats.ts';
 import { addSound, emptyTimeline, insertClip, mainLayer, newClip, clipLength } from '../src/timeline/model.ts';
 
 const video = { media_id: 1, media_type: 'video', duration: 10 };
@@ -53,4 +53,20 @@ test('the beat song is the longest song with its own file', () => {
   t = addSound(t, song({ id: 'long', start: 6, out: 40 }), 'l2');
   t = addSound(t, { ...song({ id: 'clip-sound', out: 90 }), asset_id: undefined, media_id: 1 }, 'l3');
   assert.equal(beatSound(t).id, 'long');
+});
+
+test('titles start on the nearest beat within half a second; sung lines, far titles and locked layers stay', () => {
+  const title = (id, start, extra = {}) => ({ id, start, length: 2, text: id, ...extra });
+  const timeline = { version: 2, format: { width: 1920, height: 1080, fps: 30 }, layers: [
+    { id: 'main', kind: 'video', name: 'Main', items: [] },
+    { id: 'words', kind: 'text', name: 'Text', items: [title('near', 1.2), title('on', 2), title('far', 5.1), title('sung', 1.1, { karaoke: { color: '#fff', words: [0] } })] },
+    { id: 'kept', kind: 'text', name: 'Locked', locked: true, items: [title('locked', 1.2)] },
+    { id: 'lyric-titles', kind: 'text', name: 'Lyrics', items: [title('lyric', 1.2)] }] };
+  const beats = [0, 1, 1.5, 2, 2.5, 4.5];
+  const { timeline: moved, moved: count } = titlesOnBeats(timeline, beats);
+  assert.equal(count, 1);
+  const starts = Object.fromEntries(moved.layers.flatMap((layer) => (layer.kind === 'text' ? layer.items.map((item) => [item.id, [item.start, item.length]]) : [])));
+  assert.deepEqual(starts, { near: [1, 2], on: [2, 2], far: [5.1, 2], sung: [1.1, 2], locked: [1.2, 2], lyric: [1.2, 2] });
+  assert.equal(titlesOnBeats(timeline, []).moved, 0);
+  assert.equal(titlesOnBeats(moved, beats).timeline, moved);  // Nothing left to move: the same timeline back.
 });

@@ -1354,4 +1354,8 @@ export const TAMIL: Record<string, string> = {
   'Cinema bars': 'திரைப்படப் பட்டைகள்', 'Cinema moment': 'திரைப்படக் கணம்', 'Cinema bars for this scene': 'இந்தக் காட்சிக்குத் திரைப்படப் பட்டைகள்', 'Add cinema bars to this clip': 'இந்தக் கிளிப்புக்குத் திரைப்படப் பட்டைகள் சேர்', 'Change the bars': 'பட்டைகளை மாற்று',
   'Widescreen bars slide in as it fades in and away as it fades out.': 'இது மெல்லத் தோன்றும்போது அகலத்திரைப் பட்டைகள் வழுக்கி வந்து, மறையும்போது விலகும்.', 'Bars show only on landscape and square videos.': 'கிடைமட்ட, சதுர வீடியோக்களில் மட்டுமே பட்டைகள் தெரியும்.',
   'Widescreen bars slide in for this clip and away after it; titles above stay over them.': 'இந்தக் கிளிப்புக்கு அகலத்திரைப் பட்டைகள் வழுக்கி வந்து பின் விலகும்; மேலுள்ள தலைப்புகள் அவற்றின் மேல் தெரியும்.',
+  'Titles on the beat': 'தாளத்தில் தலைப்புகள்', 'Move titles to the beat': 'தலைப்புகளைத் தாளத்துக்கு நகர்த்து', 'Add a song first. The titles follow its beat.': 'முதலில் ஒரு பாடலைச் சேருங்கள். தலைப்புகள் அதன் தாளத்தைப் பின்பற்றும்.',
+  'title now starts on the beat. ⌘Z undoes it.': 'தலைப்பு இப்போது தாளத்தில் தொடங்குகிறது. ⌘Z மாற்றத்தைத் திரும்பப் பெறும்.', 'titles now start on the beat. ⌘Z undoes it.': 'தலைப்புகள் இப்போது தாளத்தில் தொடங்குகின்றன. ⌘Z மாற்றத்தைத் திரும்பப் பெறும்.',
+  'Your titles already start on the beat, or none is near one.': 'உங்கள் தலைப்புகள் ஏற்கெனவே தாளத்தில் உள்ளன, அல்லது எதுவும் தாளத்துக்கு அருகில் இல்லை.',
+  "Each title starts on the song's nearest beat (within half a second), so words land with the music. Dragged items snap to beats too.": 'ஒவ்வொரு தலைப்பும் பாடலின் அருகிலுள்ள தாளத்தில் (அரை வினாடிக்குள்) தொடங்கும், அதனால் சொற்கள் இசையுடன் சேர்ந்து வரும். இழுத்து வைப்பவையும் தாளத்தில் ஒட்டும்.',
 };

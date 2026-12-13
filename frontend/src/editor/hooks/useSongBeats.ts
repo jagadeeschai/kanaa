@@ -4,8 +4,8 @@ import { getSongBeats } from '../../api/client';
 import { beatSound, timelineBeats } from '../../timeline/beats';
 import type { Timeline } from '../../timeline/model';
 
-export function useSongBeats(timeline: Timeline) {
-  const song = beatSound(timeline);
+export function useSongBeats(timeline: Timeline | null) {
+  const song = timeline ? beatSound(timeline) : null;
   const [beats, setBeats] = useState<number[] | null>(null);
   useEffect(() => {
     let live = true;

@@ -568,6 +568,20 @@ Everything here was tested with generated clips on Linux only. None of it has me
 ### Cut to the beat (done)
 `timeline/beats.ts`: each main-track clip ends on the nearest beat of the longest song (beats from `beat_service.py`). Clips may grow up to their source's end or shrink to 0.5 s. With a 120 bpm click track the cuts landed about 0.03 s before each beat (under a frame).
 
+### Titles on the beat, and snapping to beats (December 2026)
+`titlesOnBeats` (`timeline/beats.ts`) moves each title's start to the song's nearest beat when one is within 0.5 s, keeping its length. The button is in the Audio tab under Cut to the beat (`editor/TitlesOnBeat.tsx`). Some titles are never moved: karaoke lines, the lyric screen's own layers (`lyric-titles`, `lyric-next-lines`), and anything on a hidden or locked layer.
+
+While a song is on the timeline, `TimelineView` fetches its beats (`useSongBeats`). Moving or trimming any item then snaps to them as well as to edges and the playhead, with the same dashed snap line, and N still turns snapping off. Two things don't snap to beats:
+- the playhead, which would stick to every beat;
+- the song itself, whose beats move with it.
+
+Checked with a 120 bpm click track in a throwaway project:
+- the beat finder put beats about 0.48 s apart, starting at 0.476;
+- the button moved two titles from 2.049 to 1.974 and from 6.3 to 6.478;
+- a title dragged by about half a second landed exactly on the beat at 2.473.
+
+This is editing only; nothing changes in the export.
+
 ### Push in towards faces (done)
 `focus_service.py` finds the main faces in a photo or a video frame with YuNet; `presets.applyMove` zooms about that point, so the face stays put while the picture grows, and themes do the same for photos. It never downloads the face finder: until Blur faces (or a feature that asks) has fetched it, moves aim at the middle as before. **Not yet proven:** real photos of people.
 

@@ -9,6 +9,7 @@ import NarratePanel from '../../NarratePanel';
 import DocumentarySoundPanel from '../../DocumentarySoundPanel';
 import LyricSectionsPanel from '../../LyricSectionsPanel';
 import SectionLightsPanel from '../../SectionLightsPanel';
+import TitlesOnBeat from '../../TitlesOnBeat';
 import { lyricLines } from '../../../timeline/song-sections';
 import { SubTabs, useSubTab } from './SubTabs';
 
@@ -44,6 +45,7 @@ export function AudioTabSection1() {
           {!layout.simple && <section className="ed-add" aria-label="Cut to the beat"><h3 className="ed-sub">Cut to the beat</h3><p className="ed-tip">Each clip on the main track ends on the song's nearest beat, so cuts land with the music.</p>
             <button className="ed-button wide" disabled={!total || beatBusy || Boolean(timeline && mainLayer(timeline).locked)} onClick={() => { void cutClipsToBeat(); }}>{beatBusy ? <LoaderCircle className="spin" size={14}/> : <AudioLines size={14}/>}{beatBusy ? 'Listening for the beat…' : 'Cut clips to the beat'}</button>
             {beatNote && <p className="ed-tip" role="status">{beatNote}</p>}</section>}
+          {!layout.simple && timeline && <TitlesOnBeat/>}
           </>}
           {part === 'lyrics' && <>
           <LyricSectionsPanel/>

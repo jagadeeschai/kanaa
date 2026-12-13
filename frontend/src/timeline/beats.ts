@@ -52,3 +52,26 @@ export function cutToBeats(timeline: Timeline, beats: number[], source: (mediaId
   });
   return { timeline: { ...timeline, layers: timeline.layers.map((layer) => (layer === main ? { ...main, items: clips } : layer)) }, changed };
 }
+
+/** The lyric screen's own text layers: their lines are timed to the singing, so beats never move them. */
+const SUNG_LAYERS = new Set(['lyric-titles', 'lyric-next-lines']);
+const BEAT_REACH = 0.5;  // At most this far (seconds) a title moves to meet a beat.
+
+/** Titles on the beat: each title (and graphic) starts on its nearest beat, within half a second, keeping its length.
+ *  Lyric lines, sung (karaoke) lines, and hidden or locked layers stay as they are. Returns how many moved. */
+export function titlesOnBeats(timeline: Timeline, beats: number[]): { timeline: Timeline; moved: number } {
+  if (!beats.length) return { timeline, moved: 0 };
+  let moved = 0;
+  const layers = timeline.layers.map((layer) => {
+    if (layer.kind !== 'text' || layer.hidden || layer.locked || SUNG_LAYERS.has(layer.id)) return layer;
+    const items = layer.items.map((text) => {
+      if (text.karaoke) return text;
+      const beat = beats.reduce((best, at) => (Math.abs(at - text.start) < Math.abs(best - text.start) ? at : best), beats[0]);
+      if (Math.abs(beat - text.start) > BEAT_REACH || Math.abs(beat - text.start) < 1e-3 || beat < 0) return text;
+      moved += 1;
+      return { ...text, start: Math.round(beat * 1000) / 1000 };
+    });
+    return { ...layer, items };
+  });
+  return { timeline: moved ? { ...timeline, layers } : timeline, moved };
+}

@@ -238,7 +238,7 @@ How it behaves:
 - Ducking under speech, and loudness evened out.
 - Lower music under a selected passage (−6 dB, with eased edges).
 - Your music library (the Music app's folder), sorted into moods.
-- Music cut to the beat, the beat pulse, and velocity edits.
+- Music cut to the beat, titles on the beat (and dragging snaps to beats), the beat pulse, and velocity edits.
 - Smooth loops by whole bars.
 
 **Sound effects:** whooshes and hits on transitions and titles, made by Kanaa or taken from the library.

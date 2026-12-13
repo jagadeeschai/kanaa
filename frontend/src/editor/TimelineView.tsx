@@ -7,6 +7,8 @@ import { isFollowed, keyTimes } from '../timeline/keyframes';
 import { collectInlineKeyframes, deleteInlineKeyframe, drawInlineKeyframes, hitTestInlineKeyframe, moveInlineKeyframe, type InlineKeyframeDot } from './InlineKeyframes';
 import { clipAt, dropHint, activeDrag, decodePayload, setActiveDrag, DRAG_TYPE, type DragPayload, type DropTarget } from '../timeline/drop';
 import { addAdjust, newAdjust } from '../timeline/adjust';
+import { beatSound } from '../timeline/beats';
+import { useSongBeats } from './hooks/useSongBeats';
 import { rollCut, slipClip } from '../timeline/trims';
 import { clipGuidesOn } from './clipGuides';
 import PacingStrip from './PacingStrip';
@@ -71,8 +73,9 @@ export default function TimelineView({ timeline, selectedId, zoom, theme, visual
   const snapLine = useRef<number | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
-  const props = useRef({ timeline, selectedId, selectedIds, zoom, visuals, soundPeaks, source, fileName, renaming, snapping });
-  props.current = { timeline, selectedId, selectedIds, zoom, visuals, soundPeaks, source, fileName, renaming, snapping };
+  const beats = useSongBeats(timeline).beats ?? [];  // The song's beats: dragged edges snap to them too, except the song's own.
+  const props = useRef({ timeline, selectedId, selectedIds, zoom, visuals, soundPeaks, source, fileName, renaming, snapping, beats });
+  props.current = { timeline, selectedId, selectedIds, zoom, visuals, soundPeaks, source, fileName, renaming, snapping, beats };
   const picked = (id: string) => id === props.current.selectedId || Boolean(props.current.selectedIds?.has(id));
   /** The clip under the pointer, for its hover card and on/off button. */
   const [hover, setHover] = useState<{ id: string; x: number } | null>(null);
@@ -566,7 +569,10 @@ export default function TimelineView({ timeline, selectedId, zoom, theme, visual
     }
     const reach = props.current.snapping === false ? 0 : SNAP_PIXELS / props.current.zoom;
     snapLine.current = null;
-    const snapTo = (t: number, points: number[], within: number): number => { const at = snap(t, points, within); if (within > 0 && Math.abs(at - t) > 1e-9) snapLine.current = at; return at; };
+    // The song's beats join the snap points when an item moves or is trimmed (not the playhead, which would stick to every
+    // beat), unless the song itself is what moves: its beats move with it.
+    const onBeats = (points: number[], id?: string) => (!id || id === beatSound(props.current.timeline)?.id ? points : [...points, ...props.current.beats]);
+    const snapTo = (t: number, points: number[], within: number, id?: string): number => { const at = snap(t, onBeats(points, id), within); if (within > 0 && Math.abs(at - t) > 1e-9) snapLine.current = at; return at; };
     const y = pointerY(event); const lift = liftRef.current;
     if (lift && (drag.kind === 'move' || drag.kind === 'soundMove')) {
       lift.x = x; lift.y = y;
@@ -576,7 +582,7 @@ export default function TimelineView({ timeline, selectedId, zoom, theme, visual
       if (drag.kind === 'move' && !inMain) {
         // Off the main track: onto a video layer, or nowhere (it goes back).
         if (props.current.timeline !== drag.base) onChange(drag.base, drag.group);
-        lift.target = over?.kind === 'video' && !mainLayer(drag.base).locked && !over.locked ? { kind: 'layer', layerId: over.id, start:  snapTo(Math.max(0, timeOf(x - lift.dx)), snapPoints(drag.base, playhead.current, drag.id), reach) } : null;
+        lift.target = over?.kind === 'video' && !mainLayer(drag.base).locked && !over.locked ? { kind: 'layer', layerId: over.id, start:  snapTo(Math.max(0, timeOf(x - lift.dx)), snapPoints(drag.base, playhead.current, drag.id), reach, drag.id) } : null;
         return;
       }
       if (drag.kind === 'soundMove' && inMain) {
@@ -603,8 +609,8 @@ export default function TimelineView({ timeline, selectedId, zoom, theme, visual
       const layer = trackLayers(drag.base)[rowAt(pointerY(event))];
       const length = itemLength(drag.origin);
       const points = snapPoints(drag.base, playhead.current, drag.id);
-      const fromStart =  snapTo(drag.origin.start + shift, points, reach);
-      const fromEnd =  snapTo(drag.origin.start + shift + length, points, reach) - length;
+      const fromStart =  snapTo(drag.origin.start + shift, points, reach, drag.id);
+      const fromEnd =  snapTo(drag.origin.start + shift + length, points, reach, drag.id) - length;
       const start = fromStart !== drag.origin.start + shift ? fromStart : fromEnd;
       const next = moveItem(drag.base, drag.id, start, layer?.id);
       if (next !== props.current.timeline) onChange(next, drag.group);
@@ -612,7 +618,7 @@ export default function TimelineView({ timeline, selectedId, zoom, theme, visual
       const { origin, edge, base, id } = drag;
       const end = origin.start + itemLength(origin);
       const edgeTime = (edge === 'in' ? origin.start : end) + (x - drag.startX) / props.current.zoom;
-      const snapped =  snapTo(edgeTime, snapPoints(base, playhead.current, id), reach);
+      const snapped =  snapTo(edgeTime, snapPoints(base, playhead.current, id), reach, id);
       if ('length' in origin) onChange(trimText(base, id, edge, snapped), drag.group);
       else {
         const facts = isClip(origin) ? props.current.source(origin.media_id) : undefined;
@@ -638,7 +644,7 @@ export default function TimelineView({ timeline, selectedId, zoom, theme, visual
       // In the magnetic track, the trimmed edge's timeline position decides what it snaps to.
       const end = origin.start + clipLength(origin);
       const edgeTime = edge === 'out' ? end + shift / origin.speed : origin.start;
-      const snapped = edge === 'out' ? (snapTo(edgeTime, snapPoints(base, playhead.current, id), reach) - origin.start) * origin.speed + origin.in : origin.in + shift;
+      const snapped = edge === 'out' ? (snapTo(edgeTime, snapPoints(base, playhead.current, id), reach, id) - origin.start) * origin.speed + origin.in : origin.in + shift;
       const next = trimClip(base, id, edge, snapped, props.current.source(origin.media_id));
       onChange(next, drag.group);
     } else {
