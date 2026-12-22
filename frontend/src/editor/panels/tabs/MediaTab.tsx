@@ -16,6 +16,8 @@ import TravelMapPanel from "../../TravelMapPanel";
 import type { EditorLeftRailBindings } from '../EditorLeftRail';
 import { SubTabs, useSubTab } from './SubTabs';
 
+const TILES = 200;
+
 export function MediaTabSection1() {
   const mediaTabs = [{ id: 'library' as const, label: 'Library' }, { id: 'video' as const, label: 'In this video' }, { id: 'create' as const, label: 'Create' }];
   const [part, choose] = useSubTab('media', mediaTabs);
@@ -50,6 +52,7 @@ export function MediaTabSection1() {
   };
   // Search by name, inside the folder chosen: every word typed must be in the file's name.
   const [query, setQuery] = useState('');
+  const [most, setMost] = useState(TILES);  // A big library is drawn a part at a time.
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const matches = (item: { filename: string }) => words.every((word) => item.filename.toLowerCase().includes(word));
   const shown = (items: Photo[]) => sortMedia(items.filter((item) => matches(item) && (!unusedOnly || !usedIds.has(item.id))), sort);
@@ -93,13 +96,14 @@ export function MediaTabSection1() {
             <button className="ed-icon small" aria-label={t('Clear the picks')} onClick={() => setPicked([])}><X size={12}/></button>
           </div>}
           {(words.length > 0 || unusedOnly) && !found.inVideo.length && !found.otherMedia.length && <p className="ed-tip">{words.length ? t('No media named like that{inFolder}.', { inFolder: folder ? ` ${t('in this folder')}` : '' }) : t('Everything here is already in your video.')}</p>}
-          {(part === 'video' ? [['In this video', found.inVideo]] as const : [['In this video', found.inVideo], ['Other media', found.otherMedia]] as const).map(([heading, items]) => items.length > 0 && <div key={heading}><h3 className="ed-sub">{heading}</h3><div className={`ed-media-grid size-${size}`} onScroll={unhover}>{items.map((item) => <div className="ed-tile" key={item.id} onMouseEnter={(event) => hover(item, event.currentTarget)} onMouseLeave={unhover} onDragStart={unhover}>
+          {(part === 'video' ? [['In this video', found.inVideo]] as const : [['In this video', found.inVideo], ['Other media', found.otherMedia]] as const).map(([heading, items]) => items.length > 0 && <div key={heading}><h3 className="ed-sub">{heading}</h3><div className={`ed-media-grid size-${size}`} onScroll={unhover}>{items.slice(0, most).map((item) => <div className="ed-tile" key={item.id} onMouseEnter={(event) => hover(item, event.currentTarget)} onMouseLeave={unhover} onDragStart={unhover}>
             <button className={`ed-tile-add ${picked.some((each) => each.id === item.id) ? 'picked' : ''}`} {...draggableAs({ kind: 'media', id: item.id })}
               onClick={(event) => { if (event.shiftKey || event.metaKey) pick(item); else if (picked.length) pick(item); else addMedia(item); }} onContextMenu={(event) => openMediaMenu(event, item)}
               title={`Add ${item.filename}, or drag it onto the timeline. Shift-click to pick several. Right-click for more.`}><img src={photoThumbUrl(item.id)} alt=""  loading="lazy"/><span className="ed-tile-label">{!folder && item.folder && <i className="ed-tile-folder">{item.folder}</i>}<b>{item.filename}</b>{item.duration ? <em>{timecode(item.duration).replace(/\.\d+$/, '')}</em> : null}</span></button>
             {usedIds.has(item.id) && <span className="ed-tile-used" title="In your video"><Check size={11}/></span>}
             {picked.some((each) => each.id === item.id) && <span className="ed-tile-order" aria-label={t('Picked {number}', { number: picked.findIndex((each) => each.id === item.id) + 1 })}>{picked.findIndex((each) => each.id === item.id) + 1}</span>}
-            <button className="ed-tile-over" onClick={() => addOverlayMedia(item)} title="Add on top of your video, like a logo" aria-label={`Add ${item.filename} as an overlay`}><Layers size={12}/></button></div>)}</div></div>)}
+            <button className="ed-tile-over" onClick={() => addOverlayMedia(item)} title="Add on top of your video, like a logo" aria-label={`Add ${item.filename} as an overlay`}><Layers size={12}/></button></div>)}</div>
+            {items.length > most && <button className="ed-button wide" onClick={() => setMost(most + TILES)}>{t('Show more ({count} left)', { count: items.length - most })}</button>}</div>)}
           </>}
         </>}</>);
 }

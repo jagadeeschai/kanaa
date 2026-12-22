@@ -1,5 +1,5 @@
 import { useFullscreen } from './hooks/useFullscreen';
-import { useUsedMedia } from './hooks/useUsedMedia';
+import { loadRestOfLibrary, useUsedMedia } from './hooks/useUsedMedia';
 import { useFollowJob } from './hooks/useFollowJob';
 import { useFaceJob } from './hooks/useFaceJob';
 import { useSceneJob } from './hooks/useSceneJob';
@@ -19,7 +19,7 @@ import { type Options } from '../timeline/commands';
 import { applyBypass,clipEffects,playingTimeline } from '../timeline/effects';
 import { EMPTY_TIMELINE_HISTORY,timelineReducer } from '../timeline/history';
 import { karaokePictures, setKaraoke as setKaraokeFor } from '../timeline/karaoke';
-import { addBlur,applyLayerStyles,audioLayers,captionLayers,captionStates,captionText,clipLength,duration,findBlur,findCaption,findClip,findSound,findText,FORMATS,freezeFrame,isLocked,layerOf,mainLayer,markOwn,MAX_PHOTO_SECONDS,newClip,normalizeTimeline,overrideLayerItems,removeBlur,removeCaption,removeClip,removeSound,removeText,REST_TRANSFORM,setCaptions,setLayerStyle,sharedKeys,splitClip,splitSound,textLayers,timecode,updateBlur,updateClip,type BlurBox,type Caption,type CaptionLayer,type CinemaReveal,type Clip,type Format,type ShapeMask,type Sound,type SourceFacts,type TextItem,type Timeline } from '../timeline/model';
+import { addBlur,applyLayerStyles,audioLayers,captionLayers,captionStates,captionText,clipLength,duration,findBlur,findCaption,findClip,findSound,findText,FORMATS,freezeFrame,isLocked,layerOf,mainLayer,markOwn,MAX_PHOTO_SECONDS,newClip,normalizeTimeline,sameTimeline,overrideLayerItems,removeBlur,removeCaption,removeClip,removeSound,removeText,REST_TRANSFORM,setCaptions,setLayerStyle,sharedKeys,splitClip,splitSound,textLayers,timecode,updateBlur,updateClip,type BlurBox,type Caption,type CaptionLayer,type CinemaReveal,type Clip,type Format,type ShapeMask,type Sound,type SourceFacts,type TextItem,type Timeline } from '../timeline/model';
 import { type Focus } from '../timeline/presets';
 import { reframeTransform,type SubjectPoint } from '../timeline/reframe';
 import { splitAtCuts } from '../timeline/scenes';
@@ -366,6 +366,7 @@ export default function Editor({ projectId, projectName, photo, onClose, onOpenO
         dispatch({ type: 'load', timeline: loaded });
         if (!started) setChoosingFormat(true);
         loadedRef.current = true;
+        void loadRestOfLibrary(library.total, setMedia, () => cancelled).catch(() => {});  // The newest stay usable without it.
       } catch (problem) {
         // Only a backend older than this page lacks the timeline route.
         if (!cancelled) setError((problem as Error).message === 'Not Found' ? RESTART_MESSAGE : (problem as Error).message);
@@ -387,7 +388,7 @@ export default function Editor({ projectId, projectName, photo, onClose, onOpenO
       try { recipe = (await getVideoProject<Timeline>(projectId, 'edit')).recipe; } catch { return; }
       // Compared in the editor's own form: a project saved by Kanaa's backend (a lyric build, an agent) lacks some
       // defaults the editor fills in, which is not a change.
-      if (!recipe || canonical(normalizeTimeline(recipe)) === canonical(JSON.parse(queue.saved))) return;
+      if (!recipe || sameTimeline(recipe, JSON.parse(queue.saved))) return;
       if (queue.pending) {
         if (remoteNoted.current !== canonical(recipe)) { remoteNoted.current = canonical(recipe); setNote('This project was changed outside this window while you were editing. Your edits are kept; reopen the project to see the other change.'); }
         return;
@@ -834,10 +835,10 @@ export default function Editor({ projectId, projectName, photo, onClose, onOpenO
   const pauseEngine = () => engineRef.current?.pause();
   const seek = useCallback((t: number) => engineRef.current?.seek(t), []);
   // What the settings panels share (state/EditorContext). Null until the project has loaded.
-  const editorShared = useMemo(() => ({ timeline, change, projectId, openOutput: onOpenOutput, pause: () => engineRef.current?.pause(), previewLook, openGuide: (article?: string) => { if (article) openGuide(article); else setShowingHelp(true); },
+  const editorShared = useMemo(() => ({ timeline, mediaById, change, projectId, openOutput: onOpenOutput, pause: () => engineRef.current?.pause(), previewLook, openGuide: (article?: string) => { if (article) openGuide(article); else setShowingHelp(true); },
     now, seek, selectedId, select: (id: string | null) => { setMoreIds(new Set()); setSelectedId(id); },
     addMedia: (item: Photo) => setMedia((current) => (current.some((each) => each.id === item.id) ? current : [item, ...current])),
-    drawBox: (onBox: (box: Box) => void) => { engineRef.current?.pause(); setDrawing({ mode: 'start', onBox }); } }), [timeline, change, openGuide, now, seek, selectedId, projectId, onOpenOutput, previewLook]);
+    drawBox: (onBox: (box: Box) => void) => { engineRef.current?.pause(); setDrawing({ mode: 'start', onBox }); } }), [timeline, mediaById, change, openGuide, now, seek, selectedId, projectId, onOpenOutput, previewLook]);
   const togglePlay = useCallback(() => { const engine = engineRef.current; if (!engine) return; if (engine.playing) engine.pause(); else engine.play(); }, []);
   const split = useCallback(() => {
     if (!timeline) return;

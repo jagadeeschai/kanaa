@@ -370,6 +370,10 @@ export function normalizeTimeline(timeline: Timeline): Timeline {
   return { ...timeline, layers };
 }
 
+/** Whether two saved timelines are the same once both are in the editor's own form. Both, because an edit rounds a
+ *  clip's start while loading adds the lengths up: compared as they are, a save would look like someone else's change. */
+export const sameTimeline = (a: Timeline, b: Timeline) => JSON.stringify(normalizeTimeline(a)) === JSON.stringify(normalizeTimeline(b));
+
 export function insertClip(timeline: Timeline, clip: Clip, index?: number): Timeline {
   const clips = [...mainLayer(timeline).items];
   clips.splice(index ?? clips.length, 0, clip);

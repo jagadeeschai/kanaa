@@ -11,6 +11,7 @@ import { type Adjust, CINEMATIC, type Corner, FORMATS, type Finish, type Format,
 import { activeTheme } from '../../timeline/themes';
 import { type Photo } from '../../types/photo';
 import { ValueSlider } from '../controls';
+import { openLivingAll } from '../LivingAllDialog';
 import { Group, Panel, RailContext } from '../layout';
 import { CORNERS } from './clip-parts';
 import { Chips } from './parts';
@@ -57,6 +58,9 @@ export function ProjectInspector() {
       </Group>
       <Group title="Theme" tab="look" startOpen keywords="theme look style wedding festival travel birthday" tip="One click dresses the whole video: colours, transitions, titles and music." help="themes">
         <div className="ed-add-row"><span>{theme ? <>Now: <b>{theme.label}</b></> : 'No theme'}</span><button className="ed-button" onClick={onThemes}>{theme ? 'Change theme' : 'Choose a theme'}</button></div>
+      </Group>
+      <Group title="Living pictures" tab="look" startOpen keywords="living picture photo all bring to life camera move 3d parallax shots lyric" tip="A camera moves through every photo in the video, in one go." help="living-pictures">
+        <button className="ed-button wide" onClick={openLivingAll}>{t('Bring all photos to life…')}</button>
       </Group>
       <Group title="Cinematic finish" tab="look" startOpen changed={cinematicOn || Boolean(finish?.letterbox)} keywords="cinematic film grade teal orange glow vignette grain preset bars letterbox widescreen 2.39 framing" tip="A film look over the whole video, and cinema bars if you want them." help="cinematic-finish">
         <h4 className="ed-finish-head">Look</h4>

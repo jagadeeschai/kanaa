@@ -12,7 +12,7 @@ from PIL import Image, ImageDraw
 
 from app.core.config import settings
 from app.main import app
-from app.services import effect_service, focus_service, scene_service
+from app.services import effect_service, face_service, focus_service, scene_service
 from app.services.media_probe import probe_video
 
 
@@ -21,6 +21,15 @@ def ffmpeg(*args):
 
 
 class Focus(unittest.TestCase):
+    def test_a_found_face_can_be_sent_to_the_page(self):
+        # The finder answers in NumPy's own numbers; JSON refuses those, so every picture with a face used to fail.
+        import json
+        from types import SimpleNamespace
+        row = np.array([[100, 50, 40, 60, *[0] * 10, 0.9]], np.float32)
+        with patch('cv2.FaceDetectorYN.create', return_value=SimpleNamespace(detect=lambda picture: (1, row))), patch.object(face_service, 'model_path', return_value='x'):
+            point = focus_service.focus_point(face_service.yunet((400, 200))(np.zeros((200, 400, 3), np.uint8)))
+        self.assertEqual(json.loads(json.dumps(point)), [0.3, 0.4])
+
     def test_the_main_faces_decide_the_point(self):
         self.assertIsNone(focus_service.focus_point([]))
         # Two people of the same size: halfway between them.

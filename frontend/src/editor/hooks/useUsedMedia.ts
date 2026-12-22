@@ -1,9 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, type Dispatch, type SetStateAction } from 'react';
-import { getPhoto } from '../../api/client';
+import { getPhoto, listPhotos } from '../../api/client';
 import type { Photo } from '../../types/photo';
 import type { SourceFacts } from '../../timeline/model';
 
 const AT_ONCE = 6;
+/** How many the library gives at a time (the most the route allows). */
+export const LIBRARY_PAGE = 500;
+
+/** The library's older media, after the first page has shown: search and folders then cover everything. */
+export async function loadRestOfLibrary(total: number, setMedia: Dispatch<SetStateAction<Photo[]>>, stopped: () => boolean) {
+  for (let offset = LIBRARY_PAGE; offset < total && !stopped(); offset += LIBRARY_PAGE) {
+    const { photos } = await listPhotos({ collection: 'imports', limit: LIBRARY_PAGE, offset });
+    if (stopped() || !photos.length) return;
+    setMedia((current) => { const known = new Set(current.map((item) => item.id)); return [...current, ...photos.filter((item) => !known.has(item.id))]; });
+  }
+}
 
 /** Every media item a timeline names, wherever it names it: clips, backgrounds, a living picture's photo, sounds. */
 export function mediaUsed(value: unknown, found = new Set<number>()): Set<number> {
@@ -15,7 +26,7 @@ export function mediaUsed(value: unknown, found = new Set<number>()): Set<number
   return found;
 }
 
-/** The library list holds only the newest media. Whatever else the timeline uses is looked up here by its id: without
+/** The library list starts with only the newest media. Whatever else the timeline uses is looked up here by its id at once: without
  *  it the editor can't tell a photo from a video, so the clip has no name, no preview and few settings. Gives the media
  *  by id, and the facts the timeline's maths needs. */
 export function useUsedMedia(timeline: unknown, media: Photo[], setMedia: Dispatch<SetStateAction<Photo[]>>) {

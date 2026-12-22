@@ -122,5 +122,5 @@ def yunet(size: tuple[int, int]) -> Callable[[np.ndarray], list[tuple[Box, float
         _, found = detector.detect(picture)
         if found is None:
             return []
-        return [(((x + w / 2) / width, (y + h / 2) / height, w / width, h / height), float(row[14])) for row in found for x, y, w, h in [row[:4]]]
+        return [(((x + w / 2) / width, (y + h / 2) / height, w / width, h / height), float(row[14])) for row in found for x, y, w, h in [[float(value) for value in row[:4]]]]  # Plain numbers: NumPy's own can't be sent as JSON.
     return detect

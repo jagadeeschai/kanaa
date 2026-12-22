@@ -9,6 +9,7 @@ import { t } from '../i18n';
 import { findClip, type Clip } from '../timeline/model';
 import { LIVING_MOVES, LIVING_SECONDS, livingChoice, livingSeconds, livingSource, removeLiving, setLiving, type LivingChoice } from '../timeline/living';
 import { ValueSlider } from './controls';
+import { openLivingAll } from './LivingAllDialog';
 import { Group, More } from './layout';
 import { EditorContext, useEditor } from './state/EditorContext';
 
@@ -80,6 +81,7 @@ export function LivingGroup({ clip, fps }: { clip: Clip; fps: number }) {
     <button className="ed-button wide primary" disabled={Boolean(busy) || same} onClick={() => window.dispatchEvent(new CustomEvent<Order>(OPEN, { detail: { clipId: clip.id, picture: livingSource(clip), seconds, fps, choice } }))}>
       <Sparkles size={14}/>{t(on ? 'Update the living picture' : 'Bring this photo to life')}</button>
     {on && <button className="ed-button wide" disabled={Boolean(busy)} onClick={() => change(removeLiving(timeline, clip.id))}>{t('Back to the still photo')}</button>}
+    <button className="ed-button wide" disabled={Boolean(busy)} onClick={openLivingAll}>{t('Bring all photos to life…')}</button>
     {busy && <p className="ed-tip" role="status"><LoaderCircle className="spin" size={13}/> {t('Making the camera move…')} {Math.round(busy.progress)}% · {t('You can keep editing; it continues in Jobs.')}</p>}
     {state && 'error' in state && <p className="ed-error" role="alert">{t(state.error)}</p>}
   </Group>;

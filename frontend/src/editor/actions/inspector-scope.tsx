@@ -7,6 +7,7 @@ import { clipLength,duration,findClip,findText,followsLayer,layerLines,mainLayer
 import { TEMPLATES,type Template } from "../../timeline/templates";
 import type { Photo } from "../../types/photo";
 import { type Command } from "../CommandPalette";
+import { openLivingAll } from "../LivingAllDialog";
 import { type MenuItem } from "../ContextMenu";
 import { type TimeFieldProps } from "../controls";
 import { LEFT_TAB_LABELS,LEFT_TABS,STYLE_NAMES,TAB_TIPS } from "../editor-constants";
@@ -145,6 +146,7 @@ export function createInspectorScopeActions(getInput: () => Input) {
     if (clipboard.hasCopy()) add('paste', 'Paste at the playhead', 'Edit', () => clipboard.pasteAt(playhead.current), '⌘V');
     add('redo', 'Redo', 'Edit', () => dispatch({ type: 'redo' }), '⇧⌘Z');
     add('full', 'Full screen preview', 'View', () => toggleFullScreen(), 'F');
+    if (!busy) add('living-all', 'Bring all photos to life…', 'Video', openLivingAll, undefined, 'living pictures camera move 3d parallax every photo');
     add('guide', 'Guide and shortcuts', 'Help', () => setShowingHelp(true), '?');
     add('project', 'Project settings', 'Settings', () => { setLayerSettings(null); setSelectedId(null); updateLayout({ inspectorOpen: true }); }, undefined, 'format shape frame rate loudness brand');
     add('lite', layout.simple ? 'Switch to Pro (every control)' : 'Switch to Lite (main choices only)', 'Settings', () => updateLayout({ simple: !layout.simple }));
