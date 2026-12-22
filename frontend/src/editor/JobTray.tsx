@@ -9,6 +9,7 @@ import { cancelRenderJob, getRenderJobs, retryRenderJob } from '../api/client';
 import type { RenderJob } from '../types/photo';
 import { t } from '../i18n';
 import { explainError } from './errors';
+import { RailName } from './layout';
 
 const ACTIVE = new Set(['queued', 'running', 'cancelling']);
 const SHOWN_DONE = 8;  // Finished jobs kept in the list, newest first.
@@ -56,7 +57,7 @@ export default function JobTray() {
   const listed = [...active, ...jobs.filter((job) => !ACTIVE.has(job.status)).slice(-SHOWN_DONE).reverse()];
   return <div className="ed-jobs" ref={box}>
     <button className={open ? 'on' : ''} aria-label={t('Jobs')} aria-haspopup="dialog" aria-expanded={open} data-tip={active.length ? t('{count} jobs running', { count: active.length }) : t('Jobs')} onClick={() => setOpen(!open)}>
-      <ListChecks size={17}/>{active.length > 0 && <i className="ed-jobs-count">{active.length}</i>}
+      <ListChecks size={17}/><RailName>Jobs</RailName>{active.length > 0 && <i className="ed-jobs-count">{active.length}</i>}
     </button>
     {open && <div className="ed-jobs-panel" role="dialog" aria-label={t('Jobs')}>
       <h3>{t('Jobs')}</h3>

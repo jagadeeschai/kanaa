@@ -57,7 +57,7 @@ import { useEditorShortcuts } from './hooks/useEditorShortcuts';
 import { LOOK_NAMES } from './inspectors/clip-parts';
 import { ASSET_POLL_MS } from './inspectors/parts';
 import JobTray from './JobTray';
-import { DEFAULT_LAYOUT,HelpContext,LIMITS,RailContext,SimpleContext,Splitter,useEditorLayout,type ThemeChoice } from './layout';
+import { DEFAULT_LAYOUT,HelpContext,LIMITS,RAIL_EXTRA,RAIL_WIDTH,RailContext,RailName,SimpleContext,Splitter,useEditorLayout,type ThemeChoice } from './layout';
 import type { EditorInspectorRailBindings } from './panels/EditorInspectorRail';
 import { EditorInspectorRail } from './panels/EditorInspectorRail';
 import type { EditorLeftRailBindings } from './panels/EditorLeftRail';
@@ -1093,7 +1093,7 @@ export default function Editor({ projectId, projectName, photo, onClose, onOpenO
   const inVideo = shownMedia.filter((item) => usedIds.has(item.id));
   const otherMedia = shownMedia.filter((item) => !usedIds.has(item.id));
   const inspectorOpen = layout.inspectorOpen;
-  const shellStyle = { '--media-col': panelOpen ? `${layout.media}px` : '44px', '--media-gap': '6px', '--inspector-col': inspectorOpen ? (layout.wideInspector ? `max(${layout.inspector}px, min(480px, 42vw))` : `${layout.inspector}px`) : '44px', '--inspector-gap': '6px', '--timeline-h': `${Math.min(layout.timeline, Math.round(window.innerHeight * 0.55))}px` } as React.CSSProperties;
+  const shellStyle = { '--media-col': panelOpen ? `${layout.media + RAIL_EXTRA}px` : `${RAIL_WIDTH}px`, '--media-gap': '6px', '--inspector-col': inspectorOpen ? (layout.wideInspector ? `max(${layout.inspector + RAIL_EXTRA}px, min(480px, 42vw))` : `${layout.inspector + RAIL_EXTRA}px`) : `${RAIL_WIDTH}px`, '--inspector-gap': '6px', '--timeline-h': `${Math.min(layout.timeline, Math.round(window.innerHeight * 0.55))}px` } as React.CSSProperties;
   const ratio = timeline ? timeline.format.width / timeline.format.height : 16 / 9;
   const isEmpty = timeline && timeline.layers.every((layer) => !layer.items.length);  // A title, song or caption alone is a video too (on black).
   // ---- Ask AI ----
@@ -1133,10 +1133,10 @@ const followPanel = followTarget && <InspectorBindingsProvider name="follow" bin
       <HelpContext.Provider value={openGuide}>
       <RailContext.Provider value={{ folded: !inspectorOpen, setOpen: (open) => updateLayout({ inspectorOpen: open }), tools: <div className="ed-rail-tools" role="group" aria-label="Edit and export">
             <JobTray/>
-            <button onClick={() => setShowingHelp(true)} aria-label={t('Guide and shortcuts')} data-tip={`${t('Guide and shortcuts')} (?)`}><CircleHelp size={17}/></button>
+            <button onClick={() => setShowingHelp(true)} aria-label={t('Guide and shortcuts')} data-tip={`${t('Guide and shortcuts')} (?)`}><CircleHelp size={17}/><RailName>Guide</RailName></button>
             <TopSettings appearance={themeChoice} onAppearance={(choice) => { if (setTheme) setTheme(choice); else nextTheme(); }} simple={layout.simple} onSimple={(simple) => updateLayout({ simple })}
               format={timeline ? `${timeline.format.width} × ${timeline.format.height} · ${timeline.format.fps} fps` : 'Format'} onProject={() => { setSelectedId(null); updateLayout({ inspectorOpen: true }); }}/>
-            <button className="ed-rail-export" disabled={!total} onClick={() => { engineRef.current?.pause(); setExporting(true); try { localStorage.setItem('kanaa-exported-once', '1'); } catch { /* ignore */ } setExportedOnce(true); }} aria-label={t('Export')} data-tip={t('Export')}><Download size={17}/></button>
+            <button className="ed-rail-export" disabled={!total} onClick={() => { engineRef.current?.pause(); setExporting(true); try { localStorage.setItem('kanaa-exported-once', '1'); } catch { /* ignore */ } setExportedOnce(true); }} aria-label={t('Export')} data-tip={t('Export')}><Download size={17}/><RailName>Export</RailName></button>
           </div> }}>
       <EditorInspectorRail/>
       </RailContext.Provider>

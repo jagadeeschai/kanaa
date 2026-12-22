@@ -1,5 +1,5 @@
 import { Children, createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { searchText, t } from '../i18n';
+import { LANGUAGE, searchText, t } from '../i18n';
 import { ChevronRight, ChevronsDownUp, Info, Search, X, type LucideIcon } from 'lucide-react';
 
 export type ThemeChoice = 'system' | 'light' | 'dark';
@@ -82,7 +82,7 @@ export const HelpContext = createContext<(article: string) => void>(() => {});
 /** Which tab of a settings panel shows, and what's being searched for. Groups read it to decide whether they show. */
 type PanelState = { tab: string; query: string };
 const PanelContext = createContext<PanelState | null>(null);
-export type PanelTab = { id: string; label: string; Icon: LucideIcon; changed?: boolean };
+export type PanelTab = { id: string; label: string; /** A shorter name for under the icon, when the full one doesn't fit. */ short?: string; Icon: LucideIcon; changed?: boolean };
 const lastTab = new Map<string, string>();
 const OPEN_TAB = 'ed-open-panel-tab';
 /** Shows `tab` in panel `panel` (now if it is open, or when it next opens). */
@@ -103,6 +103,39 @@ export const RailContext = createContext<{ folded: boolean; setOpen: (open: bool
 export const LayerModeContext = createContext(false);
 const LAYER_TABS = new Set(['style', 'motion', 'frame', 'look', 'effects', 'sound']);
 const LAYER_GROUPS = new Set(['Add an effect', 'Text', 'Karaoke', 'Layout and look', 'Subtitle', 'Simple animation', 'Moves', 'Keyframes', 'Frame', 'Colour', 'Colour splash', 'Dreamy glow', 'Old film', 'Signal damage', 'Lens surface', 'Mirror and kaleidoscope', 'Duotone and split-tone', 'Tilt-shift', 'Beat pulse', 'Echo trail', 'Zoom blur', 'Animation', 'Moves', 'Speed and sound']);
+
+/** The name under a rail icon. The button keeps its own full label for screen readers. */
+export function RailName({ children }: { children: string }) { return <small className="ed-rail-name" aria-hidden="true">{(LANGUAGE === 'ta' && RAIL_TAMIL[children]) || t(children)}</small>; }
+/** Tamil names too long for the rail, said shorter there. */
+const RAIL_TAMIL: Record<string, string> = { Themes: 'கருப்பொருள்', 'Ask AI': 'AI உதவி' };
+
+const NAMED_BUTTON = 43, ICON_BUTTON = 34, RAIL_MARGINS = 60;  // px: a button and the gap; the rail's padding and dividers.
+
+/** An icon rail. When it is too short for every name, it shows the icons alone, which keep their hover tips;
+ *  shorter still, smaller ones, so Export never slides off the panel. */
+export function Rail({ side, label, children }: { side?: 'right'; label: string; children: ReactNode }) {
+  const rail = useRef<HTMLDivElement>(null);
+  const [fit, setFit] = useState<'' | 'short' | 'short tight'>('');
+  useEffect(() => {
+    const box = rail.current;
+    if (!box || typeof ResizeObserver === 'undefined') return;
+    // On a narrow window the page scrolls and a rail is as tall as it needs.
+    const measure = () => {
+      const count = box.querySelectorAll('.ed-rail-name').length, room = window.innerWidth > 900 ? box.clientHeight - RAIL_MARGINS : Infinity;
+      setFit(room >= count * NAMED_BUTTON ? '' : room >= count * ICON_BUTTON ? 'short' : 'short tight');
+    };
+    const sizes = new ResizeObserver(measure), buttons = new MutationObserver(measure);
+    sizes.observe(box);
+    buttons.observe(box, { childList: true });  // Another kind of clip has other tabs.
+    measure();
+    return () => { sizes.disconnect(); buttons.disconnect(); };
+  }, []);
+  return <div ref={rail} className={`ed-rail-tabs ${side ?? ''} ${fit}`} role="group" aria-label={label}>{children}</div>;
+}
+
+/** Both icon rails' width; the panels beside them are widened by what the names added (they were 44 px). */
+export const RAIL_WIDTH = 62;
+export const RAIL_EXTRA = RAIL_WIDTH - 44;
 
 export function Panel({ id, tabs: allTabs, header, children }: { id: string; tabs: PanelTab[]; header?: ReactNode; children: ReactNode }) {
   // A whole layer shows only the tabs a layer can style.
@@ -128,13 +161,13 @@ export function Panel({ id, tabs: allTabs, header, children }: { id: string; tab
         <div className="ed-panel-body">{children}</div>
         {query && <p className="ed-tip ed-find-none">{t('Matching “{query}”.', { query })} <button className="ed-link" onClick={() => setQuery('')}>{t('Show all')}</button></p>}
       </div>}
-      <div className="ed-rail-tabs right" role="group" aria-label="Settings sections">{tabs.map(({ id: key, label, Icon, changed }) => {
+      <Rail side="right" label="Settings sections">{tabs.map(({ id: key, label, short, Icon, changed }) => {
         const active = !folded && shown === key;
         return <button key={key} className={active ? 'on' : ''} aria-pressed={active} aria-label={t(label)} data-tip={t(label)}
           onClick={() => { if (active) rail.setOpen(false); else { if (folded) rail.setOpen(true); pick(key); } }}>
-          <Icon size={17}/>{changed && <i className="ed-rail-dot" title="Has changes"/>}
+          <Icon size={17}/><RailName>{short ?? label}</RailName>{changed && <i className="ed-rail-dot" title="Has changes"/>}
         </button>;
-      })}{rail.tools}</div>
+      })}{rail.tools}</Rail>
     </div>
   </PanelContext.Provider>;
 }

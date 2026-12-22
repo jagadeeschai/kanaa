@@ -2,7 +2,7 @@ import { LANGUAGE, setLanguage, t } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import { Monitor, Moon, Sun, SlidersHorizontal } from "lucide-react";
 import { Settings2 } from "lucide-react";
-import { type ThemeChoice } from "./layout";
+import { RailName, type ThemeChoice } from "./layout";
 
 export function TopSettings({ appearance, onAppearance, simple, onSimple, format, onProject }: { appearance: ThemeChoice; onAppearance: (choice: ThemeChoice) => void; simple: boolean; onSimple: (simple: boolean) => void; format: string; onProject: () => void }) {
   const [open, setOpen] = useState(false);
@@ -15,7 +15,7 @@ export function TopSettings({ appearance, onAppearance, simple, onSimple, format
     return () => { window.removeEventListener('pointerdown', away, true); window.removeEventListener('keydown', key); };
   }, [open]);
   return <div className="ed-top-settings" ref={box}>
-    <button className={open ? 'on' : ''} aria-label={t('Settings')} aria-haspopup="menu" aria-expanded={open} data-tip={t('Settings')} onClick={() => setOpen((value) => !value)}><Settings2 size={17}/></button>
+    <button className={open ? 'on' : ''} aria-label={t('Settings')} aria-haspopup="menu" aria-expanded={open} data-tip={t('Settings')} onClick={() => setOpen((value) => !value)}><Settings2 size={17}/><RailName>Settings</RailName></button>
     {open && <div className="ed-top-menu" role="menu">
       <div className="ed-top-row"><span>{t('Editor')}</span><div className="ed-mode" role="group" aria-label={t('Editor')}>
         <button aria-pressed={simple} className={simple ? 'on' : ''} onClick={() => onSimple(true)} title={t('Main choices only')}>Lite</button>

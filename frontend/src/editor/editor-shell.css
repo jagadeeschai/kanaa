@@ -232,7 +232,7 @@
 /* Left panel: slim icon rail; a click expands it, a completed pick folds it away. */
 .ed-media{display:flex;flex-direction:row;align-items:stretch;gap:0;padding:0;min-height:0}
 .ed-media>.ed-panel-content{flex:1;min-width:0;min-height:0;overflow-y:auto;padding:10px}
-.ed-rail-tabs{display:flex;flex-direction:column;gap:2px;flex:0 0 44px;padding:8px 6px;border-right:1px solid var(--hairline)}
+.ed-rail-tabs{display:flex;flex-direction:column;gap:2px;flex:0 0 62px;padding:8px 3px;border-right:1px solid var(--hairline)}
 .ed-rail-tabs button{display:flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;border:0;border-radius:8px;background:none;color:var(--text-2)}
 .ed-rail-tabs button:hover{background:var(--wash);color:var(--text)}
 .ed-rail-tabs button.on{background:var(--selected-bg);color:var(--selected-text);box-shadow:inset 0 0 0 1px var(--accent)}
@@ -249,14 +249,14 @@
 .tl-rename{width:100%;min-width:0;padding:2px 4px;border:0;border-radius:5px;background:var(--well);box-shadow:inset 0 0 0 1px var(--accent);color:var(--text);font:inherit;font-size:11px;outline:none}
 /* Right settings panel: same rail language as the left panel. */
 .ed-inspector{display:flex;flex-direction:column;padding:0;overflow:visible;min-height:0}
-.ed-inspector>.ed-panel-bar{padding-right:52px}
-.ed-inspector>.ed-selection{margin:0;padding:9px 52px 9px 10px}
-.ed-inspector>.ed-project-head{margin:0;padding:10px 52px 0 10px}
+.ed-inspector>.ed-panel-bar{padding-right:70px}
+.ed-inspector>.ed-selection{margin:0;padding:9px 70px 9px 10px}
+.ed-inspector>.ed-project-head{margin:0;padding:10px 70px 0 10px}
 .ed-inspector>.ed-project-guide{margin:10px;width:auto;align-self:stretch;flex-shrink:0}
 .ed-inspector>.ed-hint{padding:10px}
 .ed-panel-rail-host{display:flex;flex-direction:row;align-items:stretch;flex:1;min-height:0;min-width:0}
 .ed-panel-main{flex:1;min-width:0;min-height:0;overflow-y:auto;padding:10px}
-.ed-rail-tabs.right{flex-direction:column;gap:2px;flex:0 0 44px;padding:8px 6px;border-right:0;border-left:1px solid var(--hairline)}
+.ed-rail-tabs.right{flex-direction:column;gap:2px;flex:0 0 62px;padding:8px 3px;border-right:0;border-left:1px solid var(--hairline)}
 .ed-rail-tabs.right button::after{left:auto;right:calc(100% + 12px)}
 .ed-rail-dot{position:absolute;top:3px;right:3px;width:6px;height:6px;border-radius:50%;background:var(--accent)}
 .tl-layer-volume{width:44px;height:14px;margin:0;padding:0;accent-color:var(--accent);cursor:pointer;flex:0 0 auto}
@@ -427,13 +427,13 @@
 
 /* The jobs tray: a button with the running count, a list with progress and Cancel, and a note when one finishes. */
 .ed-jobs{position:relative}.ed-jobs>button{position:relative}
-.ed-jobs-count{position:absolute;top:2px;right:2px;min-width:15px;height:15px;padding:0 3px;border-radius:8px;background:var(--accent,#7c6cff);color:#fff;font:600 10px/15px inherit;font-style:normal;text-align:center}
+.ed-jobs-count{position:absolute;top:1px;right:8px;min-width:15px;height:15px;padding:0 3px;border-radius:8px;background:var(--accent,#7c6cff);color:#fff;font:600 10px/15px inherit;font-style:normal;text-align:center}
 .ed-jobs-panel{position:absolute;right:calc(100% + 8px);top:0;z-index:50;width:300px;max-height:60vh;overflow:auto;padding:12px;border-radius:12px;background:var(--panel,#1d1a26);border:1px solid var(--hairline);box-shadow:0 12px 30px rgba(0,0,0,.4)}
 .ed-jobs-panel h3{margin:0 0 8px;font-size:13px}.ed-jobs-panel ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
 .ed-jobs-panel li small{display:block;margin-top:3px;font-size:11px;color:var(--muted)}.ed-jobs-panel li.failed small{color:#f87171}
 .ed-jobs-row{display:flex;align-items:center;gap:6px}.ed-jobs-row b{flex:1;min-width:0;font-size:12px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ed-jobs-bar{height:4px;margin-top:5px;border-radius:2px;background:var(--well);overflow:hidden}.ed-jobs-bar span{display:block;height:100%;background:var(--accent,#7c6cff);transition:width .4s}
-.ed-jobs-note{position:fixed;right:70px;bottom:24px;z-index:60;max-width:340px;padding:10px 14px;border-radius:10px;background:var(--panel,#1d1a26);border:1px solid var(--hairline);box-shadow:0 10px 26px rgba(0,0,0,.4);font-size:12px}
+.ed-jobs-note{position:fixed;right:88px;bottom:24px;z-index:60;max-width:340px;padding:10px 14px;border-radius:10px;background:var(--panel,#1d1a26);border:1px solid var(--hairline);box-shadow:0 10px 26px rgba(0,0,0,.4);font-size:12px}
 
 /* ⌘K: find any action or setting. */
 .ed-palette-layer{position:fixed;inset:0;z-index:1100;display:flex;justify-content:center;align-items:flex-start;padding-top:12vh;background:rgba(0,0,0,.35)}
@@ -592,3 +592,13 @@
 .ed-scene-form, .ed-scene-form label { display: grid; gap: .4rem; }
 .ed-scene-form label { margin-top: .4rem; }
 .ed-scene-form textarea { background: var(--well); color: var(--text); width: 100%; }
+
+/* Names under the rail icons. A rail too short for them all shows the icons alone, with the hover tips. */
+.ed-rail-tabs>button,.ed-rail-tools>button,.ed-rail-tools .ed-top-settings>button,.ed-rail-tools .ed-jobs>button{flex-direction:column;gap:3px;width:56px;height:41px;flex:none}
+.ed-rail-tabs .ed-rail-tools{align-self:stretch}
+.ed-rail-name{display:block;max-width:100%;overflow:hidden;color:inherit;font-size:9.5px;font-weight:500;line-height:12px;letter-spacing:-.01em;text-overflow:ellipsis;white-space:nowrap}
+.ed-rail-dot{right:12px}
+.ed-rail-tabs.short .ed-rail-name{display:none}
+.ed-rail-tabs.short>button,.ed-rail-tabs.short .ed-rail-tools>button,.ed-rail-tabs.short .ed-top-settings>button,.ed-rail-tabs.short .ed-jobs>button{height:32px}
+.ed-rail-tabs.tight,.ed-rail-tabs.tight .ed-rail-tools{gap:0}.ed-rail-tabs.tight{padding-block:3px}.ed-rail-tabs.tight .ed-rail-tools{padding-top:3px}.ed-rail-tabs.tight .ed-rail-divider{margin:2px auto}
+.ed-rail-tabs.tight>button,.ed-rail-tabs.tight .ed-rail-tools>button,.ed-rail-tabs.tight .ed-top-settings>button,.ed-rail-tabs.tight .ed-jobs>button{height:26px}
