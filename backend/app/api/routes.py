@@ -598,9 +598,10 @@ def build_lyric_video_route(body: dict, request: Request):
     job. The result is an editor project, never exported. The job's result has `project_id`."""
     import httpx
     from kanaa_mcp import server as mcp
+    from app.services.job_service import JobCancelled
     from kanaa_mcp.lyric_builder import build_lyric_video
     allowed = {'name', 'song_asset_id', 'song_seconds', 'cues', 'scenes', 'look', 'lyric_motion', 'three_d', 'lights', 'lyric_font', 'lyric_colour',
-               'lyric_size', 'canvas', 'presents', 'song_by', 'music', 'presented_by', 'footer', 'accent', 'logo_media_id', 'brand_intro', 'project_id', 'house_style', 'shots', 'painted', 'gentle', 'karaoke', 'night_sky', 'lamp_glow', 'arranged_by', 'singers', 'song_details', 'signature'}
+               'lyric_size', 'canvas', 'presents', 'song_by', 'music', 'presented_by', 'footer', 'accent', 'logo_media_id', 'brand_intro', 'project_id', 'house_style', 'shots', 'painted', 'gentle', 'karaoke', 'night_sky', 'lamp_glow', 'arranged_by', 'singers', 'song_details', 'signature', 'living'}
     params = {key: value for key, value in body.items() if key in allowed and value not in (None, '')}
     for key in ('name', 'song_asset_id', 'song_seconds', 'cues', 'scenes'):
         if key not in params:
@@ -612,7 +613,12 @@ def build_lyric_video_route(body: dict, request: Request):
             api = mcp.KanaaApi(http)
             helpers = mcp.build_server(api).lyric_helpers
             update_job(job_id, phase='Building your lyric video', progress=5)
-            result = build_lyric_video(api, *helpers, **params)
+
+            def progress(phase, percent):
+                if should_cancel():  # Living pictures take minutes: a stopped build asks for no more of them.
+                    raise JobCancelled()
+                update_job(job_id, phase=phase, progress=percent)
+            result = build_lyric_video(api, *helpers, **params, progress=progress)
         return {'progress': 100, 'phase': 'Ready to review', 'project_id': result['project_id'], 'folder': result.get('folder'), 'pictures': result.get('pictures')}
 
     job_id = enqueue_render('lyric_build', f"Building {params['name']}", run, total=100)

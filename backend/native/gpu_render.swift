@@ -2237,7 +2237,10 @@ func posed(_ index: Int, _ k: Int) -> CIImage? {
             guard let written = penKernel?.apply(extent: shown.extent, arguments: [shown, size, moment[1]]) else { fail("GPU write-on failed") }
             shown = written
         } else {
-            guard let formed = particleKernel?.apply(extent: shown.extent, roiCallback: { _, _ in shown.extent }, arguments: [shown, size, moment[1], moment[0]]) else { fail("GPU particles failed") }
+            // The words are finished as a picture first: folded into this kernel, Core Image reads each letter mask past its
+            // own edge, and the edge smears down and across the frame as streaks.
+            let words = shown.insertingIntermediate(cache: true)
+            guard let formed = particleKernel?.apply(extent: shown.extent, roiCallback: { _, _ in words.extent }, arguments: [words, size, moment[1], moment[0]]) else { fail("GPU particles failed") }
             shown = formed
         }
     }

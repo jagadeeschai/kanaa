@@ -1048,7 +1048,8 @@ def build_server(api: KanaaApi) -> MCPServer:
                           music: str | None = None, presented_by: str | None = None, footer: str | None = None, accent: str = '#e8b04a',
                           logo_media_id: int | None = None, brand_intro: bool = True, project_id: int | None = None, house_style: bool = False,
                           shots: bool = True, painted: bool = True, gentle: bool = True, karaoke: bool = False, night_sky: bool = True, lamp_glow: bool = True,
-                          arranged_by: str | None = None, singers: str | None = None, song_details: bool = True, signature: str | None = None) -> dict:
+                          arranged_by: str | None = None, singers: str | None = None, song_details: bool = True, signature: str | None = None,
+                          living: bool = True) -> dict:
         """Builds a finished lyric video as an editor project, ready for the person to review (it is not exported):
         - scenes [{"media_id", "start"}]: pictures in order, each from `start` seconds of the song (the first from 0).
         - lyric_motion: into_clear (default): each line starts behind the person nearest the clear space and glides into
@@ -1071,6 +1072,10 @@ def build_server(api: KanaaApi) -> MCPServer:
           entrances, the title card and a lower-third, a touch on each scene). Use with lyric_motion plain.
         - shots: a long scene becomes wide, medium and close shots of the same picture, cut on the beat (not with
           into_clear or three_d); painted: every other scene's middle shot painted (watercolour, pencil, oil, dream).
+        - living: every picture shot becomes a living picture: a real camera move through the scene (people, things and
+          background at their own distances) instead of a flat zoom, stronger in the chorus. About 15 s for each new picture
+          and a few seconds a shot. Not with into_clear or three_d; it takes the place of night_sky and lamp_glow, whose
+          flat lights would slide off a moving scene. A picture that can't be made keeps its zoom (`living` in the result).
         - gentle (into_clear): pictures breathe a little; karaoke: words light up gold as they are sung.
         - night_sky: stars twinkle in a night sky; lamp_glow: oil lamps and lanterns flicker. Both on this Mac.
         - signature: a saved signature's name (e.g. the lyricist's): the song opens with that title card.
@@ -1080,7 +1085,7 @@ def build_server(api: KanaaApi) -> MCPServer:
         Takes a few minutes the first time (3D pictures). Returns the project id; look at it, then the person exports."""
         from kanaa_mcp.lyric_builder import build_lyric_video as build
         return build(api, media, list_media, timeline_of, save, look_up, intro_for, name=name, song_asset_id=song_asset_id, song_seconds=song_seconds, cues=cues, scenes=scenes, look=look, lyric_motion=lyric_motion, three_d=three_d, lights=lights, lyric_font=lyric_font, lyric_colour=lyric_colour, lyric_size=lyric_size, canvas=canvas, presents=presents, song_by=song_by, music=music, presented_by=presented_by, footer=footer, accent=accent, logo_media_id=logo_media_id, brand_intro=brand_intro, project_id=project_id, house_style=house_style,
-                     shots=shots, painted=painted, gentle=gentle, karaoke=karaoke, night_sky=night_sky, lamp_glow=lamp_glow, arranged_by=arranged_by, singers=singers, song_details=song_details, signature=signature)
+                     shots=shots, painted=painted, gentle=gentle, karaoke=karaoke, night_sky=night_sky, lamp_glow=lamp_glow, arranged_by=arranged_by, singers=singers, song_details=song_details, living=living, signature=signature)
 
     @server.tool(annotations=CHANGES)
     def export(project_id: int) -> dict:

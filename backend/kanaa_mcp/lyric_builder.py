@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import time
 from pathlib import Path
-from typing import Literal
+from typing import Callable, Literal
 
 from mcp.server.mcpserver.exceptions import ToolError
 
@@ -22,7 +22,7 @@ def build_lyric_video(api, media, list_media, timeline_of, save, look_up, intro_
                       shots: bool = True, painted: bool = True, gentle: bool = True, karaoke: bool = False,
                       night_sky: bool = True, lamp_glow: bool = True,
                       arranged_by: str | None = None, singers: str | None = None, song_details: bool = True,
-                      signature: str | None = None) -> dict:
+                      signature: str | None = None, living: bool = True, progress: Callable[[str, int], None] = lambda phase, percent: None) -> dict:
     """Builds a finished lyric video as an editor project, ready for the person to review (it is not exported):
     - scenes [{"media_id", "start"}]: pictures in order, each from `start` seconds of the song (the first from 0).
     - lyric_motion: into_clear (default): each line starts behind the person nearest the clear space and glides into
@@ -42,6 +42,10 @@ def build_lyric_video(api, media, list_media, timeline_of, save, look_up, intro_
       becomes it, with வழங்கும் and PRESENTS); it replaces the `presents` card.
     - shots: a long scene (7 s or more) becomes a wide, a medium and a close shot of the same picture, closing in on
       the face (found on this Mac), each with its own slow move. Not with into_clear or three_d.
+    - living: every picture shot becomes a living picture: a real camera move through the scene (people, things and
+      background at their own distances) instead of a flat zoom, stronger in the chorus. About 15 s for each new picture
+      and a few seconds a shot. Not with into_clear or three_d; it takes the place of night_sky and lamp_glow, whose
+      flat lights would slide off a moving scene. A picture that can't be made keeps its zoom (`living` in the result).
     - painted: every other scene's middle shot shows the picture painted (watercolour, pencil, oil or dream), made
       on this Mac with filters, no AI and no cost. Needs shots.
     - night_sky: a picture with a night sky gets twinkling stars in its sky and a glow round its moon.
@@ -66,6 +70,7 @@ def build_lyric_video(api, media, list_media, timeline_of, save, look_up, intro_
     depth: dict[int, int] = {}
     clear = lyric_motion == 'into_clear'
     three_d = three_d and not clear
+    living = living and not clear and not three_d
     spaces: dict[str, dict] = {}
     stills: dict[str, int] = {}
     if clear:
@@ -74,7 +79,7 @@ def build_lyric_video(api, media, list_media, timeline_of, save, look_up, intro_
         for index, scene in enumerate(scenes):
             seconds = (starts[index + 1] if index + 1 < len(scenes) else song_seconds) - starts[index]
             picture = media(int(scene['media_id']))
-            name = f"{Path(picture['filename']).stem} still.mp4"
+            name = f"{Path(picture['filename']).stem} still {mark(Path(picture['absolute_path']))}.mp4"
             # A still clip made before for this picture, long enough, is used again rather than made twice.
             video = next((item for item in list_media(kind='video', query=name, limit=20) if item.get('filename') == name and float(item.get('duration') or 0) >= seconds + 0.3), None)
             with tempfile.TemporaryDirectory() as folder:
@@ -236,8 +241,19 @@ def build_lyric_video(api, media, list_media, timeline_of, save, look_up, intro_
     if karaoke:
         lyric_touches.karaoke(timeline)
     lyrics.fill_frame(timeline, sizes, {'credit-opening-bg', 'credit-closing-bg'} if clear else None)
+    lived = {'made': [], 'shots': 0, 'still': 0, 'why': None}
+    if living:
+        from kanaa_mcp import living_shots, scene_motion
+        frames = int(timeline['format']['fps'])
+
+        def alive(picture: int, seconds: float, move: str, strength: float) -> int:
+            made = api.post(f'/photos/{picture}/living', {'seconds': seconds, 'fps': frames, 'move': move, 'strength': strength})
+            return int(made['output_photo_id'] if made.get('status') == 'ready' else look_up(api.wait(made['job_id'], timeout=1800), 'output_photo_id'))
+        lines = [item for layer in timeline['layers'] if layer['kind'] == 'text' for item in layer['items'] if item['id'].startswith('lyric-line')]
+        lived = living_shots.add(timeline, lambda shown: media(shown).get('media_type') == 'image', alive, scene_motion.chorus_spans(lines),
+                                 lambda done, total: progress('Bringing the pictures to life', 10 + 85 * done // max(1, total)))
     made_skies: list[int] = []
-    if (night_sky or lamp_glow) and not three_d:  # A 3D picture moves within itself; a flat sky would slide off it.
+    if (night_sky or lamp_glow) and not three_d and not lived['shots']:  # A 3D picture moves within itself; a flat sky would slide off it.
         from kanaa_mcp import picture_lights
         picture_of = {video: picture for picture, video in depth.items()}  # into_clear plays each picture as a still video.
 
@@ -261,12 +277,13 @@ def build_lyric_video(api, media, list_media, timeline_of, save, look_up, intro_
         save(project_id, timeline_of(project_id), timeline, 'Rebuilt the lyric video')
     # The song's own media (its pictures and the clips made from them) goes into a library folder named after the song.
     from app.services.media_service import song_folder
-    own = sorted({int(scene['media_id']) for scene in scenes} | set(stills.values()) | set(depth.values()) | set(made_paintings) | set(made_skies))
+    own = sorted({int(scene['media_id']) for scene in scenes} | set(stills.values()) | set(depth.values()) | set(made_paintings) | set(made_skies) | set(lived['made']))
     folder = song_folder(name)
     if folder and own:
         api.patch('/photos/folder', {'ids': own, 'folder': folder})
     return {'project_id': project_id, 'folder': folder, 'seconds': round(max(clip['start'] + lyrics.length_of(clip) for clip in timeline['layers'][0]['items']), 2),
-            'scenes': len(scenes), 'lines': len(cues), 'pictures': picture_advice(len({int(scene['media_id']) for scene in scenes}), song_seconds), 'lyric_motion': lyric_motion, 'note': 'Not exported. Use look to check moments; the person reviews and exports.',
+            'scenes': len(scenes), 'lines': len(cues), 'pictures': picture_advice(len({int(scene['media_id']) for scene in scenes}), song_seconds), 'lyric_motion': lyric_motion,
+            'living': {'shots': lived['shots'], 'kept_still': lived['still'], 'why': lived['why']} if living else None, 'note': 'Not exported. Use look to check moments; the person reviews and exports.',
             'check_timing': lyrics.crowded(cues)}
 
 
@@ -278,11 +295,18 @@ def pick_depth(count: int) -> list[str]:
     return scene_motion.pick(count, moves=MOVES)
 
 
+def mark(picture: Path) -> str:
+    """A few letters that stand for this very picture. Every song has an "AI scene 5.png", so a copy found again by
+    that name alone could be another song's."""
+    from app.services.asset_service import content_key
+    return content_key(picture)[:8]
+
+
 def painting(api, list_media, picture: Path, title: str, style: str) -> int:
     """The media id of `picture` painted in `style`, made once and then found again by its name."""
     import cv2
     from kanaa_mcp import scene_motion
-    name = f'{title} {style}.jpg'
+    name = f'{title} {style} {mark(picture)}.jpg'
     found = next((item for item in list_media(kind='image', query=name, limit=20) if item.get('filename') == name), None)
     if found:
         return int(found['id'])

@@ -13,6 +13,7 @@ export type LyricBuildChoices = {
   lyric_motion: 'plain' | 'into_clear';
   house_style: boolean;
   shots: boolean;
+  living: boolean;
   karaoke: boolean;
   night_sky: boolean;
   lamp_glow: boolean;
@@ -24,7 +25,7 @@ export type LyricBuildChoices = {
 };
 
 export const DEFAULT_BUILD: LyricBuildChoices = {
-  look: 'romantic', lyric_motion: 'plain', house_style: true, shots: true, karaoke: false, night_sky: true, lamp_glow: true, painted: true, brand_intro: true, logo_media_id: null,
+  look: 'romantic', lyric_motion: 'plain', house_style: true, shots: true, living: true, karaoke: false, night_sky: true, lamp_glow: true, painted: true, brand_intro: true, logo_media_id: null,
   song_by: '', music: '', arranged_by: '', singers: '', presented_by: '', footer: '', song_details: true,
 };
 const KEY = 'kanaa-lyric-build';  // The last choices, as most songs share the brand and credits.
@@ -51,6 +52,8 @@ export default function LyricBuildOptions({ value, onChange }: { value: LyricBui
   };
   const text = (key: 'song_by' | 'music' | 'arranged_by' | 'singers' | 'presented_by' | 'footer', label: string, hint: string) =>
     <label className="block text-xs text-slate-400">{t(label)}<input aria-label={t(label)} className={input} value={value[key]} placeholder={t(hint)} maxLength={120} onChange={(event) => set({ [key]: event.target.value })}/></label>;
+  const clear = value.lyric_motion === 'into_clear';
+  const alive = value.living && !clear;  // The lights are flat and would slide off a scene the camera moves through.
   return <div className="space-y-3">
     <div className="grid grid-cols-2 gap-3">
       <label className="block text-xs text-slate-400">{t('Mood')}<KanaaSelect aria-label={t('Mood')} value={value.look} onChange={(event) => set({ look: event.target.value as LyricBuildChoices['look'] })} className="mt-1">
@@ -60,10 +63,12 @@ export default function LyricBuildOptions({ value, onChange }: { value: LyricBui
     </div>
     <label className="flex items-start gap-2 text-sm text-slate-200"><input type="checkbox" checked={value.house_style} onChange={(event) => set({ house_style: event.target.checked })} className="mt-1 accent-brand-400"/>
       <span>{t('House style')}<span className="block text-xs text-slate-400">{t('Lines answer each other from both sides, a title card and a lower-third, a touch on each scene.')}</span></span></label>
-    <label className="flex items-start gap-2 text-sm text-slate-200"><input type="checkbox" checked={value.night_sky} onChange={(event) => set({ night_sky: event.target.checked })} className="mt-1 accent-brand-400"/>
-      <span>{t('Night sky sparkle')}<span className="block text-xs text-slate-400">{t('Only pictures with a night sky: stars twinkle in the sky and the moon glows. Day pictures are left alone.')}</span></span></label>
-    <label className="flex items-start gap-2 text-sm text-slate-200"><input type="checkbox" checked={value.lamp_glow} onChange={(event) => set({ lamp_glow: event.target.checked })} className="mt-1 accent-brand-400"/>
-      <span>{t('Lamp glow')}<span className="block text-xs text-slate-400">{t('Only dusk and night pictures with lamps: oil lamps and lanterns flicker with a warm halo.')}</span></span></label>
+    <label className="flex items-start gap-2 text-sm text-slate-200"><input type="checkbox" checked={alive} disabled={clear} onChange={(event) => set({ living: event.target.checked })} className="mt-1 accent-brand-400"/>
+      <span>{t('Living pictures')}<span className="block text-xs text-slate-400">{t(clear ? 'Not with lines moving into the clear space: the pictures stay whole there, breathing gently.' : 'The camera really moves through every picture, more in the chorus. Adds about 5 minutes and 1 GB for a whole song.')}</span></span></label>
+    <label className="flex items-start gap-2 text-sm text-slate-200"><input type="checkbox" checked={value.night_sky && !alive} disabled={alive} onChange={(event) => set({ night_sky: event.target.checked })} className="mt-1 accent-brand-400"/>
+      <span>{t('Night sky sparkle')}<span className="block text-xs text-slate-400">{t(alive ? 'Not with living pictures: the sparkle would slide off the moving sky.' : 'Only pictures with a night sky: stars twinkle in the sky and the moon glows. Day pictures are left alone.')}</span></span></label>
+    <label className="flex items-start gap-2 text-sm text-slate-200"><input type="checkbox" checked={value.lamp_glow && !alive} disabled={alive} onChange={(event) => set({ lamp_glow: event.target.checked })} className="mt-1 accent-brand-400"/>
+      <span>{t('Lamp glow')}<span className="block text-xs text-slate-400">{t(alive ? 'Not with living pictures: the flicker would slide off the moving lamps.' : 'Only dusk and night pictures with lamps: oil lamps and lanterns flicker with a warm halo.')}</span></span></label>
     <label className="flex items-start gap-2 text-sm text-slate-200"><input type="checkbox" checked={value.karaoke} onChange={(event) => set({ karaoke: event.target.checked })} className="mt-1 accent-brand-400"/>
       <span>{t('Karaoke')}<span className="block text-xs text-slate-400">{t('Each word lights up in gold as it is sung. You can change the colour on any line later.')}</span></span></label>
     <label className="flex items-start gap-2 text-sm text-slate-200"><input type="checkbox" checked={value.shots && value.lyric_motion !== 'into_clear'} disabled={value.lyric_motion === 'into_clear'} onChange={(event) => set({ shots: event.target.checked })} className="mt-1 accent-brand-400"/>

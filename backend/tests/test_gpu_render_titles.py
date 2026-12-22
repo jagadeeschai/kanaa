@@ -38,6 +38,27 @@ class LyricParticles(Rendered):
         self.assertGreater(sorted(values)[len(values) // 2], 35)
 
 
+    def test_letters_forming_never_smear_across_the_frame(self):
+        # Seen in a lyric video: blocks and streaks to the frame's edge just before the words settled. The match above
+        # allows for cells scattered differently, so it let them through.
+        import numpy as np
+        from app.services.timeline_schema import Timeline
+        work = Timeline.model_validate({'format': {'width': 1920, 'height': 1080, 'fps': 30}, 'layers': [
+            {'id': 'main', 'kind': 'video', 'items': []},
+            {'id': 'words', 'kind': 'text', 'items': [{'id': 'line', 'start': 0, 'length': 2, 'text': 'அமுதான நிலகண்டு\nகருமேகம் புகுந்தால்', 'style': 'shadow', 'size': 44, 'color': '#fff7e8', 'font': 'Arima', 'tamil_font': 'Arima',
+                                                       'enter': {'preset': 'particle-form', 'duration': 1}, 'transform': {'x': .6, 'y': .4, 'scale': .68, 'opacity': 1, 'rotation': 0}}]}]})
+        out = self.root / 'forming.mp4'
+        gpu_render.render(work, self.facts.__getitem__, out, tool=self.tool)
+        raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', str(out), '-vf', 'scale=480:270', '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], capture_output=True, check=True).stdout
+        frames = np.frombuffer(raw, np.uint8).reshape(-1, 270, 480).astype(int)
+        rest = frames[45]
+        rows, columns = np.where(rest > 60)
+        away = np.ones_like(rest, bool)
+        away[max(0, rows.min() - 14):rows.max() + 14, max(0, columns.min() - 22):columns.max() + 22] = False
+        for k in range(18, 30):  # Nearly home: every cell is within a few hundredths of the frame of its place.
+            self.assertLess(frames[k][away].max(), 40, f'frame {k} draws away from the words')
+            self.assertLess(frames[k].mean(), rest.mean() * 1.5, f'frame {k} is far brighter than the words')
+
     def test_3d_titles_match_ffmpeg(self):
         from app.services.timeline_schema import Animation, TitleDepth as Depth
         from app.services import gpu_title, title3d
