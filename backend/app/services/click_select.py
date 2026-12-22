@@ -5,34 +5,24 @@ an M1 Pro) and kept; each click is then about 0.03 s.
 The outline is saved where Remove person or object looks for its choices (kind 'clicks', one choice), so the same
 fill, on this Mac or by the AI service, takes it from there.
 """
-import threading
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
 from app.services.media_service import get_media
+from app.services.model_store import session
 
 FOLDER = Path(__file__).resolve().parents[2] / '.models' / 'mobilesam'
 ENCODER = FOLDER / 'mobile_sam_image_encoder.onnx'
 DECODER = FOLDER / 'sam_mask_decoder_single.onnx'
 SIDE = 1024  # The model reads pictures at most this big on the longer side.
 TINT = np.array([255, 60, 140])
-_sessions: dict = {}
 _read: dict[str, tuple] = {}  # Picture path -> (embedding, size): the last few pictures read.
-_lock = threading.Lock()
 
 
 def available() -> bool:
     return ENCODER.is_file() and DECODER.is_file()
-
-
-def _session(path: Path):
-    with _lock:
-        if path not in _sessions:
-            import onnxruntime
-            _sessions[path] = onnxruntime.InferenceSession(str(path), providers=['CPUExecutionProvider'])
-        return _sessions[path]
 
 
 def _small(picture: Path) -> Image.Image:
@@ -47,7 +37,7 @@ def _embedding(picture: Path, encoder=None):
     key = str(picture)
     if key not in _read:
         small = _small(picture)
-        run = encoder or (lambda pixels: _session(ENCODER).run(None, {'input_image': pixels})[0])
+        run = encoder or (lambda pixels: session(ENCODER).run(None, {'input_image': pixels})[0])
         _read[key] = (run(np.asarray(small).astype(np.float32)), small.size)
         while len(_read) > 4:
             _read.pop(next(iter(_read)))
@@ -61,7 +51,7 @@ def mask_at(picture: Path, points: list[dict], encoder=None, decoder=None) -> np
     labels = np.array([[1 if p.get('keep', True) else 0 for p in points] + [-1]], np.float32)
     inputs = {'image_embeddings': embedding, 'point_coords': coords, 'point_labels': labels, 'mask_input': np.zeros((1, 1, 256, 256), np.float32),
               'has_mask_input': np.zeros(1, np.float32), 'orig_im_size': np.array([height, width], np.float32)}
-    masks = (decoder or (lambda feed: _session(DECODER).run(None, feed)[0]))(inputs)
+    masks = (decoder or (lambda feed: session(DECODER).run(None, feed)[0]))(inputs)
     return masks[0, 0] > 0
 
 

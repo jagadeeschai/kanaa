@@ -44,7 +44,8 @@ function startBackend() {
   // Apps opened from the Dock don't get the terminal's PATH, and Kanaa needs ffmpeg.
   // Phone access, when turned on in Kanaa, lets devices on the Wi-Fi reach it too; they still need its PIN.
   const host = phoneAccess() ? '0.0.0.0' : '127.0.0.1';
-  const env = { ...process.env, PATH: `/opt/homebrew/bin:/usr/local/bin:${process.env.PATH}`, KANAA_HOST: host, KANAA_PORT: PORT };
+  // MallocLargeCache: macOS otherwise keeps about 1 GB after an AI model is let go (model_store.py).
+  const env = { ...process.env, MallocLargeCache: '0', PATH: `/opt/homebrew/bin:/usr/local/bin:${process.env.PATH}`, KANAA_HOST: host, KANAA_PORT: PORT };
   backend = spawn(path.join(ROOT, 'backend/.venv/bin/python'), ['-m', 'uvicorn', 'app.main:app', '--host', host, '--port', PORT, '--timeout-graceful-shutdown', '3'],
     { cwd: path.join(ROOT, 'backend'), env, stdio: ['ignore', log, log] });
   backend.on('exit', () => { backend = null; });

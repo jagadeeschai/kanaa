@@ -33,9 +33,6 @@ GUIDE_RADIUS, GUIDE_EPS = 8, 1e-3
 SHARES = np.linspace(0, 1, 65, dtype=np.float32)  # The share table's steps.
 SOFT = 0.04  # A depth level's edge: this much nearness from fully behind to fully in front.
 
-_session = None
-
-
 def available() -> bool:
     return depth_motion_service.available()
 
@@ -47,20 +44,16 @@ def map_path(source: Path) -> Path:
 
 def _raw(rgb: np.ndarray) -> np.ndarray:
     """The model's own output for a picture: larger is nearer, on no fixed scale."""
-    global _session
     import cv2
-    import onnxruntime
-    if _session is None:
-        if not depth_motion_service.MODEL.is_file():
-            raise RuntimeError('Place in depth needs the depth model, which is not on this Mac.')
-        # The plain CPU is quicker than CoreML for this model at this size.
-        _session = onnxruntime.InferenceSession(str(depth_motion_service.MODEL), providers=['CPUExecutionProvider'])
+    from app.services.model_store import session
+    if not depth_motion_service.MODEL.is_file():
+        raise RuntimeError('Place in depth needs the depth model, which is not on this Mac.')
     height, width = rgb.shape[:2]
     scale = MODEL_SHORT / min(height, width)
     w, h = max(14, round(width * scale / 14) * 14), max(14, round(height * scale / 14) * 14)
     x = cv2.resize(rgb, (w, h), interpolation=cv2.INTER_AREA).astype(np.float32) / 255
     x = (x - np.array([0.485, 0.456, 0.406], np.float32)) / np.array([0.229, 0.224, 0.225], np.float32)
-    return _session.run(None, {'pixel_values': x.transpose(2, 0, 1)[None]})[0][0].astype(np.float32)
+    return session(depth_motion_service.MODEL).run(None, {'pixel_values': x.transpose(2, 0, 1)[None]})[0][0].astype(np.float32)
 
 
 class DepthStream:

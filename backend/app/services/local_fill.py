@@ -5,32 +5,20 @@ masked area is filled: cut out with room around it (so the model sees what surro
 and pasted. Outside the mask the caller keeps the original pixels anyway. Runs on the CPU: on an M1 Pro about 4 s,
 faster than CoreML here, which can take only part of this model.
 """
-import threading
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
-from app.core.config import settings
+from app.services.model_store import session
 
 MODEL = Path(__file__).resolve().parents[2] / '.models' / 'lama' / 'lama_fp32.onnx'
 SIDE = 512
 ROOM = 1.6  # The square cut out is this many times the masked area's longer side.
-_session = None
-_lock = threading.Lock()
 
 
 def available() -> bool:
     return MODEL.is_file()
-
-
-def _model():
-    global _session
-    with _lock:
-        if _session is None:
-            import onnxruntime
-            _session = onnxruntime.InferenceSession(str(MODEL), providers=['CPUExecutionProvider'])
-        return _session
 
 
 def square_around(mask: np.ndarray) -> tuple[int, int, int, int]:
@@ -55,7 +43,7 @@ def fill(picture: Image.Image, mask: Image.Image, run=None) -> Image.Image:
     image = (np.asarray(crop).astype(np.float32) / 255).transpose(2, 0, 1)[None]
     where = (np.asarray(hole) > 127).astype(np.float32)[None, None]
     if run is None:
-        out = _model().run(None, {'image': image, 'mask': where})[0][0]
+        out = session(MODEL).run(None, {'image': image, 'mask': where})[0][0]
     else:
         out = run(image, where)
     if out.max() <= 1.5:  # Some exports give 0..1, this one 0..255.

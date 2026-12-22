@@ -55,25 +55,18 @@ def available() -> bool:
     return MODEL.is_file()
 
 
-_session = None
-
-
 def depth_of(rgb: np.ndarray, side: int = MODEL_SIDE) -> np.ndarray:
     """Relative nearness of each pixel, 0 (farthest) to 1 (nearest), at the picture's size."""
-    global _session
     import cv2
-    import onnxruntime
-    if _session is None:
-        if not MODEL.is_file():
-            raise RuntimeError('3D pictures need the depth model, which is not on this Mac.')
-# The plain processor: CoreML took 4.3 s and 7.5 GB of memory for one picture here, this 0.9 s and under 0.5 GB.
-        _session = onnxruntime.InferenceSession(str(MODEL), providers=['CPUExecutionProvider'])
+    from app.services.model_store import session
+    if not MODEL.is_file():
+        raise RuntimeError('3D pictures need the depth model, which is not on this Mac.')
     height, width = rgb.shape[:2]
     scale = side / max(height, width)
     w, h = max(14, round(width * scale / 14) * 14), max(14, round(height * scale / 14) * 14)
     x = cv2.resize(rgb, (w, h), interpolation=cv2.INTER_AREA).astype(np.float32) / 255
     x = (x - np.array([0.485, 0.456, 0.406], np.float32)) / np.array([0.229, 0.224, 0.225], np.float32)
-    out = _session.run(None, {'pixel_values': x.transpose(2, 0, 1)[None]})[0][0]
+    out = session(MODEL).run(None, {'pixel_values': x.transpose(2, 0, 1)[None]})[0][0]
     low, high = np.percentile(out, 2), np.percentile(out, 98)
     near = np.clip((out - low) / max(1e-6, high - low), 0, 1).astype(np.float32)
     return cv2.resize(near, (width, height), interpolation=cv2.INTER_CUBIC)

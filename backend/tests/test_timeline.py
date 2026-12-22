@@ -1194,7 +1194,7 @@ class Api(Clips):
         timeline['layers'][0]['items'][0].update({'in': 0, 'out': 1})
         timeline['layers'][0]['items'].append({'id': 'clip-2', 'media_id': blue['id'], 'start': 1, 'in': 0, 'out': 1})
         job_id = self.client.post(f"/api/projects/{project['id']}/export", json=timeline).json()['job_id']
-        for _ in range(400):
+        for _ in range(2400):  # It also builds the GPU engine for this test's folder: over 20 s in a full, busy run.
             job = self.client.get(f'/api/jobs/{job_id}/status').json()
             if job['done']:
                 break

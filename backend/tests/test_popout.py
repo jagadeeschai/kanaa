@@ -36,7 +36,7 @@ class Popout(unittest.TestCase):
             def run(self, _, inputs):
                 return [np.full((1, 3, 512, 512), [[[0.]], [[200.]], [[0.]]], np.float32)]
         saved = []
-        with mock.patch.object(local_fill, '_model', return_value=Green()), \
+        with mock.patch.object(local_fill, 'session', return_value=Green()), \
              mock.patch.object(popout, 'index_media', side_effect=lambda path, name, folder=None: saved.append((Path(path), name)) or {'id': 20 + len(saved)}):
             popout.start(4, [1])
             result = self.jobs[0](lambda: False)

@@ -81,7 +81,7 @@ class RemovePerson(unittest.TestCase):
             def run(self, _, inputs):
                 return [np.full((1, 3, 512, 512), [[[0.]], [[200.]], [[0.]]], np.float32)]
         with mock.patch.object(remove_person, 'read_settings', return_value={'api_key': ''}), mock.patch.object(local_fill, 'available', return_value=True), \
-             mock.patch.object(local_fill, '_model', return_value=FakeModel()), mock.patch.object(remove_person, 'index_media', return_value={'id': 10}) as index:
+             mock.patch.object(local_fill, 'session', return_value=FakeModel()), mock.patch.object(remove_person, 'index_media', return_value={'id': 10}) as index:
             remove_person.start_remove(4, [1])
             self.assertEqual(self.jobs[0](lambda: False)['media_id'], 10)
         result = np.asarray(Image.open(index.call_args.args[0])).astype(int)
@@ -102,7 +102,7 @@ class RemovePerson(unittest.TestCase):
         class FakeModel:
             def run(self, _, inputs):
                 return [np.zeros((1, 3, 512, 512), np.float32)]
-        with mock.patch.object(local_fill, 'available', return_value=True), mock.patch.object(local_fill, '_model', return_value=FakeModel()), \
+        with mock.patch.object(local_fill, 'available', return_value=True), mock.patch.object(local_fill, 'session', return_value=FakeModel()), \
              mock.patch.object(remove_person, 'index_media', return_value={'id': 11}) as index:
             remove_person.start_remove(4, [2], kind='objects')
             self.jobs[0](lambda: False)
