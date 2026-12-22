@@ -871,3 +871,22 @@ Project settings → Colour & finish → **Blur on fast moves** (`Timeline.shutt
 - **Kept sharp:** transitions (the frames a transition draws), 3D and knockout titles, layers with a blend mode or light wrap, captions and the brand layer. The ffmpeg fallback (older projects without the GPU) draws no blur.
 - **Checked:** a GPU render of a square sliding 15 px a frame spreads its edge from 1 to 7 pixels, with still things unchanged (`tests/test_gpu_shutter_blur.py`). Preview against export at full size, on the pixels the shutter changes: 12 to 17 levels apart with it on, against 17 to 24 for the same pixels with it off, so it adds no difference of its own.
 
+## Export several, and storage (December 2026)
+
+Made from the owner's request to export 111 lessons, keep them on an external drive and free the Mac.
+
+**Export several** (Studio → Projects; `export_batch_service.py`, `/api/export-batch`):
+- One batch at a time, its projects in order through the ordinary export lane, so single exports and previews still take their turn. One finished video is copied beside the next export, never more, so a slow drive can't fill the Mac.
+- The project is read when its turn comes, so the newest saved edit is exported.
+- A name such as "Series — Ep 3: Title (v2)" goes to `Series/Ep 03 - Title.mp4`; other names go in the folder itself.
+- A copy is written as a hidden `.part`, synced, read back with the file cache off, compared by size and SHA-256, then renamed. Deleting the Mac's export is off unless ticked, and happens only after that.
+- A project is passed over when `export_copies` has it at its last change, or when a file of its name, copied some other way, is newer than that change. A changed project is saved beside the old file with a number.
+- Failures stay beside their video and the rest go on. Carry on retries what failed or was stopped; a video already exported is only copied. After a restart the batch is not resumed by itself.
+- `caffeinate` keeps the Mac awake while it runs (a closed lid still sleeps).
+
+**Storage** (Studio → Saved on this Mac; `cache_service.py`, `/api/storage`):
+- Clears title pictures and previews, and editing copies whose clip or song has left Kanaa. Refused while anything is being made. Cut-outs, depth, steadied and reversed copies are shown, never cleared.
+- Title pictures and previews keep under 2 GB (1 to 10) by themselves: the oldest go at start-up and after a batch, never one used in the last hour. They had reached 9.6 GB.
+- Fixed on the way: `prune_cache` counted title pictures in its 5 GB limit for clips, so a full text cache pushed out cut-outs that take minutes to make.
+
+Limits: lyric projects are exported from their own screen or after Open in editor. A video already in the folder from an older version of the same episode counts as that episode when it is newer than the project's last change. The first look at Storage takes several seconds with a large library.

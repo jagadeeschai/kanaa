@@ -47,6 +47,19 @@ def init_db():
             id TEXT PRIMARY KEY, kind TEXT NOT NULL, label TEXT NOT NULL, status TEXT NOT NULL,
             error TEXT, output_photo_id INTEGER, created_at TEXT DEFAULT CURRENT_TIMESTAMP, finished_at TEXT
         );
+        CREATE TABLE IF NOT EXISTS export_batches (
+            id TEXT PRIMARY KEY, folder TEXT, clear_local INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP, finished_at TEXT
+        );
+        CREATE TABLE IF NOT EXISTS export_batch_items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, batch_id TEXT NOT NULL REFERENCES export_batches(id) ON DELETE CASCADE,
+            project_id INTEGER NOT NULL, name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', note TEXT,
+            job_id TEXT, media_id INTEGER, version TEXT, file TEXT, bytes INTEGER
+        );
+        CREATE TABLE IF NOT EXISTS export_copies (
+            path TEXT PRIMARY KEY, project_id INTEGER NOT NULL, version TEXT NOT NULL, bytes INTEGER NOT NULL,
+            sha256 TEXT NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        );
         CREATE TABLE IF NOT EXISTS media_folders (
             name TEXT PRIMARY KEY COLLATE NOCASE,
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP

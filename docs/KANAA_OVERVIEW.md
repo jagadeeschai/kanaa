@@ -278,6 +278,8 @@ How it judges:
 - MP4 up to 4K, through the GPU engine.
 - A render queue with two lanes: exports, looks and preview renders in one, everything else in the other.
 - Exports can be cancelled.
+- Several projects can be exported in one go, with checked copies in a folder on a drive (Projects → Export several).
+- Storage (Saved on this Mac) shows what Kanaa keeps and clears what is redrawn or no longer used.
 - New projects require the GPU for exports, drafts and previews of a stretch.
 
 ---

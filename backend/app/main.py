@@ -1,4 +1,5 @@
 import os
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
@@ -20,6 +21,9 @@ async def lifespan(app):
     init_db()
     recover_after_restart()
     recover_scene_jobs()
+    from app.services import cache_service, export_batch_service
+    export_batch_service.recover_after_restart()
+    threading.Thread(target=cache_service.trim_redrawn, daemon=True, name='cache-trim').start()
     from app.services import agent_studio
     if os.getenv('KANAA_AGENT_STUDIO', '1') == '1':
         agent_studio.start()  # Kanaa Studio comes and goes with Kanaa.
@@ -104,6 +108,8 @@ from app.api.visualiser_routes import router as visualiser_router
 app.include_router(visualiser_router, prefix='/api')
 from app.api.youtube_routes import router as youtube_router
 app.include_router(youtube_router, prefix='/api')
+from app.api.export_batch_routes import router as export_batch_router
+app.include_router(export_batch_router, prefix='/api')
 from app.api.documentary_routes import router as documentary_router
 app.include_router(documentary_router, prefix='/api')
 

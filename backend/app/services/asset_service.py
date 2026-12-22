@@ -32,6 +32,10 @@ SECONDS_PER_TILE = 2
 PEAK_SAMPLE_RATE = 8000
 PEAKS_PER_SECOND = 20
 GIGABYTE = 1024 ** 3
+# Folders in the cache that are not one clip's: pictures that are redrawn when needed (cache_service trims them), and
+# what several clips share. Clip folders are named by content_key.
+REDRAWN_FOLDERS = ('text', 'shapes', 'outline-frames', 'previews', 'looks')
+SHARED_FOLDERS = ('people', 'fonts-all')
 _active: dict[str, str] = {}
 
 
@@ -73,12 +77,13 @@ def folder_size(folder: Path) -> int:
 
 
 def prune_cache(keep: str | None = None, limit: int | None = None) -> None:
-    """Removes the least recently used clips first. Everything here can be rebuilt."""
+    """Removes the least recently used clips first. Everything here can be rebuilt. Only clips count and only clips go:
+    a cache full of title pictures must never push out cut-outs that take minutes to make."""
     limit = cache_limit_bytes() if limit is None else limit
     root = cache_root()
     if not root.is_dir():
         return
-    folders = sorted((folder for folder in root.iterdir() if folder.is_dir()), key=lambda folder: folder.stat().st_mtime)
+    folders = sorted((folder for folder in root.iterdir() if folder.is_dir() and folder.name not in (*REDRAWN_FOLDERS, *SHARED_FOLDERS)), key=lambda folder: folder.stat().st_mtime)
     total = sum(folder_size(folder) for folder in folders)
     for folder in folders:
         if total <= limit:

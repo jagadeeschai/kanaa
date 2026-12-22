@@ -1617,9 +1617,8 @@ def look_render(identifier: int, body: dict):
     return {'job_id': job_id}
 
 
-@router.post('/projects/{identifier}/export')
-def export_project(identifier: int, timeline: dict, hardware: str = 'true'):
-    row = project_for(identifier)
+def start_export(row, timeline: dict, hardware: bool = True) -> tuple[str, Timeline]:
+    """Checks this timeline and queues its export. One export for the editor's button and for exporting several."""
     try:
         parsed = Timeline.model_validate(timeline)
     except ValidationError as exc:
@@ -1632,11 +1631,10 @@ def export_project(identifier: int, timeline: dict, hardware: str = 'true'):
         check_disk_space(target.parent, parsed.duration)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
-    use_hardware = hardware != 'false'
 
     def run(should_cancel):
         try:
-            render_timeline(parsed, media_facts, resolve_audio_asset, target, lambda progress: update_job(job_id, progress=progress), should_cancel, prepared=lambda media_id, steady, backwards, portrait: prepared_copy(media_id, steady, backwards, portrait, should_cancel), masks=lambda facts, pick: instance_service.ensure_mask(facts, instance_service.from_choice(pick), should_cancel), voices=lambda path: voice_service.ensure_clean(path, should_cancel), hardware=use_hardware, require_gpu=bool(row['gpu_required']))
+            render_timeline(parsed, media_facts, resolve_audio_asset, target, lambda progress: update_job(job_id, progress=progress), should_cancel, prepared=lambda media_id, steady, backwards, portrait: prepared_copy(media_id, steady, backwards, portrait, should_cancel), masks=lambda facts, pick: instance_service.ensure_mask(facts, instance_service.from_choice(pick), should_cancel), voices=lambda path: voice_service.ensure_clean(path, should_cancel), hardware=hardware, require_gpu=bool(row['gpu_required']))
             output = index_media(target, f"{row['name']}.mp4", exported=True)
             return {'progress': 100, 'output_photo_id': output['id']}
         except Exception:
@@ -1644,8 +1642,14 @@ def export_project(identifier: int, timeline: dict, hardware: str = 'true'):
             raise
 
     job_id = enqueue_render('video_export', f"Export: {row['name']}", run, total=100)
+    return job_id, parsed
+
+
+@router.post('/projects/{identifier}/export')
+def export_project(identifier: int, timeline: dict, hardware: str = 'true'):
     from app.services.source_graphics import missing_sources
-    return {'job_id': job_id,'source_warnings':missing_sources(parsed.model_dump(by_alias=True))}
+    job_id, parsed = start_export(project_for(identifier), timeline, hardware != 'false')
+    return {'job_id': job_id, 'source_warnings': missing_sources(parsed.model_dump(by_alias=True))}
 
 
 @router.post('/projects/{identifier}/export-short')
