@@ -28,7 +28,12 @@ This file is the starting point. `docs/VIDEO_EDITOR_PLAN.md` has each feature's 
 
 ## Running, testing, shipping
 
-- Run the tests with `./test.sh`, which runs backend unittest and the frontend node tests plus `tsc`. It must exit 0, and tests only use temporary data folders.
+- Tests only use temporary data folders, and each step must exit 0:
+  1. While working: the touched files' own tests (`./test.sh test_camera test_lens`).
+  2. Before merging into `main`: `./test.sh --changed`, which runs the backend test files that changed or that name a changed module, plus all the frontend tests and `tsc`. It only sees direct links, so add by hand the tests of anything else that uses the change. A change to the timeline's shape, `gpu_render.swift` or another widely used module gets the full run here too.
+  3. Before pushing: the full `./test.sh`, once.
+- Never let a merge or push follow a test run automatically: read its result first.
+- A full run builds each Swift helper once and shares it (`KANAA_HELPERS_DIR`); a test file run by itself with unittest builds its own, about 13 s for the GPU engine each time its data folder is new. Put a new timeline test in the file for its subject (`test_timeline`, `_motion`, `_titles`, `_effects`); the shared clips are in `timeline_cases.py`.
 - Golden check: `tools/golden_frames.py API OUT.json WORK`, with `PERSON_VIDEO=…` for the people features, writes `frontend/public/golden.json`; the browser then compares. Remove the generated file afterwards.
 - Build the page with `npm --prefix frontend run build`. The app serves `frontend/dist`, so a page-only change needs Cmd+R in Kanaa. A backend change needs Kanaa restarted (Cmd+Q, then reopen). Check that no render is running first, and tell the owner.
 - Usual workflow:

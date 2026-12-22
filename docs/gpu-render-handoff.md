@@ -143,4 +143,4 @@ For each step:
 
 ## 6. Known pre-existing test failure (not yours)
 
-`tests.test_timeline.MovingTitles.test_cinema_presets_rise_and_push_through_settle_flat` (rise-behind) fails on `main` already.
+`tests.test_timeline_titles.MovingTitles.test_cinema_presets_rise_and_push_through_settle_flat` (rise-behind) fails on `main` already.

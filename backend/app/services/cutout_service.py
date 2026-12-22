@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 import shutil
 import subprocess
 import threading
+from contextlib import contextmanager, nullcontext
 
 import numpy as np
 from pathlib import Path
@@ -64,21 +66,36 @@ _active: dict[str, str] = {}
 def helper(source: Path = SOURCE) -> Path:
     """The compiled helper, rebuilt when its source changes."""
     digest = hashlib.sha256(source.read_bytes()).hexdigest()[:12]
-    target = settings.data_dir / 'bin' / f'{source.stem}-{digest}'
-    with _build:
-        if target.is_file():
-            return target
-        swiftc = shutil.which('swiftc')
-        if not swiftc:
-            raise RuntimeError(f"Finding people needs Apple's command line tools. Run {INSTALL_TOOLS} in Terminal, then try again.")
-        target.parent.mkdir(parents=True, exist_ok=True)
-        temporary = target.with_suffix('.tmp')
-        result = subprocess.run([swiftc, '-O', str(source), '-o', str(temporary)], capture_output=True, text=True, timeout=600)
-        if result.returncode:
-            logger.error('Could not build the person finder: %s', result.stderr[-1500:])
-            raise RuntimeError('Could not set up person finding on this Mac. See the server log for details.')
-        temporary.replace(target)
+    # A full test run (tools/test_parallel.py) gives all its processes one folder, so each helper is built once.
+    shared = os.environ.get('KANAA_HELPERS_DIR')
+    target = (Path(shared) if shared else settings.data_dir / 'bin') / f'{source.stem}-{digest}'
+    with _build, _alone(target) if shared else nullcontext():
+        if not target.is_file():
+            _compile(source, target)
     return target
+
+
+@contextmanager
+def _alone(target: Path):
+    """Held by one process at a time: the others wait for its build, then use it."""
+    import fcntl
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with open(target.with_suffix('.lock'), 'w') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)  # Closing the file lets go.
+        yield
+
+
+def _compile(source: Path, target: Path) -> None:
+    swiftc = shutil.which('swiftc')
+    if not swiftc:
+        raise RuntimeError(f"Finding people needs Apple's command line tools. Run {INSTALL_TOOLS} in Terminal, then try again.")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_suffix('.tmp')
+    result = subprocess.run([swiftc, '-O', str(source), '-o', str(temporary)], capture_output=True, text=True, timeout=600)
+    if result.returncode:
+        logger.error('Could not build the person finder: %s', result.stderr[-1500:])
+        raise RuntimeError('Could not set up person finding on this Mac. See the server log for details.')
+    temporary.replace(target)
 
 
 def colour(facts: MediaFacts) -> str:
