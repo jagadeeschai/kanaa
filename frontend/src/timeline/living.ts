@@ -1,0 +1,37 @@
+/** Living pictures on the timeline: a photo clip plays a made video of the camera moving through it
+ *  (living_picture_service.py). Changing the move swaps the video; Remove puts the photo back; ⌘Z undoes either. */
+import { clipLength, findClip, updateClip, type Clip, type LivingLink, type LivingMove, type Timeline } from './model.ts';
+
+export const LIVING_MOVES: { id: LivingMove; label: string; about: string }[] = [
+  { id: 'orbit-right', label: 'Orbit right', about: 'The people stay put while the scene swings behind them.' },
+  { id: 'orbit-left', label: 'Orbit left', about: 'The people stay put while the scene swings the other way.' },
+  { id: 'push-in', label: 'Push in', about: 'The camera glides in towards the people.' },
+  { id: 'pull-out', label: 'Pull out', about: 'The camera draws back and the scene opens up.' },
+  { id: 'drift-right', label: 'Drift right', about: 'Everything slides to the right, near things the most.' },
+  { id: 'drift-left', label: 'Drift left', about: 'Everything slides to the left, near things the most.' },
+  { id: 'rise', label: 'Rise', about: 'The camera lifts over what is near.' },
+];
+export type LivingChoice = Omit<LivingLink, 'original_media_id'>;
+export const LIVING_START: LivingChoice = { move: 'orbit-right', strength: 1, dust: 0, mist: 0 };
+export const LIVING_SECONDS: [number, number] = [1, 60];
+
+export const livingChoice = (clip: Clip): LivingChoice => (clip.living ? { move: clip.living.move, strength: clip.living.strength, dust: clip.living.dust, mist: clip.living.mist } : LIVING_START);
+export const livingSource = (clip: Clip) => clip.living?.original_media_id ?? clip.media_id;
+export const livingSeconds = (clip: Clip) => Math.round(Math.min(LIVING_SECONDS[1], Math.max(LIVING_SECONDS[0], clipLength(clip))) * 100) / 100;
+
+/** Looks made from the clip's old video: they don't belong to the new one. */
+const NO_LOOKS: Partial<Clip> = { colour_match: null, new_sky: null, night: null, rays: null, atmosphere: null, lens: null, halation: null, shake: null, weave: null, breathing: null, slowmo: null, motion_blur: null };
+
+/** The clip playing the made video, `seconds` long. Nothing changes if the clip has since gone or shows another picture. */
+export function setLiving(timeline: Timeline, clipId: string, picture: number, made: number, seconds: number, choice: LivingChoice): Timeline {
+  const clip = findClip(timeline, clipId);
+  if (!clip || livingSource(clip) !== picture) return timeline;
+  return updateClip(timeline, clipId, { ...NO_LOOKS, media_id: made, in: 0, out: seconds, speed: 1, ramp: null, reverse: false, living: { original_media_id: picture, ...choice } });
+}
+
+/** The photo back as it was, for as long as the clip now lasts. */
+export function removeLiving(timeline: Timeline, clipId: string): Timeline {
+  const clip = findClip(timeline, clipId);
+  if (!clip?.living) return timeline;
+  return updateClip(timeline, clipId, { ...NO_LOOKS, media_id: clip.living.original_media_id, in: 0, out: Math.round(clipLength(clip) * 1000) / 1000, speed: 1, ramp: null, reverse: false, living: null });
+}

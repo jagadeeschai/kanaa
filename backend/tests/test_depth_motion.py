@@ -48,5 +48,34 @@ class DepthMotion(unittest.TestCase):
         self.assertGreater(near[220:, :].mean(), near[:60, :].mean(), 'the floor near the bottom is nearer than the wall')
 
 
+class Layered(unittest.TestCase):
+    """The glide is drawn from living-picture layers, and falls back to its own warp when they can't be made."""
+
+    def glide(self, folder, **patches):
+        import cv2
+        from pathlib import Path
+        from unittest.mock import patch
+        from app.services import cutout_service, living_picture_service as living
+        picture = Path(folder) / 'scene.png'
+        cv2.imwrite(str(picture), np.random.default_rng(1).integers(0, 255, (90, 160, 3), np.uint8))
+        with patch.object(d.settings, 'data_dir', Path(folder)), patch.object(d, 'LONG_SIDE', 160), patch.object(living, 'available', return_value=True), \
+                patch.object(cutout_service, 'files', return_value={cutout_service.MASK: Path(folder) / 'mask.mp4'}), \
+                patch.object(d, 'depth_of', side_effect=lambda rgb, side=518: np.tile(np.linspace(0, 1, rgb.shape[0], dtype=np.float32)[:, None], (1, rgb.shape[1]))), \
+                patch.object(living, 'prepare', **patches):
+            made = d.make(picture, 0.5, 'drift')
+        return made, Path(folder) / 'mask.mp4'
+
+    def test_it_still_makes_a_glide_and_its_mask_when_the_layers_fail(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder, self.assertLogs(d.logger, 'ERROR'):
+            made, mask = self.glide(folder, side_effect=RuntimeError('no GPU'))
+            self.assertTrue(made.is_file() and mask.is_file())
+
+    def test_cancelling_does_not_fall_back(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder, self.assertRaises(d.JobCancelled):
+            self.glide(folder, side_effect=d.JobCancelled())
+
+
 if __name__ == '__main__':
     unittest.main()

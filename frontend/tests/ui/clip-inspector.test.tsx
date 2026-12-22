@@ -50,6 +50,34 @@ describe('Clip panel', () => {
     expect(screen.getByRole('button', { name: 'Make it 3D…' })).toBeTruthy();
   });
 
+  it('a photo can be brought to life from Motion; a video cannot', async () => {
+    await panel('en', {}, 'image');
+    await tab('Motion');
+    expect(groups()).toContain('Living picture');
+    const orders: unknown[] = [];
+    const hear = (event: Event) => orders.push((event as CustomEvent).detail);
+    window.addEventListener('kanaa:living', hear);
+    await userEvent.click(screen.getByRole('button', { name: 'Drift left' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Bring this photo to life' }));
+    window.removeEventListener('kanaa:living', hear);
+    expect(orders).toEqual([{ clipId: 'c1', picture: 1, seconds: 10, fps: 30, choice: { move: 'drift-left', strength: 1, dust: 0, mist: 0 } }]);
+  });
+
+  it('a living picture can change its move or go back to the photo', async () => {
+    await panel('en', { living: { original_media_id: 7, move: 'rise', strength: 1, dust: 0, mist: 0 } });
+    await tab('Motion');
+    expect((screen.getByRole('button', { name: 'Update the living picture' }) as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.click(screen.getByRole('button', { name: 'Orbit left' }));
+    expect((screen.getByRole('button', { name: 'Update the living picture' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByRole('button', { name: 'Back to the still photo' })).toBeTruthy();
+  });
+
+  it('a plain video has no Living picture section', async () => {
+    await panel('en');
+    await tab('Motion');
+    expect(groups()).not.toContain('Living picture');
+  });
+
   it('a video clip has no Pop-out group', async () => {
     await panel('en');
     await tab('Effects');

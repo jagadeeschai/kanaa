@@ -253,7 +253,7 @@ How it behaves:
   - Natural Earth borders (India's view) and GeoNames places, both downloaded once after asking.
   - Flights drawn on the great circle.
   - Roads from the free OSRM server, with a curved line when no route is found.
-- **3D camera glide:** a still photo becomes a camera move, using Depth Anything V2.
+- **Living pictures:** a still photo becomes a real camera move (orbit, push in, pull out, drift, rise). People, standing things and the scene are separate layers, with what was hidden filled in on this Mac. The lyric screen's 3D glide uses the same engine.
 - **Brand intro:** a 5.5 s animated logo intro with a Tamil and an English line.
 - **Picture forms:** a sketch, painting or other form of a picture, so it can come back later in a video without repeating.
 

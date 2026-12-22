@@ -1282,6 +1282,48 @@ def time_freeze_3d(identifier: int, body: dict):
     return {'status': 'preparing', 'job_id': job_id}
 
 
+@router.post('/photos/{identifier}/living')
+def living_picture(identifier: int, body: dict):
+    """A living picture: the camera moving through a still picture (living_picture_service.py), as a silent video.
+    `seconds`, `fps`, `move`, `strength` (0.3 to 1.6), `dust` and `mist` (0 to 1). Ready at once when made before."""
+    from app.db.database import get_connection
+    from app.services import living_picture_service as living
+    from app.services.job_service import update_job
+    from app.services.media_service import index_media
+    from app.services.render_queue_service import enqueue_render
+    item = get_media(identifier)
+    if item['media_type'] != 'image':
+        raise HTTPException(400, 'Living pictures are made from photos and pictures.')
+    if not living.available():
+        raise HTTPException(400, 'Living pictures need the depth and fill-in models, which are not on this Mac.')
+    try:
+        seconds, fps, move = float(body['seconds']), int(body.get('fps', 30)), str(body.get('move', 'orbit-right'))
+        strength, dust, mist = float(body.get('strength', 1)), float(body.get('dust', 0)), float(body.get('mist', 0))
+    except (KeyError, ValueError, TypeError) as exc:
+        raise HTTPException(400, 'Choose a camera move and how long it lasts.') from exc
+    if not (living.SECONDS[0] <= seconds <= living.SECONDS[1] and fps in living.FPS and move in living.MOVES
+            and living.STRENGTH[0] <= strength <= living.STRENGTH[1] and 0 <= dust <= 1 and 0 <= mist <= 1):
+        raise HTTPException(400, 'Choose a camera move, and a length from 1 to 60 seconds.')
+    picture = Path(item['absolute_path'])
+    if not picture.is_file():
+        raise HTTPException(404, 'This picture is missing.')
+    target = living.target_path(picture, seconds, fps, move, strength, dust, mist)
+
+    def known():
+        with get_connection() as conn:
+            row = conn.execute('SELECT id FROM photos WHERE absolute_path = ?', (str(target.resolve()),)).fetchone()
+        return row[0] if row else None
+    if target.is_file() and known():
+        return {'status': 'ready', 'output_photo_id': known()}
+    holder: dict = {}
+
+    def run(should_cancel):
+        made = living.make(picture, seconds, fps, move, strength, dust, mist, lambda value: update_job(holder['id'], progress=value), should_cancel)
+        return {'progress': 100, 'output_photo_id': known() or index_media(made, made_name(identifier, 'living picture'), folder=item['folder'])['id']}
+    job_id = enqueue_render('living', f"Living picture: {item['filename']}", run, reserve=lambda job: holder.update(id=job), total=100)
+    return {'status': 'preparing', 'job_id': job_id}
+
+
 @router.post('/photos/{identifier}/slowmo')
 def smooth_slowmo(identifier: int, body: dict):
     """Smooth slow motion: a copy of the clip's part with new frames made between its own (slowmo_service.py)."""

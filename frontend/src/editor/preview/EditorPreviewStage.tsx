@@ -5,6 +5,7 @@ import { CloneHost } from '../CloneDialog';
 import { MatchCutHost } from '../MatchCutDialog';
 import { MulticamHost } from '../MulticamDialog';
 import { Freeze3dHost } from '../Freeze3dDialog';
+import { LivingHost } from '../living';
 import { DirectorHost } from '../DirectorDialog';
 import { MatchHost } from '../MatchDialog';
 import { LooksHost } from '../looks';
@@ -126,7 +127,7 @@ export function EditorPreviewStage() {
     <BringToLifeHost/>
     <TextToVideoHost/>
     <RemovePersonHost/>
-    <SmartSliceHost/><YouTubeHost/><VideoPopoutHost/><CloneHost/><MatchCutHost/><MulticamHost/><Freeze3dHost/><DirectorHost/><MatchHost/><LooksHost/>
+    <SmartSliceHost/><YouTubeHost/><VideoPopoutHost/><CloneHost/><MatchCutHost/><MulticamHost/><Freeze3dHost/><LivingHost/><DirectorHost/><MatchHost/><LooksHost/>
       {!fullScreen && <div className={`ed-stage-title ${saved}`} role="status" title={projectName}><b>{projectName}</b><span>{t(saved === 'saving' ? 'Saving…' : saved === 'failed' ? 'Could not save' : 'Saved')}</span></div>}
     {timeline && !firstRunClosed && !exportedOnce && !fullScreen && (() => {
       const steps = [

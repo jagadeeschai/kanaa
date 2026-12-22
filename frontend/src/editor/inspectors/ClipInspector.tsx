@@ -41,6 +41,7 @@ import { EffectPicker } from './EffectPicker';
 import { openPopout } from '../RemovePersonDialog';
 import { IntroduceGroup } from './IntroduceGroup';
 import { CinemaMomentGroup } from './CinemaMomentGroup';
+import { LivingGroup } from '../living';
 
 export type InspectorBindings = { onReframe: (() => void) | null; reframing: boolean; onMove: (move: MovePreset) => void; backgrounds: Photo[]; onBackground: (item: Photo) => void; logos: Photo[]; clipBrandMarks: { id: string; name: string }[]; onClipBrand: (item: Photo) => void; onRemoveClipBrand: (id: string) => void; clip: Clip; source?: PlaybackSource; onChange: (changes: Partial<Clip>, group?: string) => void; canDetach: boolean; onDetach: () => void; follow: React.ReactNode; isMain: boolean; copyReady: boolean; onLayout: (layout: 'side' | 'stack') => void; picking: boolean; onPick: () => void; timing: TimeFieldProps[]; overlay: VideoLayer | null; onLayer: (changes: Partial<VideoLayer>) => void; closesWithTransition: boolean; onShowEnter: () => void; onShowExit: () => void };
 
@@ -64,7 +65,7 @@ export function Inspector() {
   const effectFadeMax = Math.min(2, clipLength(clip) / 2);
   return <>
     <Panel id="clip" header={<>{clip.id === 'signature-paper' && <SignatureCardGroup/>}<ActiveEffects clip={clip} onChange={onChange}/></>} tabs={[{ id: 'frame', label: 'Frame', Icon: Crop }, { id: 'look', label: 'Colour', Icon: SlidersHorizontal, changed: (clip.look ?? 'none') !== 'none' }, { id: 'effects', label: 'Effects', Icon: WandSparkles, changed: clipEffects(clip).length > 0 }, { id: 'background', label: 'Backdrop', Icon: Wallpaper, changed: Boolean(clip.cutout || clip.chroma) },
-      { id: 'motion', label: 'Motion', Icon: Move, changed: Boolean(clip.enter || clip.exit || clip.transition_in || Object.keys(clip.transform.keyframes ?? {}).length) }, ...(isMain && source?.kind === 'video' && clip.freeze == null && !clip.freeze3d ? [{ id: 'cinematic', label: 'Cinematic', Icon: Clapperboard, changed: looksOf(clip).length > 0 }] : []), ...(source?.kind === 'video' && clip.freeze == null ? [{ id: 'sound', label: 'Sound', Icon: Volume2, changed: clip.speed !== 1 || clip.muted || Boolean(clip.ramp) }] : [])]}>
+      { id: 'motion', label: 'Motion', Icon: Move, changed: Boolean(clip.living || clip.enter || clip.exit || clip.transition_in || Object.keys(clip.transform.keyframes ?? {}).length) }, ...(isMain && source?.kind === 'video' && clip.freeze == null && !clip.freeze3d ? [{ id: 'cinematic', label: 'Cinematic', Icon: Clapperboard, changed: looksOf(clip).length > 0 }] : []), ...(source?.kind === 'video' && clip.freeze == null ? [{ id: 'sound', label: 'Sound', Icon: Volume2, changed: clip.speed !== 1 || clip.muted || Boolean(clip.ramp) }] : [])]}>
     <Group title="Timing" summary={timingSummary(timing)} keywords="trim cut shorten length start end from to" help="timing-and-trimming"><Timing fields={timing}/></Group>
     {isEffect && <EffectLookGroup clip={clip} onChange={onChange} onPause={onPause}/>}
     {isEffect && <Group pro title="Effect controls" tab="frame" startOpen changed={clip.transform.opacity !== 1 || clip.speed !== 1 || Boolean(clip.enter || clip.exit) || overlay?.blend !== 'screen'} keywords="effect intensity opacity strength speed fade blend" tip="Fine-tune this effect without changing your original video." help="special-effects">
@@ -286,6 +287,7 @@ export function Inspector() {
       <CinematicPanel clip={clip}/></Group>}
     {isMain && source?.kind === 'video' && clip.freeze == null && !clip.freeze3d && <IntroduceGroup clip={clip}/>}
     {isMain && <CinemaMomentGroup clip={clip}/>}
+    {(source?.kind === 'image' || clip.living) && clip.freeze == null && !clip.popout && !isEffect && <LivingGroup clip={clip} fps={format.fps}/>}
     <Group title="Animation" tab="motion" startOpen changed={Boolean(clip.enter || clip.exit)} keywords="animation entrance exit enter fade slide" tip="How the clip appears and leaves." help="animations-and-moves">
     {transition?.kind==='split' && <SplitOptions value={transition} onChange={(transition_in)=>onChange({transition_in})}/>}
     {transition && <p className="ed-tip">This clip opens with a {transition.kind} transition — set in the Transitions tab.</p>}

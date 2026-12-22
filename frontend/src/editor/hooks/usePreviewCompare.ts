@@ -19,6 +19,11 @@ export function asShot(clip: Clip, has: (media: number) => boolean = () => true)
   if (clip.popout && has(clip.popout.original_media_id)) {  // Video pop-out: the scene as it was (its person clip is hidden).
     return { ...plain, media_id: clip.popout.original_media_id, transform: clip.popout.original_transform ?? clip.transform, popout: null };
   }
+  if (clip.living && has(clip.living.original_media_id)) {  // Living picture: the still picture itself.
+    const still: Clip = { ...plain, media_id: clip.living.original_media_id, in: 0, out: (clip.out - clip.in) / clip.speed, speed: 1, ramp: null, reverse: false, living: null };
+    for (const kind of MADE) (still as Record<string, unknown>)[kind] = null;
+    return still;
+  }
   if (clip.freeze3d && has(clip.freeze3d.original_media_id)) {  // Time freeze in 3D: the frozen moment, held still.
     return { ...plain, media_id: clip.freeze3d.original_media_id, freeze: clip.freeze3d.at, in: 0, out: (clip.out - clip.in) / clip.speed, speed: 1, freeze3d: null };
   }

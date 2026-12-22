@@ -890,3 +890,15 @@ Made from the owner's request to export 111 lessons, keep them on an external dr
 - Fixed on the way: `prune_cache` counted title pictures in its 5 GB limit for clips, so a full text cache pushed out cut-outs that take minutes to make.
 
 Limits: lyric projects are exported from their own screen or after Open in editor. A video already in the folder from an older version of the same episode counts as that episode when it is newer than the project's last change. The first look at Storage takes several seconds with a large library.
+
+## Living pictures
+
+A still photo as a shot in which the camera moves (`living_picture_service.py`, `native/living_render.swift`, `POST /photos/{id}/living`).
+
+- **Layers:** people, what else stands out by depth, and the scene. Each is lifted off and the space behind it filled in (LaMa) before the next is found, and depth is read again once people are gone, so a pillar goes on behind a shoulder.
+- **Why people have a layer to themselves:** with one front layer, a face beside a farther pillar was visibly stretched by the end of an orbit. Their nearness is now 70% their own median.
+- **Why Vision alone isn't enough:** on a test picture it missed part of an outstretched arm and the edge of dark hair, leaving a hole in the arm and a ghost in the background. What joins a person, stands out and is as near as they are now counts as them.
+- **Drawing:** each pixel of each layer is traced back to the still by repeated steps, since how far it moved depends on its own nearness, then read with Catmull-Rom so it stays sharp. A move is zoomed in by just enough to keep every edge hidden (tested for every move at every strength).
+- **Time (M1 Pro):** about 15 to 20 s for a photo's layers, then about 3 s for a 6 s shot at 1920 wide. Layers are made one photo at a time: two at once took 95 s each. The depth model runs on the plain processor: through CoreML one picture peaked at 7.5 GB of memory and took 4.3 s, against under 0.5 GB and 0.9 s.
+- **Lyrics inside the scene:** the glide's mask is people plus what the earlier rule (`depth_motion_service.standing`) picks, not every lifted thing, which hid up to 19% more of the picture.
+- **Limits:** something in front of a person can slip behind them; filled-in parts are softer (LaMa works at 512 pixels); see-through pictures are refused.

@@ -185,6 +185,15 @@ class Freeze3DLink(Strict):
     tune: Optional[Dict[str, float]] = Field(default=None, max_length=8)  # Fine-tuning over the preset (look_tune).
 
 
+class LivingLink(Strict):
+    """A living picture: a made video of the camera moving through a still picture; what it was, so Remove puts it back."""
+    original_media_id: int
+    move: Literal['orbit-right', 'orbit-left', 'push-in', 'pull-out', 'drift-right', 'drift-left', 'rise'] = 'orbit-right'
+    strength: float = Field(default=1, ge=0.3, le=1.6)
+    dust: float = Field(default=0, ge=0, le=1)
+    mist: float = Field(default=0, ge=0, le=1)
+
+
 class SkyLink(Strict):
     """A clip under a new sky (Sky swap): a made copy of its part; what it was, so Remove puts it back."""
     original_media_id: int
@@ -473,6 +482,7 @@ class Clip(Strict):
     popout: Optional[PopoutLink] = None  # Set by Pop-out (3D); Remove pop-out puts the original picture back.
     lens: Optional[LensLink] = None  # Shown through the Cinematic lens (a made copy).
     freeze3d: Optional[Freeze3DLink] = None  # A time freeze in 3D (a made video of the camera moving around it).
+    living: Optional[LivingLink] = None  # A living picture (a made video of the camera moving through a still).
     atmosphere: Optional[AtmosphereLink] = None
     halation: Optional[HalationLink] = None  # Film halation (a made copy).
     shake: Optional[ShakeLink] = None  # Handheld camera shake (a made copy).

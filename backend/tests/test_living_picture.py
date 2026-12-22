@@ -1,0 +1,159 @@
+"""Living pictures: layers that hold together, and a GPU camera that moves near things past far ones."""
+import json
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import numpy as np
+
+from app.services import living_picture_service as living
+
+FACTS = {'width': 320, 'height': 180, 'pivot': 0.6, 'centre': [0.5, 0.4], 'light': [1.0, 0.8, 0.5]}
+
+
+def camera(raw: bytes) -> np.ndarray:
+    return np.frombuffer(raw, '<f4').reshape(-1, 16)
+
+
+class Camera(unittest.TestCase):
+    def test_moves_start_and_end_gently_and_go_the_right_way(self):
+        right, left = camera(living.frames(living.MOVES['orbit-right'], 60, 30, FACTS)), camera(living.frames(living.MOVES['orbit-left'], 60, 30, FACTS))
+        self.assertAlmostEqual(float(right[0, 0]), -float(right[-1, 0]), places=3)
+        self.assertGreater(right[-1, 0], 0)
+        self.assertLess(left[-1, 0], 0)
+        self.assertLess(right[1, 0] - right[0, 0], right[30, 0] - right[29, 0])
+        push, pull = camera(living.frames(living.MOVES['push-in'], 60, 30, FACTS)), camera(living.frames(living.MOVES['pull-out'], 60, 30, FACTS))
+        self.assertAlmostEqual(float(push[0, 2]), 0)
+        np.testing.assert_allclose(push[:, 2], pull[::-1, 2], atol=1e-6)
+
+    def test_no_edge_of_the_picture_ever_shows(self):
+        # Where each corner's far, near and pivot things come from must stay inside the picture, at any strength.
+        for name, move in living.MOVES.items():
+            for strength in living.STRENGTH:
+                for c in camera(living.frames(move, 20, 30, FACTS, strength)):
+                    for near in (0.0, 0.6, 1.0):
+                        weight = c[7] + (1 - c[7]) * near
+                        swing = weight - (c[7] + (1 - c[7]) * c[6] if c[6] else 0)
+                        for p, middle, shift, size in ((0, c[4], c[0], 320), (320, c[4], c[0], 320), (0, c[5], c[1], 180), (180, c[5], c[1], 180)):
+                            q = (p - middle - shift * swing) / (c[3] * (1 + c[2] * weight)) + middle
+                            self.assertTrue(-0.01 <= q <= size + 0.01, f'{name} at {strength}: {q} of {size}')
+
+
+class Layers(unittest.TestCase):
+    def test_people_keep_an_almost_flat_nearness(self):
+        near = np.tile(np.linspace(0.2, 0.8, 300, dtype=np.float32), (200, 1))
+        core = np.zeros((200, 300), bool)
+        core[40:180, 100:200] = True
+        flat = living.calm(near, core)
+        self.assertLess(np.ptp(flat[core]), 0.4 * np.ptp(near[core]))
+
+    def test_an_arm_the_person_finder_missed_is_put_back_and_far_things_are_not(self):
+        near = np.full((400, 640), 0.05, np.float32)
+        near[100:380, 280:340] = 0.6  # A body,
+        near[180:200, 200:280] = 0.6  # and its arm.
+        near[100:380, 345:350] = 0.3  # Something beside them, farther off.
+        found = np.zeros((400, 640), bool)
+        found[100:380, 280:340] = True
+        found[180:200, 200:262] = True
+        whole = living.whole_people(near, found)
+        self.assertTrue(whole[185:195, 205:279].all())
+        self.assertFalse(whole[200:300, 347:350].any())
+
+    def test_layers_fill_in_behind_what_stands_in_front(self):
+        picture = np.full((180, 320, 3), (90, 140, 200), np.uint8)
+        picture[60:170, 140:180] = (200, 40, 30)
+        near = np.full((180, 320), 0.1, np.float32)
+        near[60:170, 140:180] = 0.8
+        fill = lambda image, mask: __import__('PIL.Image', fromlist=['Image']).fromarray(np.full((180, 320, 3), (90, 140, 200), np.uint8))
+        with patch.object(living, 'nearness', side_effect=lambda rgb: near if (rgb[100, 160] == (200, 40, 30)).all() else np.full_like(near, 0.1)), \
+                patch.object(living, 'people', return_value=(near > 0.5).astype(np.float32)), patch.object(living.local_fill, 'fill', side_effect=fill):
+            made = living.layers(picture)
+        self.assertGreater(made['front'][1][110, 160], 0.95)
+        self.assertLess(made['middle'][1].max(), 0.05)
+        np.testing.assert_allclose(made['back'][0][110, 160], (90, 140, 200), atol=2)
+        self.assertLess(made['back'][2][110, 160], 0.2)
+
+    def test_pictures_it_cannot_use_are_refused_in_plain_words(self):
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as folder:
+            clear = Path(folder) / 'logo.png'
+            Image.new('RGBA', (300, 200), (255, 0, 0, 0)).save(clear)
+            with self.assertRaisesRegex(ValueError, 'see-through'):
+                living.read_picture(clear)
+            broken = Path(folder) / 'broken.jpg'
+            broken.write_bytes(b'not a picture')
+            with self.assertRaisesRegex(ValueError, 'Could not read'):
+                living.read_picture(broken)
+
+
+def write_layers(folder: Path) -> None:
+    """A far grey scene with a white line down it, a near red block and a green one between: easy to measure."""
+    import cv2
+    back = np.full((180, 320, 4), (90, 90, 90, 255), np.uint8)
+    back[:, 60:64, :3] = 255
+    back[..., 3] = 0
+    front, middle = np.zeros((180, 320, 4), np.uint8), np.zeros((180, 320, 4), np.uint8)
+    front[60:140, 150:170] = (0, 0, 255, 255)
+    middle[60:140, 240:260] = (0, 255, 0, 255)
+    for name, pixels, near in (('back', back, 0.0), ('middle', middle, 1.0), ('front', front, 0.6)):
+        cv2.imwrite(str(folder / f'{name}.png'), pixels)
+        cv2.imwrite(str(folder / f'{name}-near.png'), np.full((180, 320), round(near * 65535), np.uint16))
+    (folder / 'facts.json').write_text(json.dumps(FACTS))
+
+
+@unittest.skipUnless(shutil.which('swiftc') and shutil.which('ffmpeg'), 'needs Swift and ffmpeg')
+class Gpu(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.root = tempfile.TemporaryDirectory()
+        cls.folder = Path(cls.root.name)
+        write_layers(cls.folder)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.root.cleanup()
+
+    def shot(self, move, mask=None, **more) -> np.ndarray:
+        target = self.folder / 'shot.mp4'
+        living.render(self.folder, living.frames(living.MOVES[move], 20, 30, FACTS, **more), 30, target, mask=mask)
+        raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', str(target), '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], capture_output=True, check=True).stdout
+        return np.frombuffer(raw, np.uint8).reshape(-1, 180, 320, 3).astype(np.int32)
+
+    def middle_of(self, on: np.ndarray) -> float:
+        return float(np.nonzero(on)[1].mean())
+
+    def test_an_orbit_holds_the_person_while_near_and_far_go_opposite_ways(self):
+        mask = self.folder / 'mask.mp4'
+        shot = self.shot('orbit-right', mask)
+        self.assertEqual(len(shot), 20)
+        first, last = shot[0], shot[-1]
+        moved = lambda pick: self.middle_of(pick(last)) - self.middle_of(pick(first))
+        red = moved(lambda f: (f[..., 0] > 150) & (f[..., 1] < 100))
+        green = moved(lambda f: (f[..., 1] > 150) & (f[..., 0] < 100))
+        line = moved(lambda f: f.min(axis=2) > 200)
+        self.assertLess(abs(red), 1.5)
+        self.assertGreater(green, 5)
+        self.assertLess(line, -5)
+        covered = np.frombuffer(subprocess.run(['ffmpeg', '-v', 'error', '-i', str(mask), '-frames:v', '1', '-vf', 'scale=320:180', '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], capture_output=True).stdout, np.uint8).reshape(180, 320)
+        self.assertGreater(covered[100, 160], 200)
+        self.assertLess(covered[20, 20], 40)
+        self.assertLess(covered[100, 250], 40, 'a thing not marked for it does not cover words')
+
+    def test_dust_and_mist_are_off_unless_asked_for(self):
+        plain, dusty, misty = self.shot('push-in'), self.shot('push-in', dust=1.0), self.shot('push-in', mist=1.0)
+        self.assertLess(np.abs(plain[0, 5:50, 100:300] - 90).max(), 6)
+        self.assertGreater((dusty - plain).max(), 25)
+        self.assertGreater(np.abs(misty - plain).mean(), 1)
+
+    def test_a_cancelled_move_leaves_nothing_behind(self):
+        target = self.folder / 'cancelled.mp4'
+        with self.assertRaises(living.JobCancelled):
+            living.render(self.folder, living.frames(living.MOVES['rise'], 20, 30, FACTS), 30, target, should_cancel=lambda: True)
+        self.assertEqual(list(self.folder.glob('cancelled*')), [])
+
+
+if __name__ == '__main__':
+    unittest.main()
