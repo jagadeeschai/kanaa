@@ -1,4 +1,5 @@
 import { useFullscreen } from './hooks/useFullscreen';
+import { useUsedMedia } from './hooks/useUsedMedia';
 import { useFollowJob } from './hooks/useFollowJob';
 import { useFaceJob } from './hooks/useFaceJob';
 import { useSceneJob } from './hooks/useSceneJob';
@@ -234,11 +235,7 @@ export default function Editor({ projectId, projectName, photo, onClose, onOpenO
   );
   const visuals = useRef(new Map<number, ClipVisuals>());
 
-  const mediaById = useMemo(() => new Map(media.map((item) => [item.id, item])), [media]);
-  const facts = useCallback((id: number): SourceFacts | undefined => {
-    const item = mediaById.get(id);
-    return item && { media_id: id, media_type: item.media_type === 'video' ? 'video' : 'image', duration: item.duration, width: item.width, height: item.height };
-  }, [mediaById]);
+  const { mediaById, facts } = useUsedMedia(timeline, media, setMedia);
   const sourceFor = useCallback((id: number, clip?: Clip): PlaybackSource | undefined => {
     const item = mediaById.get(id);
     if (!item) return undefined;

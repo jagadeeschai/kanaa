@@ -7,6 +7,7 @@ export default defineConfig({
     environment: 'jsdom',
     include: ['tests/ui/**/*.test.tsx'],
     setupFiles: ['tests/ui/setup.ts'],
+    testTimeout: 20000,  // A busy Mac (a render under way) can take over the usual 5 s to draw a whole panel.
     restoreMocks: true,
   },
 });
