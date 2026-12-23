@@ -47,6 +47,32 @@ class Package(unittest.TestCase):
         self.assertLess(portraits[0]['transform']['scale'], 0.1, 'smaller than a passport photo')
 
 
+class OneLineTicker(unittest.TestCase):
+    WORDS = 'வா வா வெண்ணிலவே   •   பாடல் வரிகள்: பட்டுக்கோட்டை கல்யாணசுந்தரம்   •   இசை: Made with Suno   •   கவின்தமிழ் Originals   •   @kavintamiloriginals'
+
+    def test_long_credits_cross_one_after_another_instead_of_wrapping(self):
+        timeline = song()
+        brand = {'id': 'brand', 'kind': 'video', 'items': [{'id': name, 'media_id': 3, 'start': at, 'in': 0, 'out': length, 'transform': {'x': .93, 'y': y, 'scale': scale}}
+                                                          for name, at, length, y, scale in (('brand-logo', 5.5, 270, .91, .11), ('closing-logo', 276, 6, .2, .26))]}
+        timeline['layers'].insert(1, brand)
+        when = credit_package.add(timeline, 'x', 'x', ROLES, self.WORDS)
+        layers = [layer for layer in timeline['layers'] if layer['id'].startswith('credits-ticker')]
+        self.assertEqual(len(layers), 5)
+        firsts = [layer['items'][0] for layer in layers]
+        self.assertTrue(all('•' not in item['text'] for item in firsts))
+        place = lambda item, at: item['transform']['keyframes']['x'][0]['v'] - (at - item['start']) * credit_package.TICKER_SPEED
+        for (a, wide), (b, next_wide) in zip([(i, credit_package._pieces(i['text'])[0][1]) for i in firsts], [(i, credit_package._pieces(i['text'])[0][1]) for i in firsts][1:]):
+            self.assertAlmostEqual(place(b, b['start']) - next_wide / 2 - (place(a, b['start']) + wide / 2), credit_package.TICKER_GAP, 2, 'never touching')
+        logo, closing = brand['items']
+        during = [key['v'] for key in logo['transform']['keyframes']['y'] if key['t'] == round(when['ticker'][0] - 5.5, 3)]
+        self.assertEqual(during, [.84], 'the corner logo makes room')
+        self.assertLess(closing['transform']['y'] + .1, .24, 'the closing logo stands clear of the title')
+
+    def test_a_tall_frame_splits_a_long_name(self):
+        for words, width, size in credit_package._pieces(self.WORDS, 9 / 16):
+            self.assertLessEqual(width, .85); self.assertGreaterEqual(size, 8)
+
+
 class SungFromTheStart(unittest.TestCase):
     def test_no_room_before_the_singing_leaves_the_opening_card_out(self):
         """A song sung from its third second with the title card at 0 and no brand intro (the owner's துன்ப உலகில்)."""

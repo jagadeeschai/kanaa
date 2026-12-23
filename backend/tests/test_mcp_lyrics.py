@@ -83,6 +83,20 @@ class Build(unittest.TestCase):
         scenes = [clip for clip in t['layers'][0]['items'] if clip['id'].startswith('lyric-scene-')]
         self.assertEqual(scenes[-1]['exit'], {'preset': 'fade', 'duration': 3.0}, 'the last scene leaves slowly')
 
+    def test_lights_open_a_scene_once_not_at_each_of_its_shots(self):
+        t = self.timeline(three_d=False)
+        lyrics.lay_out(t)
+        main = t['layers'][0]['items']
+        at = next(n for n, clip in enumerate(main) if clip['id'] == 'lyric-scene-1')
+        whole = main[at]
+        half = lyrics.length_of(whole) / 2
+        main[at:at + 1] = [{**whole, 'out': whole['in'] + half}, {**whole, 'id': 'lyric-scene-1-2', 'start': whole['start'] + half, 'out': whole['in'] + half}]
+        lyrics.dress(t, 'romantic', {'fireflies': 50, 'bokeh': 51})
+        lights = next(layer for layer in t['layers'] if layer['id'] == 'lyric-light')['items']
+        scenes = {clip['start']: clip['id'] for clip in main if clip['id'].startswith('lyric-scene')}
+        self.assertEqual({light['media_id'] for light in lights if light['start'] < whole['start'] + 2 * half - 0.01}, {50}, 'one kind of light in a scene')
+        self.assertEqual(sorted(scenes[light['start']] for light in lights if light['start'] in scenes), ['lyric-scene-1', 'lyric-scene-2'])
+
     def test_stacked_suno_lines_keep_the_lead_lines_in_order_without_notes(self):
         lrc = '''[00:40.45]வந்த என்னை நீயும் கண்டு
 [00:44.60](Backing harmony) மரத்தின் நிழலில் நின்று கொண்டு

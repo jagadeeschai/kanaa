@@ -1629,6 +1629,18 @@ def preview_render_file(identifier: int, request: Request):
     return serve_file_with_ranges(target, 'video/mp4', request)
 
 
+def keep_latest(folder: Path, count: int) -> None:
+    """Leaves the newest `count` videos in a folder. Two looks may tidy at once, so a file already gone is fine."""
+    dated = []
+    for path in folder.glob('*.mp4'):
+        try:
+            dated.append((path.stat().st_mtime, path))
+        except FileNotFoundError:
+            continue
+    for _, old in sorted(dated)[:-count]:
+        old.unlink(missing_ok=True)
+
+
 @router.post('/projects/{identifier}/look')
 def look_render(identifier: int, body: dict):
     """A short silent draft of one stretch of a project (its saved timeline, or `timeline` when given), for an agent or a
@@ -1646,8 +1658,7 @@ def look_render(identifier: int, body: dict):
         raise HTTPException(400, str(exc.errors()[0].get('msg', 'This timeline is not valid.')).removeprefix('Value error, ')) from exc
     target = settings.data_dir / 'cache' / 'looks' / f'{identifier}-{uuid.uuid4().hex}.mp4'
     target.parent.mkdir(parents=True, exist_ok=True)
-    for old in sorted(target.parent.glob('*.mp4'), key=lambda path: path.stat().st_mtime)[:-20]:
-        old.unlink(missing_ok=True)  # Keep the latest few.
+    keep_latest(target.parent, 20)
 
     def run(should_cancel):
         render_timeline(parsed, media_facts, resolve_audio_asset, target, lambda progress: update_job(job_id, progress=progress), should_cancel, draft=True, require_gpu=bool(row['gpu_required']),

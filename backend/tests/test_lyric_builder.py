@@ -104,6 +104,21 @@ class LivingBuild(unittest.TestCase):
         self.assertIsNone(result['living'])
 
 
+class PaintedFaces(unittest.TestCase):
+    def test_oil_keeps_the_fine_drawing_of_a_face(self):
+        import tempfile
+        from pathlib import Path
+        import cv2
+        import numpy as np
+        from kanaa_mcp import scene_motion
+        with tempfile.TemporaryDirectory() as folder:
+            face = np.full((400, 600, 3), (120, 150, 200), np.uint8)
+            cv2.line(face, (280, 200), (320, 200), (40, 40, 60), 3)  # A closed eye.
+            cv2.imwrite(f'{folder}/a.png', face)
+            painted = scene_motion.paint(Path(folder) / 'a.png', 'oil').astype(int)
+            self.assertGreater(painted[190, 300].sum() - painted[200, 300].sum(), 90, 'the eye is still drawn')
+
+
 class CopiesFoundAgain(unittest.TestCase):
     def test_a_painting_is_never_another_songs_picture_of_the_same_name(self):
         import tempfile

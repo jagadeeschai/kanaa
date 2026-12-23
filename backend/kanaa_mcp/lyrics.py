@@ -28,7 +28,7 @@ LOOKS = {
                   'light': ['sun-rays', 'lens-flare', 'anamorphic', 'light-leak', 'embers', 'prism-leak']},
     'romantic': {'enter': ['rise-behind', 'magic-form', 'rise-behind', 'soft-edge', 'rise-behind', 'particle-form', 'rise-behind', 'reveal'],
                  'exit': ['fade', 'magic-vanish', 'blur'],
-                 'light': ['fireflies', 'bokeh', 'sparkles', 'lanterns', 'fog', 'sea-sparkle']},
+                 'light': ['fireflies', 'bokeh', 'sparkles', 'lanterns', 'fog']},  # Not sea-sparkle: over sky or faces its glints look like faults.
     'calm': {'enter': ['soft-edge', 'reveal', 'fade', 'line', 'blur-sideways'],
              'exit': ['fade', 'blur'],
              'light': ['dust', 'bokeh', 'fog', 'light-leak']},
@@ -154,7 +154,8 @@ def lay_out(timeline: dict) -> None:
 
 def dress(timeline: dict, look: str, lights: dict[str, int], camera_moves: bool = True) -> None:
     """A different entrance each line (3D letters kept), a slow pan or zoom per scene on top of its 3D glide (copied to
-    the In front layer so it stays lined up), and light overlays (media ids of 5-second effects) over each scene's opening."""
+    the In front layer so it stays lined up), and light overlays (media ids of 5-second effects) over each scene's opening
+    (once a scene, not again at every shot of it)."""
     style = LOOKS[look]
     lines = [item for layer in timeline['layers'] if layer['kind'] == 'text' for item in layer['items'] if item['id'].startswith('lyric-line')]
     for index, line in enumerate(lines):
@@ -180,8 +181,11 @@ def dress(timeline: dict, look: str, lights: dict[str, int], camera_moves: bool 
     if not names:
         return
     pieces = []
-    for index, clip in enumerate(scenes):
-        at, end = clip['start'], clip['start'] + min(LIGHT_SECONDS, length_of(clip))
+    openings: dict[str, list[dict]] = {}
+    for clip in scenes:  # Shots of one scene are lyric-scene-3, lyric-scene-3-2...
+        openings.setdefault('-'.join(clip['id'].split('-')[:3]), []).append(clip)
+    for index, shots in enumerate(openings.values()):
+        at, end = shots[0]['start'], min(shots[0]['start'] + LIGHT_SECONDS, shots[-1]['start'] + length_of(shots[-1]))
         while at < end - 0.1:
             piece = min(5.0, end - at)
             pieces.append({'id': f'light-{len(pieces) + 1}', 'media_id': lights[names[index % len(names)]], 'start': round(at, 3), 'in': 0, 'out': round(piece, 3), 'speed': 1,

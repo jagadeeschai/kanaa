@@ -263,6 +263,7 @@ def shot_move(clip: dict, move: dict) -> dict:
 # --- Painted versions ---
 
 PAINTS = ('watercolour', 'pencil', 'oil', 'dream')
+PAINT_VERSION = {'oil': 2}  # Raised when a style's look changes, so an older painting is not used again.
 
 
 def paint(picture: Path, style: str):
@@ -309,6 +310,9 @@ def paint(picture: Path, style: str):
         # Thick strokes: colours pooled by a median, smoothed along edges, a touch of canvas.
         strokes = cv2.medianBlur(cv2.bilateralFilter(image, 7, 50, 7), 7)
         out = saturate(cv2.edgePreservingFilter(strokes, flags=cv2.NORMCONV_FILTER, sigma_s=25, sigma_r=0.3), 1.2).astype(np.float32)
+        # The picture's own fine drawing over the strokes: without it eyes and mouths are painted away.
+        drawn = cv2.bilateralFilter(image, 5, 30, 5).astype(np.float32)
+        out = out + 0.7 * (drawn - cv2.GaussianBlur(drawn, (0, 0), 5))
         canvas = cv2.GaussianBlur(rng.normal(0, 1, image.shape[:2]).astype(np.float32), (0, 0), 0.8)
         out = out * (1 + 0.04 * canvas[..., None])
     elif style == 'dream':

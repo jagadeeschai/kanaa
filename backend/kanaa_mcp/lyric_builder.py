@@ -114,7 +114,7 @@ def build_lyric_video(api, media, list_media, timeline_of, save, look_up, intro_
             video = made.get('output_photo_id') if made.get('status') == 'ready' else look_up(api.wait(made['job_id'], timeout=1800), 'output_photo_id')
             depth[int(scene['media_id'])] = int(video)
     handoff = {'name': name, 'backgrounds': [{'id': int(scene['media_id']), 'media_type': 'image'} for scene in scenes], 'backgroundType': 'image', 'duration': song_seconds,
-               'slideStarts': starts, 'song': {'id': song_asset_id, 'duration': song_seconds, 'name': name}, 'cues': [{**cue, 'position': 'bottom'} for cue in cues],
+               'slideStarts': starts, 'song': {'id': song_asset_id, 'duration': song_seconds, 'name': name}, 'cues': [{**cue, 'text': cue['text'].replace('…', '...'), 'position': 'bottom'} for cue in cues],  # Arima draws … as a single dot.
                'canvas': canvas, 'color': lyric_colour, 'fontSize': lyric_size, 'placement': 'bottom', 'lyricStyle': 'shadow', 'lyricFont': lyric_font, 'lyricAlign': 'center',
                'lyricBandColor': '#000000', 'lyricAnimation': 'fade' if lyric_motion != 'in_scene' else 'cinematic', 'crossfade': not clear, 'imageAnimation': '3d' if depth else 'ken-burns',
                'depthVideos': depth or None, 'inScene': bool(three_d and lyric_motion == 'in_scene')}
@@ -306,7 +306,7 @@ def painting(api, list_media, picture: Path, title: str, style: str) -> int:
     """The media id of `picture` painted in `style`, made once and then found again by its name."""
     import cv2
     from kanaa_mcp import scene_motion
-    name = f'{title} {style} {mark(picture)}.jpg'
+    name = f'{title} {style}{scene_motion.PAINT_VERSION.get(style, "")} {mark(picture)}.jpg'
     found = next((item for item in list_media(kind='image', query=name, limit=20) if item.get('filename') == name), None)
     if found:
         return int(found['id'])
