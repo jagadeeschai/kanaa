@@ -149,7 +149,7 @@ export function createInspectorScopeActions(getInput: () => Input) {
     if (!busy) add('living-all', 'Bring all photos to life…', 'Video', openLivingAll, undefined, 'living pictures camera move 3d parallax every photo');
     add('guide', 'Guide and shortcuts', 'Help', () => setShowingHelp(true), '?');
     add('project', 'Project settings', 'Settings', () => { setLayerSettings(null); setSelectedId(null); updateLayout({ inspectorOpen: true }); }, undefined, 'format shape frame rate loudness brand');
-    add('lite', layout.simple ? 'Switch to Pro (every control)' : 'Switch to Lite (main choices only)', 'Settings', () => updateLayout({ simple: !layout.simple }));
+    add('lite', layout.simple ? 'Show all tools' : 'Back to the easy editor', 'Settings', () => updateLayout({ simple: !layout.simple }));
     add('language', LANGUAGE === 'ta' ? 'Switch to English' : 'Switch to Tamil (தமிழ்)', 'Settings', () => setLanguage(LANGUAGE === 'ta' ? 'en' : 'ta'), undefined, 'language tamil english');
     for (const tab of LEFT_TABS) named(`tab-${tab}`, 'Open {name}', t(LEFT_TAB_LABELS[tab]), 'Panels', () => { setLeftTab(tab); setPanelOpen(true); }, `${LEFT_TAB_LABELS[tab]} ${TAB_TIPS[tab]}`);
     if (timeline) for (const layer of timeline.layers) if ((layer.kind === 'text' || layer.kind === 'video') && layer.items.length) {

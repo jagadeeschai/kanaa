@@ -904,3 +904,12 @@ A still photo as a shot in which the camera moves (`living_picture_service.py`, 
 - **In new lyric videos** (`kanaa_mcp/living_shots.py`): the builder's own shots, already cut on the beat and framed on the faces, each play a living picture held at the middle of the pan or zoom they had. The camera travels 0.85 in verses and 1.3 in the chorus (`scene_motion.chorus_spans`). It runs last, so lengths never change. A picture that can't be made keeps its zoom and the build goes on. Night-sky and lamp lights are flat videos laid over a shot with its move, so they are left out: they would slide off. Not with into_clear, whose lines sit in a space measured on the still picture.
 - **Lyrics inside the scene:** the glide's mask is people plus what the earlier rule (`depth_motion_service.standing`) picks, not every lifted thing, which hid up to 19% more of the picture.
 - **Limits:** something in front of a person can slip behind them; filled-in parts are softer (LaMa works at 512 pixels); see-through pictures are refused.
+
+## Easy editor, step 1: the main screen and scene strip (December 2026)
+
+One switch (`layout.simple`; Settings → Easy / All tools) shows the same project in a calmer screen: the picture first, five doors under it (Pictures, Words, Song, Style, Ask Kanaa), one side panel at a time, and one strip for the whole film. It replaces Lite. Designed with three expert reviews; the rule is plain words, no editing jargon, and nothing removed: everything stays under More tools.
+
+- **Strip** (`timeline/story-strip.ts`, `editor/easy/SceneStrip.tsx`): 24 px a second, the film moving under a fixed line, so a scene is as wide as it is long. Words are one row: lyrics, then captions, titles and graphics where there is room. What has no room of its own is under "+n". A long graphic beneath a short title shows in the longest stretch left free.
+- **Songs stay in time:** removing a picture gives its time to its neighbour. Living pictures have almost no footage to spare, so the neighbour plays slower, down to the slowest speed Kanaa allows. When nothing can fill the time, Easy refuses and says why. A main picture of a song video can't be copied there, since that would push the later ones along.
+- **While playing**, the controls dim after 1.5 s without the pointer moving.
+- **Next:** 2. Words, 3. Pictures, 4. Feel, Song and Finish & send. Until those exist the doors open the ordinary panels.

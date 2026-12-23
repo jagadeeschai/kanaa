@@ -66,7 +66,8 @@ function room(clip: Clip, source: SourceFacts | undefined, end: 'end' | 'start')
 
 /**
  * Deletes a main clip and lets the clip before it grow to fill its time (or the clip after, when there is no room
- * before). Null when neither can: then the caller deletes as usual or says so.
+ * before). A living picture without the room plays more slowly instead: it is a silent camera move, so that only makes
+ * it calmer. Null when none of these can: then the caller deletes as usual or says so.
  */
 export function deleteAndStretch(timeline: Timeline, id: string, sources: (mediaId: number) => SourceFacts | undefined): Timeline | null {
   const items = mainLayer(timeline).items;
@@ -85,6 +86,15 @@ export function deleteAndStretch(timeline: Timeline, id: string, sources: (media
     return withMain(timeline, items.flatMap((clip, k) => (k === index ? [] : k === index - 1 ? [grow(clip, 'end')] : [clip])));
   if (after && room(after, sources(after.media_id), 'start') >= gap - 1e-6)
     return withMain(timeline, items.flatMap((clip, k) => (k === index ? [] : k === index + 1 ? [{ ...grow(clip, 'start'), transition_in: items[index].transition_in ?? clip.transition_in ?? null }] : [clip])));
+  const slowed = (clip: Clip | undefined): Clip | null => {
+    if (!clip?.living || clip.ramp || clip.freeze != null) return null;
+    const speed = Math.floor(((clip.out - clip.in) / (clipLength(clip) + gap)) * 10000) / 10000;
+    return speed < MIN_SPEED ? null : { ...clip, speed, out: round(clip.in + (clipLength(clip) + gap) * speed) };
+  };
+  const calmBefore = slowed(before);
+  if (calmBefore) return withMain(timeline, items.flatMap((clip, k) => (k === index ? [] : k === index - 1 ? [calmBefore] : [clip])));
+  const calmAfter = slowed(after);
+  if (calmAfter) return withMain(timeline, items.flatMap((clip, k) => (k === index ? [] : k === index + 1 ? [{ ...calmAfter, transform: shiftKeys(clip.transform, gap), transition_in: items[index].transition_in ?? clip.transition_in ?? null }] : [clip])));
   return null;
 }
 

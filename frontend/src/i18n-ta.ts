@@ -3,6 +3,7 @@
  * one sentence. Names (YouTube, VHS, LUT, font names) stay as they are. A label missing here simply shows in English.
  */
 export const TAMIL: Record<string, string> = {
+  'Easy': 'எளிது', 'All tools': 'எல்லா வசதிகளும்', 'Show all tools': 'எல்லா வசதிகளையும் காட்டு', 'Back to the easy editor': 'எளிய திரைக்குத் திரும்பு',
   'Check': 'சரிபார்', 'Check the video': 'வீடியோவைச் சரிபார்', 'Run the check': 'சரிபார்ப்பைத் தொடங்கு', 'Checking…': 'சரிபார்க்கிறது…', 'Check again': 'மீண்டும் சரிபார்',
   'Nothing found: no gaps, nothing off the picture, nothing covering anything.': 'எதுவும் இல்லை: இடைவெளி இல்லை, படத்துக்கு வெளியே எதுவும் இல்லை, எதுவும் எதையும் மறைக்கவில்லை.',
   'Black gap': 'கருப்பு இடைவெளி', 'Off the picture': 'படத்துக்கு வெளியே', 'Small words': 'சிறிய எழுத்துகள்', 'Over the captions': 'வசனங்களின் மேல்',

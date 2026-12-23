@@ -66,3 +66,21 @@ test('song and lyric layers stay put by default when pictures are added or remov
 test('in a song video the song row sits right under the titles', () => {
   assert.deepEqual(trackLayers(song()).map((l) => l.id), ['lyric-titles', 'song', 'lyric-light']);
 });
+
+test('delete and stretch: a living picture without footage to spare plays slower, and the song stays in time', () => {
+  const t = song();
+  const living = { original_media_id: 5, move: 'push-in', strength: 1, dust: 0, mist: 0 };
+  const main = t.layers[0].items;
+  const exact = (id) => VIDEO(id, 0.001);  // No footage to spare anywhere.
+  main[1] = { ...main[1], living };
+  const before = deleteAndStretch(t, 'c', exact);
+  assert.deepEqual(mainOf(before).map((c) => c.id), ['a', 'b', 'd']);
+  assert.ok(Math.abs(clipLength(mainOf(before)[1]) - 8) < 0.002 && mainOf(before)[1].speed === 0.375);
+  assert.ok(Math.abs(mainOf(before)[2].start - 12) < 0.002);
+  assert.ok(mainOf(before)[1].out <= 3);
+  const after = deleteAndStretch(t, 'a', exact);
+  assert.deepEqual(mainOf(after).map((c) => c.id), ['b', 'c', 'd']);
+  assert.ok(Math.abs(mainOf(after)[1].start - 7) < 0.002);
+  main[1] = { ...main[1], out: 1 };  // Four times slower would be too slow.
+  assert.equal(deleteAndStretch(t, 'c', exact), null);
+});

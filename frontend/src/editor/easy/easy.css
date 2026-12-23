@@ -1,0 +1,81 @@
+/* The simple editor: the picture leads, everything round it stays quiet. One solid button, one thin line of icons. */
+.ed.ed-easy{--ez-line:#ffffff14;--ez-lift:#ffffff0f;--ez-ring:#fff;--ez-go:#fff;--ez-go-text:#121016;font-size:14px;line-height:20px}
+[data-ed-theme=dark].ed-easy{--bg:#09080c;--panel:#141218;--well:#1d1a22;--raised:#201d26;--hairline:#ffffff14;--text:#f3f1f6;--text-2:#b7b1c1;--muted:#9f99aa;--stage:#09080c}
+[data-ed-theme=light].ed-easy{--bg:#f4f3f6;--stage:#f4f3f6;--ez-line:#1a103017;--ez-lift:#1a10300c;--ez-ring:#1d1926;--ez-go:#1d1926;--ez-go-text:#fff}
+.ed-easy :where(.ez-top,.ez-bar,.ez-side-head,.ez-strip) :where(button){border:0;background:none;padding:0;white-space:nowrap}
+.ed-easy .ez-icon{display:grid;place-items:center;width:36px;height:36px;border-radius:50%!important;color:var(--text-2)}.ed-easy .ez-icon.small{width:32px;height:32px}
+.ed-easy .ez-icon:hover:not(:disabled){background:var(--ez-lift);color:var(--text)}.ed-easy .ez-icon:disabled{opacity:.35}
+
+.ez-top{display:grid;grid-template-columns:1fr minmax(0,auto) 1fr;align-items:center;gap:16px;flex:none;height:60px;padding:0 24px}
+.ed-easy .ez-back{display:inline-flex;justify-self:start;align-items:center;gap:8px;height:36px;color:var(--text-2)}.ed-easy .ez-back:hover,.ed-easy .ez-quiet:hover{color:var(--text)}
+.ez-name{position:relative;display:flex;align-items:baseline;gap:10px;min-width:0}.ez-name strong{font:600 16px/1.6 Inter,'Arima','Noto Sans Tamil',sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Beside the name without moving it, since it comes and goes with every change. */
+.ez-name span{position:absolute;left:calc(100% + 10px);font-size:12px;color:var(--muted);white-space:nowrap}.ez-name .failed{color:var(--danger)}
+.ez-top-end{display:flex;justify-content:flex-end;align-items:center;gap:4px}
+.ed-easy .ez-quiet{height:36px;padding:0 14px;color:var(--text-2)}
+.ed-easy .ez-go{height:38px;padding:0 24px;border-radius:19px;background:var(--ez-go);color:var(--ez-go-text);font-weight:600}.ed-easy .ez-go:hover:not(:disabled){opacity:.88}
+
+.ed-easy .ed-workspace{padding:0}
+.ed-easy .ed-body{grid-template:minmax(0,1fr) 64px/minmax(0,1fr) auto;padding:0 24px}
+.ed-easy .ed-split,.ed-easy .ed-rail{display:none}
+.ed-easy .ed-stage{grid-area:1/1;padding:0;border-radius:0;box-shadow:none}
+.ed-easy .ed-stage:not(.full) .ed-frame{width:min(100cqw,calc(100cqh*var(--ar)));border-radius:4px;box-shadow:none}
+.ed-easy .ed-stage:not(.full)>:is(.ed-transport,.ed-stage-title,.ed-first-run){display:none}
+.ez-bar{container-type:inline-size;grid-area:2/1;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;min-width:0}
+.ez-time{display:flex;align-items:center;gap:14px}.ez-clock{font-variant-numeric:tabular-nums;white-space:nowrap}.ez-clock small{font-size:14px;color:var(--muted)}
+.ed-easy .ez-play{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:50%;background:var(--ez-lift)}.ed-easy .ez-play:hover:not(:disabled){background:var(--ez-line)}
+.ez-doors{display:flex;gap:2px}.ed-easy .ez-doors button{display:flex;align-items:center;gap:8px;height:38px;padding:0 15px;border-radius:19px}.ez-doors svg{flex:none;color:var(--muted)}.ed-easy .ez-doors button:is(:hover,.on){background:var(--ez-lift)}
+.ez-view{display:flex;justify-content:flex-end}
+
+/* The side panel: one at a time, either a door's choices or what was tapped. */
+.ed-easy .ez-side{grid-area:1/2/3/3;display:flex;flex-direction:column;width:348px;margin:0 0 14px 24px;min-height:0;border-radius:14px;background:var(--panel);overflow:hidden;animation:ez-in .2s ease-out}
+@keyframes ez-in{from{opacity:0;transform:translateX(12px)}}
+.ez-side-head{display:flex;align-items:center;gap:4px;flex:none;padding:12px 12px 6px 22px}.ed-easy .ez-side-head h2{flex:1;margin:0;font-size:18px;line-height:28px;color:var(--text)}
+.ed-easy .ez-side>:is(.ed-media,.ed-inspector){flex:1;min-height:0;box-shadow:none;border-radius:0;background:none}
+.ed-easy .ed-media>.ed-rail-tabs,.ed-easy .ed-selection{display:none}
+.ed-easy .ed-media>.ed-panel-content{padding:6px 22px 22px}
+/* What was tapped keeps its sections, as a quiet row of names above them. */
+.ed-easy .ed-inspector .ed-panel-rail-host{flex-direction:column-reverse}
+.ed-easy .ed-inspector .ed-rail-tabs{flex:none;flex-direction:row;gap:2px;padding:2px 14px 8px;border:0;overflow-x:auto;scrollbar-width:none}
+.ed-easy .ed-inspector .ed-rail-tabs>button{flex:none;width:auto;height:30px;padding:0 10px;border-radius:15px}.ed-easy .ed-inspector .ed-rail-tabs>button.on{background:var(--ez-lift);color:var(--text);box-shadow:none}
+.ed-easy .ed-inspector .ed-rail-tabs :is(svg,.ed-rail-divider),.ed-easy .ed-inspector .ed-rail-tabs button::after{display:none}
+.ed-easy .ed-inspector .ed-rail-tabs .ed-rail-name{display:block;max-width:none;font-size:13px;line-height:18px}
+.ed-easy .ed-inspector .ed-panel-main{padding:0 22px 22px}
+
+/* The switch above a lyric's settings lines up with them. */
+.ed-easy .ed-inspector .ed-follow{margin:0 22px 6px;padding:6px 0;border:0}
+
+/* Paths and their points are for All tools. */
+.ed-easy .ed-path{display:none}
+
+/* The film strip. */
+.ez-strip{flex:none;height:138px;overflow:hidden}
+.ez-whole{position:relative;height:15px;margin:0 24px;padding:6px 0;cursor:pointer;touch-action:none}.ez-whole::before,.ez-whole i{content:'';position:absolute;left:0;top:6px;height:3px;border-radius:2px}.ez-whole::before{right:0;background:var(--ez-line)}.ez-whole i{width:var(--at,0);background:var(--muted)}.ez-whole:hover i{background:var(--text)}
+.ez-film-box{position:relative;height:123px;overflow:hidden;touch-action:none;cursor:grab}.ez-film-box:active{cursor:grabbing}
+.ez-film{position:absolute;left:0;top:4px;will-change:transform}
+.ez-scenes{position:relative;height:58px}.ed-easy .ez-scene{position:absolute;height:58px;border-radius:4px;overflow:hidden;background:var(--ez-lift)}.ez-scene i{position:absolute;top:0;height:58px;pointer-events:none}
+.ez-scene span{position:absolute;right:6px;bottom:3px;font-size:11px;line-height:16px;font-weight:600;color:#fff;text-shadow:0 1px 3px #000,0 0 2px #000;opacity:0}.ez-scene:is(:hover,.on,:focus-visible) span{opacity:1}
+.ed-easy .ez-scene.on{z-index:1;box-shadow:0 0 0 2px var(--bg),0 0 0 3.5px var(--ez-ring)}
+.ez-words{position:relative;height:26px;margin-top:6px}.ez-line{position:absolute;display:flex;height:26px;border-radius:4px;background:var(--ez-lift);color:var(--text-2);overflow:hidden}.ez-line:hover{color:var(--text)}
+.ed-easy .ez-line [data-item]{flex:1;min-width:0;height:26px;padding:0 8px;font-size:12px;line-height:26px;text-align:left;overflow:hidden;text-overflow:ellipsis}.ez-line.on{background:var(--ez-ring);color:var(--ez-go-text)}
+.ed-easy .ez-more{display:none;padding:0 7px;font-size:11px;font-weight:600}.ez-line:is(:hover,.on,:focus-within) .ez-more{display:block}
+.ez-wave{position:absolute;left:0;top:98px;width:100%;height:18px;color:color-mix(in srgb,var(--muted) 55%,transparent);cursor:pointer}
+.ez-head{position:absolute;left:50%;top:0;bottom:4px;width:1.5px;margin-left:-.75px;background:var(--text);pointer-events:none}.ez-head::before{content:'';position:absolute;left:-4px;top:-1px;width:9.5px;height:9.5px;border-radius:50%;background:var(--text)}
+.ed-easy :is(.ez-scene,.ez-whole):focus-visible{outline-offset:-2px}
+
+/* The lights go down while the film plays. */
+.ed-easy :is(.ez-top,.ez-bar,.ez-strip,.ez-side){transition:opacity .4s}.ed-easy.ez-dim :is(.ez-top,.ez-bar,.ez-strip,.ez-side){opacity:.28}
+
+.ed-easy .ed-jobs-note{right:24px;bottom:150px}
+@media (max-width:1180px){.ed-easy .ez-doors button{padding:0 10px}.ed-easy .ez-side{width:320px}}
+/* Little room beside an open panel: the names stay, the icons go. */
+@container (max-width:760px){.ed-easy .ez-doors svg{display:none}.ed-easy .ez-doors button{padding:0 8px}}
+/* A phone: the panel lies over the strip, and names give way to icons. */
+@media (max-width:900px){
+  .ed.ed-easy{overflow:hidden}.ed-easy .ed-workspace{display:flex}.ed-easy .ed-body{display:grid;padding:0 12px;grid-template-rows:minmax(0,1fr) auto}
+  .ez-top{padding:0 12px;gap:8px}.ez-back span,.ed-easy .ez-quiet{display:none}
+  .ez-bar{grid-template-columns:1fr auto;row-gap:6px;padding:8px 0}.ez-doors{grid-row:2;grid-column:1/-1;justify-content:space-between}.ed-easy .ez-doors button{flex-direction:column;gap:2px;height:46px;padding:0 6px;border-radius:10px;font-size:12px}.ed-easy .ez-doors svg{display:block!important}
+  .ed-easy .ez-side{position:absolute;z-index:4;left:0;right:0;bottom:0;width:auto;height:58%;margin:0;border-radius:16px 16px 0 0;box-shadow:0 -12px 40px #0009}
+}
+@media (prefers-reduced-motion:reduce){.ed-easy .ez-side{animation:none}}
+.ed-easy .ed-note{margin:0 24px 10px;background:var(--ez-lift);color:var(--text)}

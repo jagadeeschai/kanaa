@@ -18,8 +18,8 @@ export function TopSettings({ appearance, onAppearance, simple, onSimple, format
     <button className={open ? 'on' : ''} aria-label={t('Settings')} aria-haspopup="menu" aria-expanded={open} data-tip={t('Settings')} onClick={() => setOpen((value) => !value)}><Settings2 size={17}/><RailName>Settings</RailName></button>
     {open && <div className="ed-top-menu" role="menu">
       <div className="ed-top-row"><span>{t('Editor')}</span><div className="ed-mode" role="group" aria-label={t('Editor')}>
-        <button aria-pressed={simple} className={simple ? 'on' : ''} onClick={() => onSimple(true)} title={t('Main choices only')}>Lite</button>
-        <button aria-pressed={!simple} className={simple ? '' : 'on'} onClick={() => onSimple(false)} title={t('Every control')}>Pro</button>
+        <button aria-pressed={simple} className={simple ? 'on' : ''} onClick={() => onSimple(true)} title={t('Main choices only')}>{t('Easy')}</button>
+        <button aria-pressed={!simple} className={simple ? '' : 'on'} onClick={() => onSimple(false)} title={t('Every control')}>{t('All tools')}</button>
       </div></div>
       <div className="ed-top-row"><span>{t('Language')}</span><div className="ed-mode" role="group" aria-label={t('Language')}>
         <button aria-pressed={LANGUAGE === 'en'} className={LANGUAGE === 'en' ? 'on' : ''} onClick={() => { if (LANGUAGE !== 'en') setLanguage('en'); }}>English</button>
