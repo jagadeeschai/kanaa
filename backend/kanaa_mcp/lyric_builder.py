@@ -239,7 +239,11 @@ def build_lyric_video(api, media, list_media, timeline_of, save, look_up, intro_
             signature_titles.end_card(timeline, last_sung + 0.5, finish - signature_credits.CLOSE - 0.2, name, english_name, saved['roles'], saved.get('rights'))
     if karaoke:
         lyric_touches.karaoke(timeline)
+    from kanaa_mcp import clear_words, framing
+    people_in = clear_words.finder(api)
     lyrics.fill_frame(timeline, sizes, {'credit-opening-bg', 'credit-closing-bg'} if clear else None)
+    if not clear:  # into_clear measured its spaces on the picture's middle.
+        framing.frame_people(timeline, sizes, people_in)
     lived = {'made': [], 'shots': 0, 'still': 0, 'why': None}
     if living:
         from kanaa_mcp import living_shots, scene_motion
@@ -252,9 +256,8 @@ def build_lyric_video(api, media, list_media, timeline_of, save, look_up, intro_
         lived = living_shots.add(timeline, lambda shown: media(shown).get('media_type') == 'image', alive, scene_motion.chorus_spans(lines),
                                  lambda done, total: progress('Bringing the pictures to life', 10 + 85 * done // max(1, total)))
     if lyric_motion == 'plain' or house_style:  # The other two ways place each line about the people themselves.
-        from kanaa_mcp import clear_words
         progress('Placing the words clear of people', 95)
-        clear_words.place(timeline, clear_words.finder(api))
+        clear_words.place(timeline, people_in)
     made_skies: list[int] = []
     if (night_sky or lamp_glow) and not three_d and not lived['shots']:  # A 3D picture moves within itself; a flat sky would slide off it.
         from kanaa_mcp import picture_lights
