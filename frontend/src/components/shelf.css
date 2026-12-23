@@ -20,7 +20,7 @@
 .shelf-badge svg,.media-tile .export-foot svg{position:static;flex:none;color:inherit}
 .project-info .shelf-badge.project-badge{margin-top:6px}.project-info .shelf-badge.done.done{color:#2f8558}.project-info .shelf-badge.changed.changed{color:#b26a12}
 [data-ed-theme=dark] .project-info .shelf-badge.done.done{color:#6fcf9b}[data-ed-theme=dark] .project-info .shelf-badge.changed.changed{color:#efb261}
-.export-foot a.secondary{display:inline-flex;align-items:center;gap:6px;text-decoration:none}
+.export-tile .media-more{opacity:1}
 .job-row em{font-style:normal}
 .empty-note{margin-top:8px;font-size:13px;opacity:.8}
 .job-row .failed{color:#d9534f}

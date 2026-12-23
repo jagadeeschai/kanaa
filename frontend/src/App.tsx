@@ -13,7 +13,7 @@ import Dialog from './components/Dialog';
 import AISettingsFields from './components/AISettingsFields';
 import VideoAISettingsFields from './components/VideoAISettingsFields';
 import VoiceSettingsFields from './components/VoiceSettingsFields';
-import ExportsPage, { ExportTile, type ExportsTab } from './components/ExportsPage';
+import ExportsPage, { download, ExportTile, type ExportsTab } from './components/ExportsPage';
 import MediaPage from './components/MediaPage';
 import ProjectsPage, { ProjectCard } from './components/ProjectsPage';
 import { listExports, markDownloaded, projectState, type ExportItem } from './api/shelf';
@@ -97,7 +97,7 @@ export default function App() {
     const exported = 'on_this_mac' in item ? item : null;
     setMenu({ x: fromButton ? rect.left : event.clientX, y: fromButton ? rect.bottom + 4 : event.clientY, items: [
       ...(exported && !exported.on_this_mac ? [] : [{ label: 'Open', onSelect: () => setPreview(item) }]),
-      ...(exported ? exported.on_this_mac ? [exported.downloaded_at ? { label: 'Mark as not downloaded', onSelect: () => mark(exported, false) } : { label: 'Mark as downloaded', onSelect: () => mark(exported, true) }] : [] : [{ label: 'Move to folder…', onSelect: () => setFiling(item) }]),
+      ...(exported ? exported.on_this_mac ? [{ label: exported.downloaded_at ? 'Download again' : 'Download', onSelect: () => download(exported.id) }, exported.downloaded_at ? { label: 'Mark as not downloaded', onSelect: () => mark(exported, false) } : { label: 'Mark as downloaded', onSelect: () => mark(exported, true) }] : [] : [{ label: 'Move to folder…', onSelect: () => setFiling(item) }]),
       ...(exported && !exported.on_this_mac ? [] : ['divider' as const]), { label: exported && !exported.on_this_mac ? 'Remove from this list…' : 'Delete from Kanaa…', danger: true, onSelect: () => setDeleting(item) }] });
   };
   const folders = folderIndex.folders;

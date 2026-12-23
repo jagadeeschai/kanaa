@@ -470,6 +470,7 @@ export const TAMIL: Record<string, string> = {
   'Everything is exported': 'எல்லாம் ஏற்றுமதியாகிவிட்டன',
   'Carry on with': 'தொடர்ந்து செய்யுங்கள்',
   'Ready to download': 'பதிவிறக்கத் தயார்',
+  'Download again': 'மீண்டும் பதிவிறக்கு',
   'Mark as downloaded': 'பதிவிறக்கியதாகக் குறி',
   'Mark as not downloaded': 'பதிவிறக்காததாகக் குறி',
   'Remove from this list…': 'பட்டியலிலிருந்து நீக்கு…',

@@ -10,12 +10,17 @@ export type ExportsTab = 'ready' | 'progress' | 'downloaded' | 'activity';
 const ACTIVITY_PAGE = 20;
 const LOOK_AGAIN_MS = 4000;  // A download marks its video when it ends, which this page is not told.
 
+/** Saves the finished file, as a download link would. */
+export function download(id: number) {
+  const link = document.createElement('a');
+  link.href = `/api/photos/${id}/download`; link.download = '';
+  document.body.append(link); link.click(); link.remove();
+}
+
 export function ExportTile({ item, onOpen, onMenu }: { item: ExportItem; onOpen: (item: ExportItem) => void; onMenu?: (event: React.MouseEvent, item: ExportItem) => void }) {
-  return <article className={`media-tile ${item.on_this_mac ? '' : 'gone'}`} onContextMenu={(event) => onMenu?.(event, item)}>
+  return <article className={`media-tile export-tile ${item.on_this_mac ? '' : 'gone'}`} onContextMenu={(event) => onMenu?.(event, item)}>
     <button className="media-open" disabled={!item.on_this_mac} onClick={() => onOpen(item)} title={item.filename}><div><img src={photoThumbUrl(item.id)} alt="" loading="lazy" onError={(event) => { event.currentTarget.style.visibility = 'hidden'; }}/>{item.on_this_mac ? <Play size={23}/> : <HardDrive size={23}/>}</div><strong data-keep-language>{item.filename.replace(/\.mp4$/, '')}</strong><span>{[clock(item.duration), megabytes(item.file_size), dateAndTime(item.created_at)].filter(Boolean).join(' · ')}</span></button>
-    <footer className="export-foot">
-      {!item.on_this_mac ? <span className="shelf-badge" title="Moved to a drive, or removed from this Mac"><HardDrive size={12}/><span>Not on this Mac</span></span> : item.downloaded_at ? <span className="shelf-badge done"><CheckCircle2 size={12}/><span>Downloaded</span><span>{shortDate(item.downloaded_at)}</span></span> : <a className="secondary small" href={`/api/photos/${item.id}/download`} download><ArrowDownToLine size={14}/><span>Download</span></a>}
-    </footer>
+    {!item.on_this_mac ? <footer className="export-foot"><span className="shelf-badge" title="Moved to a drive, or removed from this Mac"><HardDrive size={12}/><span>Not on this Mac</span></span></footer> : item.downloaded_at && <footer className="export-foot"><span className="shelf-badge done"><CheckCircle2 size={12}/><span>Downloaded</span><span>{shortDate(item.downloaded_at)}</span></span></footer>}
     {onMenu && <button className="media-more" aria-label={`More actions for ${item.filename}`} title="More actions" onClick={(event) => onMenu(event, item)}><MoreHorizontal size={17}/></button>}
   </article>;
 }

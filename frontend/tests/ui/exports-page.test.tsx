@@ -17,7 +17,9 @@ describe('Exports page', () => {
   beforeEach(() => { listExports.mockClear(); });
   it('shows one page of videos to download and moves to the next', async () => {
     page('ready');
-    expect((await screen.findByRole('link', { name: /Download/ })).getAttribute('href')).toBe('/api/photos/1/download');
+    expect(await screen.findByText('Video 1')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'More actions for Video 1.mp4' })).toBeTruthy();
+    expect(screen.queryByText('Download')).toBeNull();  // It lives in the ⋯ menu.
     expect(screen.getByText('1–24 / 30')).toBeTruthy();
     expect(screen.queryByText('Export: Now')).toBeNull();  // Work in progress has its own tab.
     await userEvent.click(screen.getByRole('button', { name: 'Next page' }));
@@ -31,7 +33,6 @@ describe('Exports page', () => {
     const gone = screen.getByText('Video 91').closest('article')!;
     expect(within(gone).getByText('Not on this Mac')).toBeTruthy();
     expect((within(gone).getByTitle('Video 91.mp4') as HTMLButtonElement).disabled).toBe(true);
-    expect(within(gone).queryByRole('link')).toBeNull();
   });
   it('has running work and past activity in their own tabs', async () => {
     const onTab = page('progress');
