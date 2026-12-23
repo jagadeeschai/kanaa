@@ -444,7 +444,8 @@
    "finish": null,
    "lut": null,
    "lut_amount": 1.0,
-   "shutter_blur": false
+   "shutter_blur": false,
+   "feel": null
   },
   "baked": {
    "back": [
@@ -1005,7 +1006,8 @@
    "finish": null,
    "lut": null,
    "lut_amount": 1.0,
-   "shutter_blur": false
+   "shutter_blur": false,
+   "feel": null
   },
   "baked": {
    "back": [
@@ -1589,7 +1591,8 @@
    "finish": null,
    "lut": null,
    "lut_amount": 1.0,
-   "shutter_blur": false
+   "shutter_blur": false,
+   "feel": null
   },
   "baked": {
    "back": [
@@ -2096,7 +2099,8 @@
    "finish": null,
    "lut": null,
    "lut_amount": 1.0,
-   "shutter_blur": false
+   "shutter_blur": false,
+   "feel": null
   },
   "baked": {
    "back": [

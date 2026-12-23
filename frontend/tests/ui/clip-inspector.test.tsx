@@ -61,7 +61,7 @@ describe('Clip panel', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Drift left' }));
     await userEvent.click(screen.getByRole('button', { name: 'Bring this photo to life' }));
     window.removeEventListener('kanaa:living', hear);
-    expect(orders).toEqual([{ clipId: 'c1', picture: 1, seconds: 10, fps: 30, choice: { move: 'drift-left', strength: 1, dust: 0, mist: 0 } }]);
+    expect(orders).toEqual([{ clipId: 'c1', picture: 1, seconds: 10, mine: true, fps: 30, choice: { move: 'drift-left', strength: 1, dust: 0, mist: 0 } }]);
   });
 
   it('a living picture can change its move or go back to the photo', async () => {
