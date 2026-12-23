@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, ArrowDownToLine, CheckCircle2, FolderOpen, HardDrive, LoaderCircle, MoreHorizontal, Play, X } from 'lucide-react';
-import { cancelRenderJob, photoThumbUrl, retryRenderJob } from '../api/client';
+import { AlertTriangle, ArrowDownToLine, CheckCircle2, FolderOpen, HardDrive, LoaderCircle, MoreHorizontal, X } from 'lucide-react';
+import { cancelRenderJob, retryRenderJob } from '../api/client';
 import { listActivity, listExports, type ActivityJob, type ExportItem, type ExportsPageData } from '../api/shelf';
 import type { RenderJob } from '../types/photo';
 import BatchProgress from './BatchProgress';
+import { Poster } from './cinema';
 import { clock, dateAndTime, megabytes, Nothing, PAGE, Pager, SearchBox, SeriesSelect, shortDate, Tabs } from './shelf';
 
 export type ExportsTab = 'ready' | 'progress' | 'downloaded' | 'activity';
@@ -18,10 +19,11 @@ export function download(id: number) {
 }
 
 export function ExportTile({ item, onOpen, onMenu }: { item: ExportItem; onOpen: (item: ExportItem) => void; onMenu?: (event: React.MouseEvent, item: ExportItem) => void }) {
-  return <article className={`media-tile export-tile ${item.on_this_mac ? '' : 'gone'}`} onContextMenu={(event) => onMenu?.(event, item)}>
-    <button className="media-open" disabled={!item.on_this_mac} onClick={() => onOpen(item)} title={item.filename}><div><img src={photoThumbUrl(item.id)} alt="" loading="lazy" onError={(event) => { event.currentTarget.style.visibility = 'hidden'; }}/>{item.on_this_mac ? <Play size={23}/> : <HardDrive size={23}/>}</div><strong data-keep-language>{item.filename.replace(/\.mp4$/, '')}</strong><span>{[clock(item.duration), megabytes(item.file_size), dateAndTime(item.created_at)].filter(Boolean).join(' · ')}</span></button>
-    {!item.on_this_mac ? <footer className="export-foot"><span className="shelf-badge" title="Moved to a drive, or removed from this Mac"><HardDrive size={12}/><span>Not on this Mac</span></span></footer> : item.downloaded_at && <footer className="export-foot"><span className="shelf-badge done"><CheckCircle2 size={12}/><span>Downloaded</span><span>{shortDate(item.downloaded_at)}</span></span></footer>}
-    {onMenu && <button className="media-more" aria-label={`More actions for ${item.filename}`} title="More actions" onClick={(event) => onMenu(event, item)}><MoreHorizontal size={17}/></button>}
+  return <article className="film" onContextMenu={(event) => onMenu?.(event, item)}>
+    <Poster name={item.filename} picture={item.id} film={item.on_this_mac ? item.id : undefined} length={item.duration ?? 0} onOpen={() => onOpen(item)} away={item.on_this_mac ? undefined : <HardDrive size={17}/>}/>
+    <div className="film-foot"><span>{[clock(item.duration), megabytes(item.file_size), dateAndTime(item.created_at)].filter(Boolean).join(' · ')}</span>
+      {!item.on_this_mac ? <span className="shelf-badge" title="Moved to a drive, or removed from this Mac"><span>Not on this Mac</span></span> : item.downloaded_at && <span className="shelf-badge done"><CheckCircle2 size={12}/><span>Downloaded</span><span>{shortDate(item.downloaded_at)}</span></span>}
+      {onMenu && <button className="film-more" aria-label={`More actions for ${item.filename}`} title="More actions" onClick={(event) => onMenu(event, item)}><MoreHorizontal size={17}/></button>}</div>
   </article>;
 }
 
@@ -60,7 +62,7 @@ export default function ExportsPage({ tab, onTab, jobs, version, batchesStarted,
       <Tabs label="Exports" value={tab} onChange={onTab} tabs={[{ id: 'ready', label: 'Ready', count: data?.page.counts.ready }, { id: 'progress', label: 'In progress', count: running.length, busy: running.length > 0 }, { id: 'downloaded', label: 'Downloaded', count: data?.page.counts.downloaded }, { id: 'activity', label: 'Activity' }]}/>
       {(tab === 'ready' || tab === 'downloaded') && <><SeriesSelect series={shown?.series ?? []} value={series} onChange={setSeries}/><SearchBox label="Search exports" value={search} onChange={setSearch}/></>}
     </div>
-    {(tab === 'ready' || tab === 'downloaded') && (!shown ? <div className="media-loading"><LoaderCircle className="spin" size={20}/></div> : shown.photos.length ? <><div className="media-grid">{shown.photos.map((item) => <ExportTile key={item.id} item={item} onOpen={onOpen} onMenu={onMenu}/>)}</div><Pager page={page} total={shown.total} onPage={setPage}/></>
+    {(tab === 'ready' || tab === 'downloaded') && (!shown ? <div className="media-loading"><LoaderCircle className="spin" size={20}/></div> : shown.photos.length ? <><div className="film-grid">{shown.photos.map((item) => <ExportTile key={item.id} item={item} onOpen={onOpen} onMenu={onMenu}/>)}</div><Pager page={page} total={shown.total} onPage={setPage}/></>
       : search || series ? <Nothing icon={<FolderOpen size={28}/>} title="No matching videos"/>
       : tab === 'ready' ? <Nothing icon={<ArrowDownToLine size={28}/>} title="Nothing waiting to download">Finished videos appear here until you download them.</Nothing>
       : <Nothing icon={<CheckCircle2 size={28}/>} title="Nothing downloaded yet">A video moves here once you download it or copy it to a drive.</Nothing>)}

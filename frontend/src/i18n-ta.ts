@@ -469,6 +469,7 @@ export const TAMIL: Record<string, string> = {
   'A project moves here after its first export.': 'முதல் ஏற்றுமதிக்குப் பின் திட்டம் இங்கே வரும்.',
   'Everything is exported': 'எல்லாம் ஏற்றுமதியாகிவிட்டன',
   'Carry on with': 'தொடர்ந்து செய்யுங்கள்',
+  'Continue editing': 'தொடர்ந்து திருத்து',
   'Ready to download': 'பதிவிறக்கத் தயார்',
   'Download again': 'மீண்டும் பதிவிறக்கு',
   'Mark as downloaded': 'பதிவிறக்கியதாகக் குறி',

@@ -23,11 +23,12 @@ describe('Projects page', () => {
     const { default: App } = await import('../../src/App');
     render(<App/>);
     await userEvent.click(await screen.findByRole('button', { name: 'Projects' }));
-    const name = await screen.findByText(longName);
-    expect(name.closest('button')?.getAttribute('title')).toBe(longName);  // The full title on hover, even when cut short.
-    expect(name.closest('.project-grid')?.classList.contains('list')).toBe(false);
+    const poster = await screen.findByRole('button', { name: `Open ${longName}` });
+    expect(poster.getAttribute('title')).toBe(longName);  // The full title on hover; the poster sets it as series and title.
+    expect(poster.textContent).toContain('Ep 4');
+    expect(poster.closest('.film-grid')?.classList.contains('list')).toBe(false);
     await userEvent.click(screen.getByRole('button', { name: 'List view' }));
-    expect(screen.getByText(longName).closest('.project-grid')?.classList.contains('list')).toBe(true);
+    expect(screen.getByText(longName).closest('.film-grid')?.classList.contains('list')).toBe(true);
     expect(localStorage.getItem('kanaa.projectView')).toBe('list');
     expect(screen.getByRole('button', { name: 'List view' }).getAttribute('aria-pressed')).toBe('true');
   });
