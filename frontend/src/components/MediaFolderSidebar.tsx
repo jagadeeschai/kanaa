@@ -17,7 +17,7 @@ export default function MediaFolderSidebar({ index, active, onSelect, onNew, onM
     </nav>
     {index.folders.length > 8 && <label className="media-folder-search"><Search size={14}/><input aria-label="Search folders" placeholder="Find folder" value={query} onChange={(event) => setQuery(event.target.value)}/></label>}
     <div className="media-folder-list">
-      {folders.map((folder) => <div className={active === folder.name ? 'on' : ''} key={folder.name}><button className="media-folder-open" onClick={() => onSelect(folder.name)}><Folder size={16}/><span title={folder.name}>{folder.name}</span><b>{folder.count}</b></button><button className="media-folder-more" aria-label={`Manage ${folder.name}`} title="Rename or remove folder" onClick={() => onManage(folder)}><MoreHorizontal size={15}/></button></div>)}
+      {folders.map((folder) => <div className={active === folder.name ? 'on' : ''} key={folder.name}><button className="media-folder-open" onClick={() => onSelect(folder.name)}><Folder size={16}/><span title={folder.name} data-keep-language>{folder.name}</span><b>{folder.count}</b></button><button className="media-folder-more" aria-label={`Manage ${folder.name}`} title="Rename or remove folder" onClick={() => onManage(folder)}><MoreHorizontal size={15}/></button></div>)}
       {!folders.length && query && <p>No matching folders</p>}
     </div>
   </aside>;

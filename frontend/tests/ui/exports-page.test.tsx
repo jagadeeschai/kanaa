@@ -38,7 +38,9 @@ describe('Exports page', () => {
   });
   it('puts a series under its bigger subject, its parts in order', async () => {
     page('downloaded');
-    await userEvent.click(await screen.findByRole('button', { name: 'Open collection Snowflake' }));
+    const box = await screen.findByRole('button', { name: 'Open collection Snowflake' });
+    expect(box.closest('[data-keep-language]')).toBeTruthy();  // A product's name, not snow, in the Tamil interface.
+    await userEvent.click(box);
     expect(screen.getAllByTitle(/Ep \d/).map((poster) => poster.title)).toEqual(['Snowflake Basics — Ep 1: First.mp4', 'Snowflake Basics — Ep 2: Second.mp4']);
     expect(screen.queryByText('Video 90')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Exports' }));

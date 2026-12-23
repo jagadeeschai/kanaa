@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ArrowDownToLine, Play, X } from 'lucide-react';
 import { photoImageUrl, photoThumbUrl, photoVideoUrl, type Project } from '../api/client';
-import type { Collection, Shelved } from '../api/shelf';
+import { LYRIC_VIDEOS, type Collection, type Shelved } from '../api/shelf';
 import type { Photo } from '../types/photo';
 import Dialog from './Dialog';
 import './cinema.css';
@@ -76,6 +76,9 @@ export function Poster({ name, picture, onOpen, label, film, length, away }: { n
   </button>;
 }
 
+/** A collection's name is the owner's word (Snowflake is not snow), except the one Kanaa names. */
+export const keepName = (name: string) => (name === LYRIC_VIDEOS ? {} : { 'data-keep-language': true });
+
 const SPINES = 8;
 
 /** A collection as a boxed set: a spine for each of its series, or the pictures of its videos. */
@@ -83,7 +86,7 @@ export function BoxedSet<T extends Shelved>({ collection, picture, onOpen }: { c
   const { name, series, projects } = collection;
   const pictures = [...new Set(projects.filter((item) => !plate(item.name)).map(picture))].slice(0, SPINES);  // Those without a cover drop out as they fail; three fit.
   const spines = series.length > 1 || !pictures.length ? series.slice(0, SPINES).map((item) => ({ key: item, style: cloth(item), picture: 0 })) : pictures.map((id) => ({ key: String(id), style: cloth(name), picture: id }));
-  return <article className="film"><button className="poster boxed" aria-label={`Open collection ${name}`} title={name} onClick={onOpen}>
+  return <article className="film"><button className="poster boxed" aria-label={`Open collection ${name}`} title={name} {...keepName(name)} onClick={onOpen}>
     <span className={`spines ${spines[0].picture ? 'pictures' : ''}`} style={cloth(name)} aria-hidden="true">{spines.map((spine) => <span key={spine.key} style={spine.style}>{spine.picture > 0 && <img src={photoThumbUrl(spine.picture)} alt="" onLoad={(event) => { if (contrast(event.currentTarget) < FLAT) event.currentTarget.parentElement!.style.display = 'none'; }} onError={(event) => { event.currentTarget.parentElement!.style.display = 'none'; }}/>}</span>)}</span>
     <span className="poster-words"><strong>{name}</strong></span></button>
     <div className="film-foot"><span>{series.length > 1 && <><span>{series.length}</span> <span>series</span> · </>}<span>{projects.length}</span> <span>videos</span></span></div>

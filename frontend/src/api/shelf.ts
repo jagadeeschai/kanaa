@@ -19,7 +19,7 @@ export const seriesOf = (name: string) => /^(.+?)\s+[—·]\s+(.+)$/.exec(name)?
 
 // The bigger subjects series belong to. A series that fits none of them is a collection of its own.
 const SUBJECTS: [string, RegExp][] = [['Snowflake', /snowflake|snowpro|mock exam/i], ['AI', /\bai\b|agentic|transformer/i]];
-export const LYRIC_VIDEOS = 'Lyric videos';
+export const LYRIC_VIDEOS = 'Lyric videos';  // The one collection named by Kanaa, so the one that is translated.
 /** Anything with a name can be shelved: a project, or a finished video. */
 export type Shelved = { name: string; kind?: string };
 export type Collection<T extends Shelved> = { name: string; projects: T[]; series: string[] };

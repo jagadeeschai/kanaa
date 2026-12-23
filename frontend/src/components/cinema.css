@@ -1,6 +1,7 @@
 /* The Studio as a small cinema: pictures lead, the interface stays dim around them. English titles are in Inter and
    Tamil ones in Arima, the face of Kanaa's lyric videos (Inter has no Tamil, so each script finds its own). */
-.studio-shell{--title-face:Inter,'Arima','Noto Sans Tamil',sans-serif;--ease:cubic-bezier(.2,.7,.2,1);position:relative}
+:root{--title-face:Inter,'Arima','Noto Sans Tamil',sans-serif}
+.studio-shell{--ease:cubic-bezier(.2,.7,.2,1);position:relative}
 .studio-main{position:relative;min-width:0}
 .studio-shell .section-heading h1,.studio-shell .section-heading h2{font-family:var(--title-face);font-weight:700;letter-spacing:-.02em}
 .studio-shell .section-heading h1{font-size:34px;line-height:1.15;margin:0}
@@ -9,6 +10,10 @@
 @keyframes scene-in{from{opacity:0;transform:translateY(10px)}}
 
 [data-ed-theme=dark] .studio-sidebar{background:#0b0910;border-color:#ffffff12}[data-ed-theme=dark].studio-shell{background:#0b0910}
+
+/* The Tamil interface sets its own face on every element (editor.css); titles keep theirs, with room for tall vowel signs. */
+html[lang=ta] body :is(.hero-words h1,.section-heading h1,.section-heading h2,.section-heading h1 span,.section-heading h2 span,.poster-words strong,.film-name,.theatre>footer strong){font-family:var(--title-face)}
+html[lang=ta] .studio-shell .section-heading h1{font-size:30px;line-height:1.5}html[lang=ta] .studio-shell .section-heading h2{line-height:1.5}
 
 /* Opening shot */
 .at-home .studio-topbar{position:absolute;z-index:5;left:0;right:0;border:0;background:none;color:#fff}
@@ -75,7 +80,7 @@
 @keyframes screen-on{from{opacity:0;transform:scale(.97)}}
 .studio-dialog.theatre>footer{display:flex;align-items:center;gap:8px;margin:0;padding:8px 28px 20px;border:0}
 .theatre>footer div{flex:1;min-width:0}
-.theatre>footer strong{display:block;overflow:hidden;font:700 20px/1.35 Inter,'Arima','Noto Sans Tamil',sans-serif;white-space:nowrap;text-overflow:ellipsis}
+.theatre>footer strong{display:block;overflow:hidden;font:700 20px/1.35 var(--title-face);white-space:nowrap;text-overflow:ellipsis}
 .theatre>footer span{font-size:12px;color:#ffffffad}
 .theatre>footer a,.theatre>footer button{display:grid;place-items:center;flex:none;width:40px;height:40px;padding:0;border:0;border-radius:50%;background:#ffffff1f;color:#fff}
 .theatre>footer a:hover,.theatre>footer button:hover{background:#ffffff3d}
