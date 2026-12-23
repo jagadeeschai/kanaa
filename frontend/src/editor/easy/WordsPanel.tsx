@@ -12,6 +12,7 @@ import { loadBundledFonts } from '../inspectors/parts';
 import { clipLength, mainLayer, type TextItem, type Timeline } from '../../timeline/model';
 import { allLyrics, changeWords, ENTRANCES, entranceOf, isBehindPerson, LETTERS, lettersOf, placeOf, setBehindPerson, setEntrance, setLetters, setPlace, setSungLight, type Place } from '../../timeline/simple-words';
 import { ENGLISH_FONTS, TAMIL_FONTS } from '../../timeline/templates';
+import { markMine } from '../../timeline/simple-feel';
 import { t } from '../../i18n';
 import { photoThumbUrl } from '../../api/client';
 import { ez } from './easy-words';
@@ -75,7 +76,7 @@ function SimpleWords({ onMore }: { onMore: () => void }) {
       onChange={(event) => { setDraft(event.target.value); setSaid(null); if (event.target.value.trim()) onChange({ text: event.target.value }, `text-${text.id}`); }} onBlur={() => { if (!draft.trim()) setDraft(text.text); }}/>
     {isLyric && <Seg label="Change" options={[['all', 'All lyrics'], ['one', 'Only this one']]} value={scope} onPick={setScope}/>}
     <Part title={all ? 'How they appear' : 'How it appears'} now={entrance ? null : 'Its own way'}>
-      <div className="ez-tiles">{ENTRANCES.map(({ id, label }) => <button key={id} className={`ez-tile${entrance === id ? ' on' : ''}`} aria-pressed={entrance === id} onClick={() => apply(setEntrance(timeline, ids, id), true)}>
+      <div className="ez-tiles">{ENTRANCES.map(({ id, label }) => <button key={id} className={`ez-tile${entrance === id ? ' on' : ''}`} aria-pressed={entrance === id} onClick={() => apply(markMine(setEntrance(timeline, ids, id), ids, 'mine:enter', !all), true)}>
         <span className={`ez-tile-picture ez-show-${id}`} style={{ backgroundImage: picture ? `url("${picture}")` : undefined }}><b data-keep-language style={{ fontFamily: `"${font}"` }}>{words.map((word, index) => <u key={index} style={{ '--i': index } as CSSProperties}>{word}</u>)}</b></span>
         <span>{ez(label)}</span></button>)}</div>
     </Part>

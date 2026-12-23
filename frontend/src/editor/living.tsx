@@ -9,14 +9,16 @@ import { t } from '../i18n';
 import { findClip, type Clip } from '../timeline/model';
 import { LIVING_MOVES, LIVING_SECONDS, livingChoice, livingSeconds, livingSource, removeLiving, setLiving, type LivingChoice } from '../timeline/living';
 import { startMoving } from '../timeline/simple-pictures';
+import { markMine } from '../timeline/simple-feel';
 import { ValueSlider } from './controls';
+import { FeelMovesHost } from './easy/feel-moves';
 import { openLivingAll } from './LivingAllDialog';
 import { Group, More, Hint } from './layout';
 import { EditorContext, useEditor } from './state/EditorContext';
 
 type Making = { progress: number } | { error: string };
 /** `shot`: made a little longer than shown, for transitions, and it takes the clip's time as that is when it is ready. */
-type Order = { clipId: string; picture: number; seconds: number; fps: number; choice: LivingChoice; shot?: boolean };
+type Order = { clipId: string; picture: number; seconds: number; fps: number; choice: LivingChoice; shot?: boolean; /** The person chose it for this picture alone, so the video's feel leaves it (simple-feel.ts). */ mine?: boolean };
 
 const OPEN = 'kanaa:living';
 let making: Readonly<Record<string, Making>> = {};  // By clip, so its panel shows it whenever it is open.
@@ -53,7 +55,8 @@ export function LivingHost() {
           now.addMedia(video);
           // The video can be a frame shorter than asked for; the clip never asks for more than there is.
           const length = Math.min(seconds, video.duration ?? seconds);
-          now.change(order.shot ? startMoving(now.timeline, clipId, picture, { id: made, seconds: length }, choice, () => crypto.randomUUID()) : setLiving(now.timeline, clipId, picture, made, length, choice));
+          const moved = order.shot ? startMoving(now.timeline, clipId, picture, { id: made, seconds: length }, choice, () => crypto.randomUUID()) : setLiving(now.timeline, clipId, picture, made, length, choice);
+          now.change(order.mine ? markMine(moved, [clipId], 'mine:living', true) : moved);
         }
         mark(clipId, null);
       } catch (problem) { if (latest()) mark(clipId, { error: (problem as Error).message }); }
@@ -62,7 +65,7 @@ export function LivingHost() {
     window.addEventListener(OPEN, order);
     return () => { here = false; window.removeEventListener(OPEN, order); };
   }, []);
-  return null;
+  return <FeelMovesHost/>;
 }
 
 export function LivingGroup({ clip, fps }: { clip: Clip; fps: number }) {
@@ -89,7 +92,7 @@ export function LivingGroup({ clip, fps }: { clip: Clip; fps: number }) {
       <ValueSlider label={t('Mist far away')} value={choice.mist} min={0} max={1} step={0.05} defaultValue={0} unit="%" factor={100} onChange={(mist) => { if (!busy) set({ mist }); }}/>
     </More>
     {zooming && <p className="ed-tip">{t('This clip also has its own zoom or move below. Both play together.')}</p>}
-    <button className="ed-button wide primary" disabled={Boolean(busy) || same} onClick={() => orderLiving({ clipId: clip.id, picture: livingSource(clip), seconds, fps, choice })}>
+    <button className="ed-button wide primary" disabled={Boolean(busy) || same} onClick={() => orderLiving({ clipId: clip.id, picture: livingSource(clip), seconds, fps, choice, mine: true })}>
       <Sparkles size={14}/>{t(on ? 'Update the living picture' : 'Bring this photo to life')}</button>
     {on && <button className="ed-button wide" disabled={Boolean(busy)} onClick={() => change(removeLiving(timeline, clip.id))}>{t('Back to the still photo')}</button>}
     <button className="ed-button wide" disabled={Boolean(busy)} onClick={openLivingAll}>{t('Bring all photos to life…')}</button>

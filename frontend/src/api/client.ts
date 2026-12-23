@@ -162,6 +162,8 @@ export const screenColour = (mediaId: number, at: number) => requestJson<{ colou
 export const exportShort = (id: number, timeline: unknown, start: number, end: number, look = false) => requestJson<{ job_id: string; start: number; end: number }>(`/api/projects/${id}/export-short`, { method: 'POST', body: JSON.stringify({ timeline, start, end, look }) });
 export const exportProjectTimeline = (id: number, timeline: unknown, hardware = true) => requestJson<{ job_id: string }>(`/api/projects/${id}/export?hardware=${hardware}`, { method: 'POST', body: JSON.stringify(timeline) });
 /** Phone access on the home Wi-Fi, with a PIN. Only the Mac can read or change it. */
+/** A copy in the Mac's Downloads folder, shown in Finder. */
+export const savePhotoCopy = (id: number) => requestJson<{ name: string }>(`/api/photos/${id}/save-copy`, { method: 'POST' });
 export type PhoneAccess = { enabled: boolean; pin: string | null; locked: boolean; address: string | null; port: number; listening: boolean; phones: number };
 export const getPhoneAccess = () => requestJson<PhoneAccess>('/api/phone');
 export const setPhoneAccess = (enabled: boolean) => requestJson<PhoneAccess>('/api/phone', { method: 'POST', body: JSON.stringify({ enabled }) });

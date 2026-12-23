@@ -14,6 +14,7 @@ import { dropLiving, orderLiving, useMaking } from '../living';
 import { clipLength, mainLayer, type Clip, type SourceFacts, type Timeline } from '../../timeline/model';
 import { livingSource, type LivingChoice } from '../../timeline/living';
 import { allPictures, arrivalOf, ARRIVALS, arrives, arrivingPictures, changePicture, COLOUR_LOOKS, colourOf, isOnMain, moveChoice, moveOf, MOVES, movingSeconds, setArrival, setColour, setStay, stayOf, stopMoving, type Move } from '../../timeline/simple-pictures';
+import { markMine } from '../../timeline/simple-feel';
 import { t } from '../../i18n';
 import { ez } from './easy-words';
 import { Part, Said, Seg, useSaid } from './parts';
@@ -59,7 +60,7 @@ function SimplePicture({ clip, onMore }: { clip: Clip; onMore: () => void }) {
     change(next); setSaid(message); setProblem(null);
     if (play) window.setTimeout(() => onShow(...play), 60);
   };
-  const order = (item: Clip, picture: number, choice: LivingChoice) => orderLiving({ clipId: item.id, picture, seconds: movingSeconds(item), fps: timeline.format.fps, choice, shot: true });
+  const order = (item: Clip, picture: number, choice: LivingChoice, mine = false) => orderLiving({ clipId: item.id, picture, seconds: movingSeconds(item), fps: timeline.format.fps, choice, shot: true, mine });
 
   const swap = (item: Photo) => {
     const now = latest.current, result = changePicture(now, clip.id, factsOf(item), facts, newId);
@@ -74,9 +75,9 @@ function SimplePicture({ clip, onMore }: { clip: Clip; onMore: () => void }) {
     uploadMedia(chosen).then(swap).catch((error: Error) => setProblem(t(error.message))).finally(() => setAdding(false));
   };
   const move = (id: Move) => {
-    if (id === 'still') { dropLiving(clip.id); apply(stopMoving(timeline, clip.id, newId), ez('Changed.')); return; }
+    if (id === 'still') { dropLiving(clip.id); apply(markMine(stopMoving(timeline, clip.id, newId), [clip.id], 'mine:living', true), ez('Changed.')); return; }
     if (moveOf(clip) === id && !making) return;
-    pause(); order(clip, source, moveChoice(clip, id)); setProblem(null);
+    pause(); order(clip, source, moveChoice(clip, id), true); setProblem(null);
   };
 
   /** This video's own pictures in the order they show, then everything else, newest first. */
@@ -107,7 +108,7 @@ function SimplePicture({ clip, onMore }: { clip: Clip; onMore: () => void }) {
     <div className="ez-scope"><Seg label="Change" options={[['one', 'Only this one'], ['all', 'All pictures']]} value={scope} onPick={setScope}/></div>
     {(canArrive || all) && <Part title={all ? 'How they arrive' : 'How it arrives'} now={arrival ? null : 'Its own way'}>
       <div className="ez-tiles">{ARRIVALS.map(({ id, label, seconds }) => <button key={id} className={`ez-tile${arrival === id ? ' on' : ''}`} aria-pressed={arrival === id}
-        onClick={() => { const ids = all ? arrivingPictures(timeline).map((item) => item.id) : [clip.id]; apply(setArrival(timeline, ids, id), all ? ez('All {count} pictures changed.', { count: ids.length }) : ez('Only this picture changed.'), canArrive ? [Math.max(0, clip.start - seconds / 2 - 0.6), clip.start + seconds / 2 + 0.6] : undefined); }}>
+        onClick={() => { const ids = all ? arrivingPictures(timeline).map((item) => item.id) : [clip.id]; apply(markMine(setArrival(timeline, ids, id), ids, 'mine:transition_in', !all), all ? ez('All {count} pictures changed.', { count: ids.length }) : ez('Only this picture changed.'), canArrive ? [Math.max(0, clip.start - seconds / 2 - 0.6), clip.start + seconds / 2 + 0.6] : undefined); }}>
         <span className="ez-tile-picture" style={{ backgroundImage: `url("${before ?? thumb}")` } as CSSProperties}><i className={`ez-shot ez-arrive-${id}`} style={{ backgroundImage: `url("${thumb}")` }}/></span><span>{ez(label)}</span></button>)}</div>
     </Part>}
     <Part title="Colour">

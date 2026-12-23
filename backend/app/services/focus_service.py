@@ -1,11 +1,15 @@
 """Where the people are in a photo or a video frame, so photo moves push in towards faces instead of the middle.
 
-Uses the same YuNet face finder as Blur faces (face_service.py). Runs on this Mac.
+Uses the same YuNet face finder as Blur faces (face_service.py), then Apple's Vision for whole people whose faces are too
+small or turned away. Runs on this Mac.
 """
 from __future__ import annotations
 
+import json
+import logging
 import shutil
 import subprocess
+import tempfile
 from functools import lru_cache
 from pathlib import Path
 from typing import Callable, Optional
@@ -14,6 +18,12 @@ import numpy as np
 from PIL import Image, ImageOps
 
 from app.services.face_service import Box, yunet
+
+logger = logging.getLogger(__name__)
+BODY_FINDER = Path(__file__).resolve().parents[2] / 'native' / 'human_boxes.swift'
+BODY_LONG_SIDE = 1280  # A whole figure can be small in the picture.
+LEAST_SURE = 0.4
+HEAD_AND_CHEST = 0.3  # How far down a figure to aim: what matters is above the middle.
 
 WORK_LONG_SIDE = 640  # Big enough to find a face a tenth of the picture wide.
 # Faces much smaller than the biggest one are usually people in the background.
@@ -69,14 +79,35 @@ def subject_point(bgr: np.ndarray) -> Optional[tuple[float, float]]:
     return clamp(float((weights * xs).sum()) / total / width), clamp(float((weights * ys).sum()) / total / height)
 
 
+def whole_people(bgr: np.ndarray) -> list[tuple[Box, float]]:
+    """Each figure's box, with where to aim at as its y. Empty where Vision is not here (another system) or fails."""
+    try:
+        from app.services.cutout_service import helper
+        with tempfile.TemporaryDirectory() as folder:
+            shot = Path(folder) / 'shot.png'
+            Image.fromarray(bgr[:, :, ::-1]).save(shot)
+            result = subprocess.run([str(helper(BODY_FINDER)), str(shot)], capture_output=True, text=True, timeout=60, check=True)
+        found = json.loads(result.stdout)
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+        logger.warning('Could not look for whole people: %s', exc)
+        return []
+    return [((x + w / 2, y + h * HEAD_AND_CHEST, w, h), sure) for x, y, w, h, sure in found if sure >= LEAST_SURE]
+
+
 def find_focus(path: Path, media_type: str, width: int, height: int, at: float = 0.0,
-               detector_factory: Callable[[tuple[int, int]], Callable[[np.ndarray], list[tuple[Box, float]]]] | None = None, faces_too: bool = True) -> dict:
-    """Faces first; without faces (or without the face finder, `faces_too=False`), the picture's most striking part."""
+               detector_factory: Callable[[tuple[int, int]], Callable[[np.ndarray], list[tuple[Box, float]]]] | None = None, faces_too: bool = True,
+               bodies: Callable[[np.ndarray], list[tuple[Box, float]]] | None = None) -> dict:
+    """Faces first; without any (or without the face finder, `faces_too=False`) whole people, then the picture's most striking part."""
     size = work_size(width, height)
     frame = picture(path, media_type, at, size)
     found = (detector_factory or yunet)(size)(frame) if faces_too else []
     point = focus_point(found)
     kind = 'faces' if point else None
+    if point is None:
+        longest = max(width, height)
+        larger = frame if longest <= WORK_LONG_SIDE else picture(path, media_type, at, tuple(max(2, round(side * min(1, BODY_LONG_SIDE / longest)) // 2 * 2) for side in (width, height)))
+        point = focus_point((bodies or whole_people)(larger))
+        kind = 'people' if point else None
     if point is None:
         point = subject_point(frame)
         kind = 'subject' if point else None

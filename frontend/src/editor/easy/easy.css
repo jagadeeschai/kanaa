@@ -144,4 +144,43 @@
 @keyframes ez-around{from{transform:perspective(160px) rotateY(-16deg) scale(1.3)}to{transform:perspective(160px) rotateY(16deg) scale(1.3)}}@keyframes ez-lift{from{transform:scale(1.3) translateY(-8%)}to{transform:scale(1.3) translateY(8%)}}
 @keyframes ez-straight{0%{clip-path:inset(0);opacity:0}50%,to{clip-path:inset(0);opacity:1}}@keyframes ez-black{0%{filter:brightness(0);opacity:0}50%{filter:brightness(0);opacity:1}to{filter:none;opacity:1}}
 @keyframes ez-light{from{-webkit-mask-position:120% 0;mask-position:120% 0;-webkit-mask-size:300% 100%;mask-size:300% 100%}to{-webkit-mask-position:0 0;mask-position:0 0;-webkit-mask-size:300% 100%;mask-size:300% 100%}}
-@media (prefers-reduced-motion:reduce){.ez-tile *,.ez-said{animation:none!important}}
+
+/* Behind a door, the panel round it already has its margins. */
+.ed-easy .ed-panel-content>.ez-words-panel{overflow:visible;padding:4px 0 18px}.ed-easy .ed-panel-content>.ez-more-back{margin:0 0 4px}
+/* Feel: four ways for the whole video, each shown by one picture arriving after another. */
+.ez-words-panel p.ez-lead{margin:0 0 12px;font-size:14px;color:var(--text-2)}
+.ez-feels{display:grid;gap:10px}.ed-easy .ez-feel{display:grid;grid-template-columns:128px 1fr;align-items:center;gap:14px;padding:7px;border-radius:13px;text-align:left;background:var(--well);color:var(--text)}
+.ed-easy .ez-feel:hover{background:var(--ez-lift)}.ed-easy .ez-feel.on{box-shadow:0 0 0 2px var(--ez-ring)}
+.ez-feel-picture{display:grid;aspect-ratio:16/9;border-radius:8px;overflow:hidden;background:#26304d center/cover}
+.ez-feel b{display:block;font-size:15px;line-height:22px;font-weight:600}.ez-feel small{display:block;font-size:12.5px;line-height:17px;color:var(--muted)}
+.ez-feels-calm{opacity:.5}.ez-feels-romantic{-webkit-mask:linear-gradient(100deg,#0000 35%,#000 65%);mask:linear-gradient(100deg,#0000 35%,#000 65%);filter:brightness(1.12)}.ez-feels-grand{transform:scale(1.5);filter:contrast(1.1)}.ez-feels-lively{clip-path:inset(0 0 0 50%);transform:scale(1.2)}
+.ez-feel:is(:hover,:focus-visible) .ez-shot{animation:2.8s ease-in-out both}.ez-feel:is(:hover,:focus-visible) .ez-feels-calm{animation-name:ez-feels-calm;animation-duration:3.4s}.ez-feel:is(:hover,:focus-visible) .ez-feels-romantic{animation-name:ez-feels-romantic}
+.ez-feel:is(:hover,:focus-visible) .ez-feels-grand{animation-name:ez-feels-grand}.ez-feel:is(:hover,:focus-visible) .ez-feels-lively{animation-name:ez-feels-lively;animation-duration:1.5s}
+@keyframes ez-feels-calm{from{opacity:0;transform:scale(1)}50%{opacity:1}to{opacity:1;transform:scale(1.08)}}
+@keyframes ez-feels-romantic{from{opacity:0;filter:blur(9px) brightness(1.5);-webkit-mask:none;mask:none;transform:translateX(3%) scale(1.15)}50%{opacity:1;filter:none}to{opacity:1;-webkit-mask:none;mask:none;transform:translateX(-3%) scale(1.15)}}
+@keyframes ez-feels-grand{from{opacity:1;filter:brightness(0);transform:scale(1)}40%{filter:none}to{opacity:1;transform:scale(1.5)}}
+@keyframes ez-feels-lively{from{clip-path:inset(0);transform:scale(1.3) translateX(9%)}to{clip-path:inset(0);transform:scale(1.3) translateX(-9%)}}
+.ez-offer{margin-top:16px;padding:14px;border-radius:13px;background:var(--well)}.ez-offer :is(p,h3){margin:0 0 10px;font-size:13px;line-height:19px;color:var(--text-2)}.ez-offer h3{font-size:15px;color:var(--text)}.ez-offer p.ez-making{margin:0 0 10px;color:var(--text-2)}
+.ed-easy .ez-soft{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:36px;padding:7px 16px;border:0;border-radius:18px;background:var(--ez-lift);color:var(--text);font-size:13.5px;font-weight:600;line-height:18px}.ed-easy .ez-soft:hover:not(:disabled){background:var(--ez-line)}.ed-easy .ez-soft:disabled{opacity:.5}
+.ed-easy .ez-soft.wide,.ed-easy .ez-go.wide{display:flex;align-items:center;justify-content:center;gap:9px;width:100%;margin-top:14px}
+.ed-easy .ez-plain{height:34px;padding:0 12px;border:0;background:none;color:var(--text-2);font-size:13.5px}.ed-easy .ez-plain:hover{color:var(--text)}
+.ed-easy progress{appearance:none;display:block;width:100%;height:6px;margin:0 0 12px;border:0;border-radius:3px;overflow:hidden;background:var(--ez-lift)}.ed-easy progress::-webkit-progress-bar{background:none}.ed-easy progress::-webkit-progress-value{border-radius:3px;background:var(--text);transition:width .4s}
+
+/* The song. */
+.ez-song-now{display:flex;align-items:center;gap:13px;min-height:60px;padding:0 16px;border-radius:13px;background:var(--well)}.ez-song-now svg{flex:none;color:var(--muted)}.ez-song-now span{min-width:0}.ez-song-now b{display:block;font-weight:600;line-height:24px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ez-song-now small{color:var(--muted);font-size:12.5px}
+.ez-ask{display:grid;gap:8px}.ez-ask :is(h3,p){margin:0}.ed-easy .ez-ask .ez-plain{justify-self:center}
+.ez-search{display:flex;align-items:center;gap:9px;height:38px;padding:0 14px;border-radius:19px;background:var(--well);color:var(--muted)}.ed-easy .ez-search input{flex:1;min-width:0;height:36px;padding:0;border:0;outline:0;background:none;color:var(--text);font-size:14px}.ez-search:focus-within{box-shadow:0 0 0 2px var(--ez-ring)}
+.ez-moods{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.ed-easy .ez-moods button{height:30px;padding:0 13px;border-radius:15px;background:var(--well);color:var(--text-2);font-size:13px}.ed-easy .ez-moods button.on{background:var(--ez-ring);color:var(--ez-go-text);font-weight:600}
+.ez-tracks{list-style:none;margin:10px -8px 0;padding:0}.ez-tracks li{display:flex;align-items:center;gap:12px;min-height:50px;padding:0 8px;border-radius:10px}.ez-tracks li:is(:hover,.on,:focus-within){background:var(--ez-lift)}
+.ez-tracks span{flex:1;min-width:0}.ez-tracks b{display:block;font-weight:500;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ez-tracks small{display:block;font-size:12px;line-height:16px;color:var(--muted)}
+.ed-easy .ez-hear{display:grid;place-items:center;flex:none;width:32px;height:32px;border-radius:50%;background:var(--ez-lift)}.ed-easy .ez-use{flex:none;min-width:52px;height:30px;padding:0 13px;border-radius:15px;background:var(--ez-go);color:var(--ez-go-text);font-size:13px;font-weight:600;opacity:0}.ez-tracks li:is(:hover,.on,:focus-within) .ez-use{opacity:1}@media (hover:none){.ed-easy .ez-use{opacity:1}}
+.ez-words-panel .ed-show-all{height:34px;color:var(--text-2)}
+
+/* Finish: where it will be shown, then what to do with it. */
+.ed-easy .ed-card.ez-finish{width:min(500px,100%);padding:30px 30px 26px;border-radius:20px}.ed-easy .ed-card.ez-finish h2{display:flex;align-items:center;gap:10px;margin:0 32px 20px 0;font-size:21px;line-height:30px;font-weight:650}.ed-easy .ez-finish-close{position:absolute;right:16px;top:16px;border:0;background:none;padding:0}
+.ez-places{display:grid;gap:9px}.ed-easy .ez-places button{display:grid;grid-template-columns:52px 1fr auto;align-items:center;gap:15px;min-height:70px;padding:10px 16px;border:0;border-radius:14px;background:var(--well);color:var(--text);text-align:left}.ed-easy .ez-places button:hover{background:var(--ez-lift)}.ed-easy .ez-places button.on{box-shadow:0 0 0 2px var(--ez-ring)}
+.ez-places i{justify-self:center;max-width:46px;max-height:44px;width:46px;border:1.6px solid var(--muted);border-radius:5px}.ez-places i.tall{width:24px;height:42px}.ez-places .on i{border-color:var(--text)}
+.ez-places b{display:block;font-size:15px;line-height:22px;font-weight:600}.ez-places :is(small,em){font-size:12.5px;line-height:18px;font-style:normal;color:var(--muted)}.ez-places em{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ed-easy .ez-finish p.ez-note{margin:14px 0 0;font-size:13px;line-height:19px;color:var(--muted)}.ed-easy .ez-finish p.ez-problem{margin:12px 0;font-size:13px;line-height:19px;color:var(--danger,#e5484d)}.ed-easy .ez-finish .ez-go.wide{height:46px;margin-top:20px;border:0;border-radius:23px;font-size:15px}
+.ez-after{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}.ed-easy .ez-after button{display:grid;justify-items:center;align-content:center;gap:9px;min-height:96px;padding:10px;border:0;border-radius:14px;background:var(--well);color:var(--text);font-size:13.5px;font-weight:600;line-height:18px;text-align:center}.ed-easy .ez-after button:hover:not(:disabled){background:var(--ez-lift)}
+@media (prefers-reduced-motion:reduce){.ez-tile *,.ez-feel *,.ez-said{animation:none!important}}

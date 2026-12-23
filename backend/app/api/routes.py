@@ -27,7 +27,7 @@ router = APIRouter()
 
 from app.services.media_service import get_media, describe, index_media, song_folder
 from app.services.asset_service import request_assets
-from app.services import shelf_service
+from app.services import phone_service, save_copy_service, shelf_service
 
 
 @router.get('/health')
@@ -306,6 +306,24 @@ def download(identifier: int):
         raise HTTPException(404, 'This video is no longer on this Mac. It may have been moved to a drive.')
     # Marked once the whole file has gone out, so a download that was cancelled is not called done.
     return FileResponse(row['absolute_path'], filename=row['filename'], background=BackgroundTask(shelf_service.mark_downloaded, identifier))
+
+
+@router.post('/photos/{identifier}/save-copy')
+def save_copy(identifier: int, request: Request):
+    """A copy in this Mac's Downloads folder, shown in Finder. Only from the Mac itself: a phone downloads the file instead."""
+    if not phone_service.is_local(request.client.host if request.client else ''):
+        raise HTTPException(403, 'Only the Mac can save to its own folders. Use Download here.')
+    row = get_media(identifier)
+    source = Path(row['absolute_path'])
+    if not source.is_file():
+        raise HTTPException(404, 'This video is no longer on this Mac. It may have been moved to a drive.')
+    try:
+        target = save_copy_service.save_copy(source, row['filename'])
+    except (ValueError, OSError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+    shelf_service.mark_downloaded(identifier)
+    save_copy_service.show(target)
+    return {'name': target.name}
 
 
 class ProjectCreate(BaseModel):

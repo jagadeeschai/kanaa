@@ -7,6 +7,7 @@ other, on the GPU first. Nothing in the project changes.
 """
 from __future__ import annotations
 
+from copy import deepcopy as copy_of
 from typing import Callable
 
 from app.services.media_probe import MediaFacts
@@ -93,6 +94,23 @@ def _push(clip: dict) -> None:
     keys['scale'] = [{'t': 0.0, 'v': transform['scale'], 'ease': 'easeInOut'}, {'t': round(length, 6), 'v': round(min(8.0, transform['scale'] * PUSH), 6), 'ease': 'easeInOut'}]
 
 
+def _length(clip: dict) -> float:
+    return (clip['out'] - clip['in']) / clip.get('speed', 1)
+
+
+def _with_picture(copy: dict, clip: dict) -> dict:
+    """The picture's framing for a cut-out copy of it (someone standing in front of the words), at the copy's own times."""
+    from app.services.timeline_schema import Transform
+    placed, later, length = clip['transform'], copy['start'] - clip['start'], _length(copy)
+    moving = [name for name, keys in (placed.get('keyframes') or {}).items() if keys]
+    if not moving or (abs(later) < 1e-6 and abs(length - _length(clip)) < 1e-6):
+        return copy_of(placed)
+    # A curve cut part way is another curve, so the copy gets close points on the picture's own.
+    model, steps = Transform.model_validate(placed), max(1, min(120, round(length / 0.1)))
+    keys = {name: [{'t': round(length * n / steps, 6), 'v': round(value_at(model, name, later + length * n / steps), 6), 'ease': 'linear'} for n in range(steps + 1)] for name in moving}
+    return {**copy_of(placed), **{name: keys[name][0]['v'] for name in moving}, 'keyframes': keys}
+
+
 def make_short(timeline: Timeline, start: float, end: float, media: Callable[[int], MediaFacts], focus: Focus, look: bool = False) -> Timeline:
     """`timeline` from `start` to `end` as a portrait Short. `look`: each picture without a zoom gets a slow push in.
     Raises ValueError when the stretch can't be cut exactly."""
@@ -126,10 +144,10 @@ def make_short(timeline: Timeline, start: float, end: float, media: Callable[[in
                     # A speed ramp ends where the Short does: the first part of its curve, its source played as before.
                     from app.services.ramp import ramp_part
                     from app.services.timeline_schema import RampPoint
-                    length = (item['out'] - item['in']) / item.get('speed', 1)
-                    points, _, x1 = ramp_part([RampPoint(**point) for point in item['ramp']], 0, (length - over) / length)
+                    whole = _length(item)
+                    points, _, x1 = ramp_part([RampPoint(**point) for point in item['ramp']], 0, (whole - over) / whole)
                     item['out'] = round(item['in'] + x1 * (item['out'] - item['in']), 6)
-                    item['speed'], item['ramp'] = (item['out'] - item['in']) / (length - over), points
+                    item['speed'], item['ramp'] = (item['out'] - item['in']) / (whole - over), points
                 else:
                     item['out'] = round(item['out'] - over * item.get('speed', 1), 6)
                 if 'exit' in item:
@@ -142,7 +160,8 @@ def make_short(timeline: Timeline, start: float, end: float, media: Callable[[in
                     item['fade_out'] = max(item.get('fade_out', 0), min(FADE_OUT, (item['out'] - item['in']) / item.get('speed', 1) / 2))
             if layer['kind'] == 'video' and (layer is main or layer.get('name') == EFFECT_LAYER):
                 facts = media(item['media_id'])
-                at = item.get('in', 0) if facts.media_type == 'video' else 0.0
+                # The middle of the shot: a moving camera has taken its subject somewhere else by the end.
+                at = (item.get('in', 0) + item['out']) / 2 if facts.media_type == 'video' else 0.0
                 _fill(item, facts, focus(facts, at) if layer is main else None)
                 if look and layer is main:
                     _push(item)
@@ -156,4 +175,8 @@ def make_short(timeline: Timeline, start: float, end: float, media: Callable[[in
             owner = next((clip for clip in (main or {'items': []})['items'] if (clip.get('popout') or {}).get('person_clip_id') == item['id']), None)
             if owner is not None:
                 item['transform'] = placed[owner['id']]
+            elif item.get('cutout') == 'remove':
+                under = next((clip for clip in (main or {'items': []})['items'] if clip['media_id'] == item['media_id'] and clip['start'] - 1e-3 <= item['start'] < clip['start'] + _length(clip)), None)
+                if under is not None:
+                    item['transform'] = _with_picture(item, under)
     return Timeline.model_validate(data)

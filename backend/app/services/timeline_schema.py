@@ -1126,6 +1126,8 @@ class Timeline(Strict):
     # shutter_taps, playback.ts shutterTaps). Transitions, 3D titles, knockout titles and blend-mode layers keep sharp.
     # Not a clip's own motion_blur (blur_service.py), which smears the movement inside its video.
     shutter_blur: bool = False
+    # How the whole video moves (simple-feel.ts). Only remembered: the items hold the movement itself.
+    feel: Optional[Literal['calm', 'romantic', 'grand', 'lively']] = None
 
     @model_validator(mode='after')
     def limits(self):

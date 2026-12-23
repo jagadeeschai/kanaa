@@ -1,4 +1,5 @@
 """Face-aimed moves, scene changes and special effects."""
+import shutil
 import subprocess
 import tempfile
 import time
@@ -60,6 +61,25 @@ class Focus(unittest.TestCase):
         self.assertEqual((result['kind'], result['faces']), ('subject', 0))
         self.assertAlmostEqual(result['x'], 840 / 1200, delta=0.05)
         self.assertAlmostEqual(result['y'], 320 / 800, delta=0.05)
+
+    def test_a_figure_without_a_face_comes_before_what_stands_out(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'scene.png'
+            image = Image.new('RGB', (1920, 1080), (30, 40, 60))
+            ImageDraw.Draw(image).ellipse((1400, 250, 1600, 450), fill=(250, 210, 120))
+            image.save(path)
+            seen = []
+            result = focus_service.find_focus(path, 'image', 1920, 1080, faces_too=False, bodies=lambda picture: seen.append(picture.shape[:2]) or [((0.46, 0.4, 0.08, 0.36), 0.7)])
+        self.assertEqual((result['x'], result['y'], result['kind'], result['faces']), (0.46, 0.4, 'people', 0))
+        self.assertEqual(seen, [(720, 1280)])
+
+    def test_without_the_people_finder_it_still_aims(self):
+        with patch('app.services.cutout_service.helper', side_effect=RuntimeError('not on this system')):
+            self.assertEqual(focus_service.whole_people(np.zeros((90, 160, 3), np.uint8)), [])
+
+    @unittest.skipUnless(shutil.which('swiftc'), 'Apple Vision only')
+    def test_an_empty_picture_has_nobody(self):
+        self.assertEqual(focus_service.whole_people(np.zeros((360, 640, 3), np.uint8)), [])
 
     def test_a_video_frame_can_be_searched(self):
         with tempfile.TemporaryDirectory() as folder:

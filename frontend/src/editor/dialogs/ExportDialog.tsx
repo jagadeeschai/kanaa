@@ -1,11 +1,13 @@
 import { t } from "../../i18n";
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { Check, Download, LoaderCircle, Upload, X } from "lucide-react";
 import { YouTubeDialog } from "../../publish/YouTubeDialog";
 import { cancelRenderJob, exportProjectTimeline, getJobStatus } from "../../api/client";
 import { duration, exportFormat, timecode, type Timeline } from "../../timeline/model";
 import { coverBrand } from "../../timeline/brand";
 import { exportSpec } from "../export-spec";
+import { FinishDialog } from "../easy/FinishDialog";
+import { SimpleContext } from "../layout";
 import { missingSources } from "../../timeline/sources";
 
 const QUALITIES = [{ id: 720, label: '720p', note: 'Smallest file' }, { id: 1080, label: '1080p', note: 'Best for most posts' }, { id: 2160, label: '4K', note: 'Slower, larger file' }];
@@ -14,7 +16,11 @@ const ESTIMATED_MB_PER_SECOND_1080 = 1.1;
 
 const hardwareMbps = (shortSide: number) => ({ 720: 9, 1080: 16, 1440: 28 } as Record<number, number>)[shortSide] ?? (shortSide >= 2160 ? 50 : Math.round(shortSide * 0.015));
 
-export function ExportDialog({ timeline, projectId, projectName, withSound, onNormalize, onClose, onOpen }: { timeline: Timeline; projectId: number; projectName: string; withSound: boolean; onNormalize: (on: boolean) => void; onClose: () => void; onOpen: (id: number) => void }) {
+type Props = { timeline: Timeline; projectId: number; projectName: string; withSound: boolean; onNormalize: (on: boolean) => void; onClose: () => void; onOpen: (id: number) => void };
+/** The simple editor asks where the video will be shown; All tools asks for its size. */
+export function ExportDialog(props: Props) { return useContext(SimpleContext) ? <FinishDialog {...props}/> : <FullExportDialog {...props}/>; }
+
+function FullExportDialog({ timeline, projectId, projectName, withSound, onNormalize, onClose, onOpen }: Props) {
   const shortest = Math.min(timeline.format.width, timeline.format.height);
   const [quality, setQuality] = useState(shortest >= 2160 ? 2160 : Math.max(720, Math.min(1080, shortest)));
   const [job, setJob] = useState<{ id: string; progress: number; status?: string | null; error?: string | null; output?: number | null } | null>(null);

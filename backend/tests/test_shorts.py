@@ -12,7 +12,7 @@ from PIL import Image, ImageDraw
 
 from app.services.media_probe import MediaFacts
 from app.services.shorts import HEIGHT, LONGEST, WIDTH, make_short, short_range
-from app.services.timeline_schema import Timeline
+from app.services.timeline_schema import Timeline, value_at
 
 REST = {'x': 0.5, 'y': 0.5, 'scale': 1, 'opacity': 1, 'rotation': 0}
 SCENE = MediaFacts(path=Path('scene.png'), media_type='image', width=1600, height=1000)
@@ -70,6 +70,23 @@ class ShortTimeline(unittest.TestCase):
         self.assertAlmostEqual(keys[-1].t, 13, places=3, msg='over its whole time in the Short')
         plain = self.short().layers[0].items[1]
         self.assertNotIn('scale', plain.transform.keyframes, 'only with the look')
+
+    def test_someone_in_front_of_the_words_stays_on_their_picture(self):
+        data = song_video().model_dump(by_alias=True, mode='json')
+        data['layers'].append({'id': 'front', 'kind': 'video', 'name': 'Person', 'items': [{'id': 'p', 'media_id': 1, 'start': 15, 'in': 3, 'out': 8, 'cutout': 'remove'}]})
+        short = make_short(Timeline.model_validate(data), 10, 25, MEDIA.__getitem__, lambda facts, at: (0.8, 0.4), look=True)
+        picture, person = short.layers[0].items[1], short.layers[-1].items[0]
+        self.assertEqual(person.id, 'p')
+        for local in (0, 0.73, 2.5, 5):  # Seconds into the copy, which starts 3 s into its picture.
+            for name in ('scale', 'x', 'y'):
+                self.assertAlmostEqual(value_at(person.transform, name, local), value_at(picture.transform, name, person.start - picture.start + local), places=3)
+
+    def test_a_moving_shot_is_aimed_at_from_its_middle(self):
+        asked, data = [], song_video().model_dump(by_alias=True, mode='json')
+        data['layers'][0]['items'] = [{'id': 'v', 'media_id': 2, 'start': 0, 'in': 0, 'out': 5}]
+        data['layers'] = [data['layers'][0]]
+        make_short(Timeline.model_validate(data), 0, 5, MEDIA.__getitem__, lambda facts, at: asked.append(at))
+        self.assertEqual(asked, [2.5])
 
     def test_a_mood_grade_under_way_at_the_cut_still_makes_a_short(self):
         data = song_video().model_dump(by_alias=True)

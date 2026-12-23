@@ -1,10 +1,10 @@
 import { AskTabSection1 } from './tabs/AskTab';
 import { TransitionsTabSection1 } from './tabs/TransitionsTab';
 import { WordsTabSection1 } from './tabs/WordsTab';
-import { AudioTabSection1 } from './tabs/AudioTab';
+import { FeelPanel } from '../easy/FeelPanel';
+import { SongPanel } from '../easy/SongPanel';
 import { TextTabSection1 } from './tabs/TextTab';
 import { EffectsTabParts } from './tabs/EffectsTab';
-import { ThemesTabSection1 } from './tabs/ThemesTab';
 import { TemplatesTabSection1 } from './tabs/TemplatesTab';
 import { MediaTabSection1 } from './tabs/MediaTab';
 import { useEditorPanel } from '../state/EditorContext';
@@ -180,12 +180,12 @@ export function EditorLeftRail() {
         <MediaTabSection1/>
         <WordsTabSection1/>
         <TemplatesTabSection1/>
-        <ThemesTabSection1/>
+        <FeelPanel/>
         <TransitionsTabSection1/>
         <AskTabSection1/>
         <EffectsTabParts/>
         <TextTabSection1/>
-        <AudioTabSection1/>
+        <SongPanel/>
         </div>}
       </aside>);
 }

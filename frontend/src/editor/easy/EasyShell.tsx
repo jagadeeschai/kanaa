@@ -24,7 +24,7 @@ export function EasyTop({ name, saved, onBack, onUndo, onRedo, onAllTools, onFin
 /** Each button opens one of the editor's own panels. */
 export const DOORS = [
   { tab: 'media', label: 'Pictures', Icon: Image }, { tab: 'text', label: 'Words', Icon: Type }, { tab: 'audio', label: 'Song', Icon: Music },
-  { tab: 'themes', label: 'Style', Icon: Sparkles }, { tab: 'ask', label: 'Ask Kanaa', Icon: MessageCircle },
+  { tab: 'themes', label: 'Feel', Icon: Sparkles }, { tab: 'ask', label: 'Ask Kanaa', Icon: MessageCircle },
 ] as const satisfies readonly { tab: string; label: string; Icon: LucideIcon }[];
 export type Door = (typeof DOORS)[number]['tab'];
 
