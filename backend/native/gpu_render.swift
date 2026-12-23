@@ -520,10 +520,15 @@ let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
                                 AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2],
 ])
 input.expectsMediaDataInRealTime = false
-let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+// The frames' own pool, not the adaptor's: AVFoundation can still be setting that one up on another thread when the first
+// frame asks for it, and with the Mac busy that once crashed the engine (no message, a null read inside Core Video).
+let frameAttributes: [String: Any] = [
     kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: W, kCVPixelBufferHeightKey as String: H,
     kCVPixelBufferMetalCompatibilityKey as String: true, kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
-])
+]
+var madePool: CVPixelBufferPool?
+guard CVPixelBufferPoolCreate(nil, nil, frameAttributes as CFDictionary, &madePool) == kCVReturnSuccess, let framePool = madePool else { fail("Could not set up the frames.") }
+let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: frameAttributes)
 writer.add(input)
 guard writer.startWriting() else { fail("Could not start encoding: \(String(describing: writer.error))") }
 writer.startSession(atSourceTime: .zero)
@@ -2685,7 +2690,7 @@ func drawFrame(_ f: Int) {
         usleep(200)
     }
     var buffer: CVPixelBuffer?
-    guard let pool = adaptor.pixelBufferPool, CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer) == kCVReturnSuccess, let pixels = buffer else {
+    guard CVPixelBufferPoolCreatePixelBuffer(nil, framePool, &buffer) == kCVReturnSuccess, let pixels = buffer else {
         fail("Ran out of frame memory.")
     }
     context.render(frame.cropped(to: frameRect), to: pixels, bounds: frameRect, colorSpace: nil)

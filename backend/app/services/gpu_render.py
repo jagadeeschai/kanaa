@@ -812,7 +812,7 @@ def render(timeline: Timeline, media: Callable[[int], MediaFacts], output: Path,
         if stalled[0]:
             raise RuntimeError('GPU renderer stopped reporting frames')
         if code or not output.exists():
-            raise RuntimeError(f'The GPU engine failed: {error.strip()[-500:]}')
+            raise RuntimeError(f"The GPU engine failed: {error.strip()[-500:] or (f'it crashed (signal {-code})' if code < 0 else f'it stopped with code {code}')}")
     finally:
         if process is not None and process.poll() is None:
             process.kill()
