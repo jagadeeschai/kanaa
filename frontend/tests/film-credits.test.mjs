@@ -37,7 +37,7 @@ test('the whole set replaces the old ticker, cards and portraits, and lets the c
   const { timeline } = filmCredits(before, details, { pictures });
   assert.ok(!byId(timeline, 'credit-ticker-1') && !byId(timeline, 'credit-end-1'));
   assert.equal(byId(timeline, 'brand-logo').transform.keyframes.y, undefined);
-  assert.equal(texts(timeline).filter((item) => item.id.startsWith('credit-open')).length, 3);
+  assert.equal(texts(timeline).filter((item) => item.id.startsWith('credit-open')).length, 1);
   assert.equal(byId(timeline, 'credit-corner-1').layout, 'corner');
   const names = byId(timeline, 'credit-end-names');
   assert.equal(names.text.split('\n\n').length, 5, 'the title, three credits and the rights, a blank line between');
@@ -106,8 +106,23 @@ test('the closing logo comes after the names, with the rights line, and goes bac
   assert.ok(byId(filmCredits(timeline, details).timeline, 'closing-logo'), 'still there after doing it again');
 });
 
+test('the opening follows the record label: the song’s name over its makers, on the clear side of the picture', () => {
+  const dark = song(); dark.layers[0].items = [clip('brand-intro', 0, 5.5), clip('credit-opening-bg', 5.5, 5), clip('a', 10.5, 89.5)];
+  const made = (focus) => byId(filmCredits(dark, details, { focus }).timeline, 'credit-open-1');
+  const card = made({ x: 0.4 });
+  assert.equal(card.text, 'வா வா வெண்ணிலவே\n\nLyrics\nபட்டுக்கோட்டை கல்யாணசுந்தரம்\n\nMusic\nMade with Suno', 'as many makers as there is time to read');
+  assert.ok(card.start >= 5.5 && finish(card) <= 10.5 + 1e-6, 'after the label, gone with its dark picture');
+  assert.deepEqual([card.layout, card.color, card.transform.x], ['film', '#e9c87c', 0.745]);
+  assert.equal(made({ x: 0.7 }).transform.x, 0.255); assert.equal(made(null).transform.x, 0.5);
+  const tall = byId(filmCredits(song([], { width: 1080, height: 1920, fps: 30 }), details, { focus: { x: 0.4 } }).timeline, 'credit-open-1');
+  assert.deepEqual([tall.transform.x, tall.transform.y, tall.text.split('\n\n').length], [0.5, 0.7, 4]);
+  // A title already there says the name: the makers follow it one at a time.
+  const own = [{ id: 'mine', kind: 'text', items: [{ ...old('my-title', 5.6, 2, 'பாடல்') }] }];
+  assert.equal(byId(placeCredits(song(own), 'opening', details), 'credit-open-1').text, 'Lyrics\nபட்டுக்கோட்டை கல்யாணசுந்தரம்');
+});
+
 test('a name without a role is a name, not the film’s title', () => {
-  const timeline = placeCredits(song(), 'opening', { ...details, roles: [{ label: '', name: 'கவின்' }] });
+  const timeline = placeCredits(song(), 'opening', { ...details, title: '', roles: [{ label: '', name: 'கவின்' }] });
   assert.equal(byId(timeline, 'credit-open-1').color, '#f5efe6');
 });
 

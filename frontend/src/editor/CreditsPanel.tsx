@@ -4,10 +4,10 @@
  */
 import { useRef, useState } from 'react';
 import { ImagePlus, LoaderCircle, Plus, Upload, X } from 'lucide-react';
-import { photoThumbUrl, uploadMedia } from '../api/client';
+import { getFocus, photoThumbUrl, uploadMedia } from '../api/client';
 import { t } from '../i18n';
 import { duration, type Timeline } from '../timeline/model';
-import { addPeople, addPoster, creditTimes, CREDIT_TEMPLATES, filmCredits, hasCredits, peopleShown, placeCredits, readCredits, removeCredits, type CreditDetails, type CreditKind, type CreditRole } from '../timeline/film-credits';
+import { addPeople, addPoster, creditTimes, CREDIT_TEMPLATES, filmCredits, hasCredits, openingPicture, peopleShown, placeCredits, readCredits, removeCredits, type CreditDetails, type CreditKind, type CreditRole } from '../timeline/film-credits';
 import type { Photo } from '../types/photo';
 import { newId } from './editor-constants';
 import { cameos, wholePicture } from './credit-pictures';
@@ -43,7 +43,7 @@ function Sample({ kind }: { kind: CreditKind }) {
   return <svg className={`ed-credit-art ${kind}`} viewBox="0 0 96 54" aria-hidden="true">
     <rect className="sky" width="96" height="54"/><circle className="moon" cx="74" cy="12" r="6"/><path className="hill" d="M0 40 Q24 30 48 39 T96 35 V54 H0Z"/>
     {!['opening', 'corner'].includes(kind) && <rect className="dark" width="96" height="54"/>}
-    {kind === 'opening' && <>{name(48, 40, 12, 'role')}{name(48, 43.5, 34)}</>}
+    {kind === 'opening' && <>{name(27, 13, 34, 'film')}{[0, 1].map((n) => <g key={n}>{name(27, 23 + n * 9, 10, 'role')}{name(27, 26 + n * 9, [28, 20][n])}</g>)}</>}
     {kind === 'corner' && <><rect className="film" x="6" y="37" width="0.9" height="12"/><rect className="film" x="9" y="37" width="24" height="3.4" rx="0.8"/><rect className="name" x="9" y="42" width="20" height="2.4" rx="0.8"/><rect className="name" x="9" y="46.4" width="14" height="2.4" rx="0.8"/></>}
     {(kind === 'ending' || kind === 'rolling') && <g className="names">{name(48, 9, 36, 'film')}{[0, 1, 2].map((n) => <g key={n}>{name(48, 19 + n * 10, 10, 'role')}{name(48, 22 + n * 10, [30, 20, 26][n])}</g>)}</g>}
     {kind === 'people' && [20, 48, 76].map((x) => <g key={x}><circle className="face" cx={x} cy="21" r="9"/><circle className="head" cx={x} cy="19" r="3"/><path className="head" d={`M${x - 5} 27 a5 5 0 0 1 10 0Z`}/>{name(x, 35, 9, 'role')}{name(x, 38.5, 20)}</g>)}
@@ -76,8 +76,13 @@ export function CreditsPanel({ pictures, projectName }: { pictures: Photo[]; pro
   };
   /** People left without their picture are never left out quietly. */
   const missed = (next: Timeline, id: string) => (peopleShown(next, id) < named.filter((role) => role.picture).length ? ` ${t('Not every picture fits: three at most, fewer when the video has many layers or a short ending.')}` : '');
+  /** Where the person is in the opening picture, so the words stand beside them; in the middle when it can't be told. */
+  const focus = async () => {
+    const clip = openingPicture(timeline);
+    try { return clip ? await getFocus(clip.media_id, clip.in + 1) : null; } catch { return null; }
+  };
   const whole = () => work(async () => {
-    const made = filmCredits(timeline, details, { rolling, pictures: await cameos(named, drawing, addMedia) });
+    const made = filmCredits(timeline, details, { rolling, focus: await focus(), pictures: await cameos(named, drawing, addMedia) });
     const { opening, corner, ending } = made.shown;
     if (!opening && !corner && !ending) return t('This video has no moment without words long enough for credits. Make the end a little longer, then try again.');
     change(made.timeline);
@@ -94,7 +99,7 @@ export function CreditsPanel({ pictures, projectName }: { pictures: Photo[]; pro
       seek(start + 2.5);
       return t('Added at the playhead. Drag it on the timeline to move it.') + (kind === 'people' ? missed(next, id) : '');
     }
-    const next = placeCredits(timeline, kind, details, kind === 'ending' || kind === 'rolling' ? await cameos(named, drawing, addMedia) : undefined);
+    const next = placeCredits(timeline, kind, details, kind === 'ending' || kind === 'rolling' ? await cameos(named, drawing, addMedia) : undefined, kind === 'opening' ? await focus() : null);
     if (!next) return t(kind === 'opening' ? 'There is no room before the first words.' : kind === 'corner' ? 'There is no break in the singing long enough.' : 'There is no room after the last words. Make the end a little longer, then try again.');
     change(next);
     const times = creditTimes(removeCredits(next));

@@ -52,8 +52,8 @@ def build_lyric_video(api, media, list_media, timeline_of, save, look_up, intro_
     - night_sky: a picture with a night sky gets twinkling stars in its sky and a glow round its moon.
     - lamp_glow: a dusk or night picture's oil lamps and lanterns flicker with a warm halo.
       Both move with each shot; pictures without them are left alone. Made on this Mac.
-    - song_details: credits as films set them (film_credits.py): names one at a time over the opening, a small corner
-      credit in the longest break, and names in the middle of the darkened last scene (`credit_ending` still or
+    - song_details: credits as films set them (film_credits.py): the song's name over its makers straight after
+      the brand intro, on the clear side of the picture, a small corner credit in the longest break, and names in the middle of the darkened last scene (`credit_ending` still or
       rolling), then the logo. Lyrics `song_by`, `music`, `arranged_by`, `singers`, produced by `presented_by`; only
       names given are shown. `credit_pictures` {'song_by': media id, ...} shows that person's round photo at the end, as
       a line drawing with `credit_drawings`.
@@ -175,10 +175,7 @@ def build_lyric_video(api, media, list_media, timeline_of, save, look_up, intro_
             if item.get('width') and item.get('height'):
                 sizes[clip['media_id']] = (float(item['width']), float(item['height']))
     if house_style:
-        lyrics.house_style(timeline, name, song_by)
-        made = api.post('/effects/shine', {'width': timeline['format']['width'], 'height': timeline['format']['height']})
-        shine = made['media']['id'] if made.get('media') else int(look_up(api.wait(made['job_id']), 'media_id'))
-        lyric_touches.shine_over(timeline, shine, 'house-title')
+        lyrics.house_style(timeline)
     credited: list[tuple[str, str, str]] = []
     if song_details:
         # The older credit cards go; film credits take their place once everything else is laid (below). Only the built

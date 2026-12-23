@@ -92,16 +92,20 @@ class InAVideo(unittest.TestCase):
         from app.services.timeline_schema import Timeline
         from kanaa_mcp.lyric_builder import build_lyric_video
         api = Mock()
+        api.get.return_value = {'x': 0.8, 'y': 0.4, 'faces': 1}
         api.post.side_effect = lambda path, body=None, **_: {'id': 77, 'width': 960, 'height': 960} if path.endswith('/portrait') else {'id': 42}
         build_lyric_video(api, Mock(return_value={'width': 640, 'height': 360}), Mock(), Mock(), Mock(), Mock(), Mock(), name='Song', song_asset_id='a' * 32, song_seconds=60,
                           cues=[{'text': 'First', 'start': 14, 'end': 18}, {'text': 'Second', 'start': 30, 'end': 34}], scenes=[{'media_id': 1, 'start': 0}], lyric_motion='plain', lights=False,
                           shots=False, night_sky=False, lamp_glow=False, living=False, song_by='Poet', music='Composer', presented_by='Label', footer='@label · Kanaa',
-                          credit_pictures={'song_by': 9}, credit_drawings=True)
+                          credit_pictures={'song_by': 9}, credit_drawings=True, house_style=True)
         recipe = api.put.call_args.args[1]['recipe']
         Timeline.model_validate(recipe)
         items = {item['id']: item for layer in recipe['layers'] for item in layer['items']}
         self.assertIn(('/photos/9/portrait', {'style': 'drawing', 'frame': 'round'}), [call.args for call in api.post.call_args_list])
         self.assertEqual(items['credit-end-people-picture-1']['media_id'], 77)
+        self.assertEqual(items['credit-open-1']['text'], 'Song\n\nLyrics\nPoet\n\nMusic\nComposer\n\nProduced by\nLabel', 'the opening says the song and its makers')
+        self.assertEqual(items['credit-open-1']['transform']['x'], 0.255, 'beside the person, who is on the right')
+        self.assertFalse([name for name in items if name.startswith('house-')], 'no other title over it')
         self.assertEqual(items['credit-end-names']['text'].split('\n\n')[:2], ['Song', 'Lyrics\nPoet'])
         self.assertIn('@label', items['credit-end-names']['text'])
         self.assertFalse([name for name in items if 'ticker' in name], 'no line running along the bottom')

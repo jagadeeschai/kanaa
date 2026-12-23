@@ -24,11 +24,27 @@ def place(timeline: dict, details: dict, **options) -> dict:
     return json.loads(result.stdout)
 
 
+def opening_focus(api, timeline: dict) -> dict | None:
+    """Where the person is in the picture the opening credits stand on, so the words go on the other side of it. None when
+    that can't be told: the words then stand in the middle."""
+    main = next(layer for layer in timeline['layers'] if layer['kind'] == 'video')
+    clip = next((clip for clip in main['items'] if not clip['id'].startswith(('brand-intro', 'signature'))), None)
+    if clip is None:
+        return None
+    try:
+        x = api.get(f"/photos/{int(clip['media_id'])}/focus?at={clip.get('in', 0) + 1:.2f}").get('x')
+    except Exception:  # Only a nicer place for the words: never a reason to fail the credits.
+        return None
+    return {'x': float(x)} if isinstance(x, (int, float)) else None
+
+
 def dress(api, timeline: dict, title: str, roles: list[dict], rights: str = '', *, kind: str = 'whole', rolling: bool = False, drawings: bool = False,
           picture: dict | None = None, at: float | None = None, seconds: float = 6, mark: str = 'a') -> dict:
     """Credits put into `timeline`, people's photos made ready first."""
     faces = {str(role['picture']): cameo(api, role['picture'], drawings) for role in roles if role.get('picture')} if kind in ('whole', 'ending', 'rolling', 'people') else {}
     options = {'kind': kind, 'rolling': rolling, 'pictures': faces}
+    if kind in ('whole', 'opening'):
+        options['focus'] = opening_focus(api, timeline)
     if kind in ('people', 'poster'):
         start = float(at or 0)
         options.update(span=[start, start + seconds], id=f'credit-{kind}-{mark}', poster=picture)

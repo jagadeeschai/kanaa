@@ -653,7 +653,7 @@ def build_server(api: KanaaApi) -> MCPServer:
                     picture: int | None = None, at: float | None = None, seconds: float = 6) -> dict:
         """Film-style credits, as the editor's Credits templates. roles: [{"label": "Lyrics", "name": "...", "picture": media id
         or none}], most important first; only names you were given. rights: e.g. "℗ 2026 Name".
-        kind: whole replaces every older credit with names over the opening, one corner credit and an ending (rolling: the
+        kind: whole replaces every older credit with the title over its makers at the opening, one corner credit and an ending (rolling: the
         names roll up), wherever the singing leaves room; opening, corner, ending and rolling place one of these; people
         (up to three round pictures over their names) and poster (one `picture` beside the names) go at `at` for `seconds`.
         drawings: pictures become line drawings. `shown` says when each part shows, or none where there was no room."""
@@ -1100,7 +1100,7 @@ def build_server(api: KanaaApi) -> MCPServer:
           becomes it, with வழங்கும் and PRESENTS); it replaces the `presents` card.
         - project_id: update that editor project instead of making a new one (do this when redoing a video).
         - house_style: finish in the owner's house style (two answering lyric layers gliding from the centre, particle
-          entrances, the title card and a lower-third, a touch on each scene). Use with lyric_motion plain.
+          entrances, a touch on each scene). Use with lyric_motion plain.
         - shots: a long scene becomes wide, medium and close shots of the same picture, cut on the beat (not with
           into_clear or three_d); painted: every other scene's middle shot painted (watercolour, pencil, oil, dream).
         - living: every picture shot becomes a living picture: a real camera move through the scene (people, things and

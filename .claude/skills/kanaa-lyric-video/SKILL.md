@@ -80,15 +80,12 @@ The owner hand-finished the project named **"AI scene 6 still.mp4"** (the song à
 
 **Credits (film style, `add_credits` or `build_lyric_video`'s song details)**
 
-- Names one at a time over the opening, one small block at the lower left in the longest break, and names in the middle of the darkened last scene, still or rolling, then the logo. Never a line running along the bottom, and never two languages in one label: the owner found that uneven and cluttered.
+- Straight after the brand intro, the song's name in gold over its makers, on the clear side of the picture (the owner: "it must start with credit after record label"); then one small block at the lower left in the longest break, and names in the middle of the darkened last scene, still or rolling, then the logo. Never a line running along the bottom, and never two languages in one label: the owner found that uneven and cluttered.
 - `credit_pictures` (or a role's `picture`) shows a person round over their name; `drawings` makes it a pencil drawing. Only use a photo the owner gave.
 
-**Opening (no separate credit cards)**
-- The brand intro (5.5 s, a 0.5 s fade in) opens the video; the song starts right after it, at 5.5 s.
-- Remove the built "A SONG BY" and title cards (`opening-1`, `closing-credit` and their backgrounds); the owner replaced them with titles over the first scene:
-  - The poet/lyricist: a soft title at the centre-left, from 5.5 s for about 16 s, colour `#d2e6da`, size 44, Avenir Next with Arima for Tamil, drifting slowly downwards.
-  - The song title: design `overlap`, Futura with Baloo Thambi 2 for Tamil, red `#ef4444`, size 34, at the bottom right (x 0.62, y 0.90), for about 10 s before the first lyric.
-- A lower-third that stays for the whole song after the title: the song title with the poet as its subtitle, design `gradient`, outline style, left-aligned, size 20, Gill Sans with Arima, subtitle `#e5e5e5`, band `#2b2121`, enter `reveal` 0.6 s, exit `fade` 0.4 s. Put it on its own text layer.
+**Opening**
+- The brand intro (5.5 s, a 0.5 s fade in) opens the video; the opening credits follow over the first picture, darkened, and the song starts at 10.5 s.
+- No red title and no light streak over the opening: the owner turned them down in December 2026. The opening credit card says the song's name.
 
 **Lyrics: two layers, answering each other**
 - Odd lines on one text layer, even lines on a second, so a line can arrive as the last one leaves.

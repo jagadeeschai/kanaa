@@ -78,7 +78,7 @@ export default function LyricBuildOptions({ value, onChange }: { value: LyricBui
         <option value="plain">{t('Simple')}</option><option value="into_clear">{t('Glide into clear space')}</option></KanaaSelect></label>
     </div>
     <label className="flex items-start gap-2 text-sm text-slate-200"><input type="checkbox" checked={value.house_style} onChange={(event) => set({ house_style: event.target.checked })} className="mt-1 accent-brand-400"/>
-      <span>{t('House style')}<span className="block text-xs text-slate-400">{t('Lines answer each other from both sides, a title card and a lower-third, a touch on each scene.')}</span></span></label>
+      <span>{t('House style')}<span className="block text-xs text-slate-400">{t('Lines answer each other from both sides, with a touch on each scene.')}</span></span></label>
     <label className="flex items-start gap-2 text-sm text-slate-200"><input type="checkbox" checked={alive} disabled={clear} onChange={(event) => set({ living: event.target.checked })} className="mt-1 accent-brand-400"/>
       <span>{t('Living pictures')}<span className="block text-xs text-slate-400">{t(clear ? 'Not with lines moving into the clear space: the pictures stay whole there, breathing gently.' : 'The camera really moves through every picture, more in the chorus. Adds about 5 minutes and 1 GB for a whole song.')}</span></span></label>
     <label className="flex items-start gap-2 text-sm text-slate-200"><input type="checkbox" checked={value.night_sky && !alive} disabled={alive} onChange={(event) => set({ night_sky: event.target.checked })} className="mt-1 accent-brand-400"/>
@@ -103,7 +103,7 @@ export default function LyricBuildOptions({ value, onChange }: { value: LyricBui
       {face('presented_by', text('presented_by', 'Presented by', 'e.g. கவின்தமிழ் Originals'))}
       {text('footer', 'Footer', 'e.g. @yourchannel · Lyric video with Kanaa')}
       <label className="flex items-start gap-2 text-sm text-slate-200"><input type="checkbox" checked={value.song_details} onChange={(event) => set({ song_details: event.target.checked })} className="mt-1 accent-brand-400"/>
-        <span>{t('Film-style credits')}<span className="block text-xs text-slate-400">{t('Names one at a time over the opening, a small corner credit in the music break, and an ending over the darkened scene.')}</span></span></label>
+        <span>{t('Film-style credits')}<span className="block text-xs text-slate-400">{t('The song and its makers right after your record label, a small corner credit in the music break, and an ending over the darkened scene.')}</span></span></label>
       {value.song_details && <div className="grid grid-cols-2 gap-3">
         <label className="block text-xs text-slate-400">{t('Ending')}<KanaaSelect aria-label={t('Ending')} value={value.credit_ending} onChange={(event) => set({ credit_ending: event.target.value as LyricBuildChoices['credit_ending'] })} className="mt-1">
           <option value="still">{t('Names stay in the middle')}</option><option value="rolling">{t('Names roll up')}</option></KanaaSelect></label>

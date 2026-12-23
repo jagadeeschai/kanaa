@@ -457,10 +457,9 @@ def _two_lines(text: str) -> str:
     return text[:cut] + '\n' + text[cut + 1:]
 
 
-def house_style(timeline: dict, title: str, poet: str | None) -> None:
+def house_style(timeline: dict) -> None:
     """Restyles a built lyric video in the owner's house style: lyrics on two answering layers that glide out from the
-    centre with particle entrances; the song's title card (credits come from credit_package.py); a different touch on each
-    scene and a long fade on the last; the song fading out."""
+    centre with particle entrances; a different touch on each scene and a long fade on the last; the song fading out."""
     layers = timeline['layers']
     lyric_layer = next((layer for layer in layers if layer['kind'] == 'text' and any(item['id'].startswith('lyric-line-') for item in layer['items'])), None)
     if lyric_layer is None:
@@ -482,16 +481,7 @@ def house_style(timeline: dict, title: str, poet: str | None) -> None:
         layer['style'] = {key: value for key, value in HOUSE_LINE.items() if value is not None}
     if answer['items']:
         layers.insert(layers.index(lyric_layer) + 1, answer)
-    song_start = lines[0]['start'] if lines else 0
-    end = max((item['start'] + length_of(item) for layer in layers for item in layer['items'] if 'start' in item), default=song_start)
-    # The title card, red at the bottom right, for the ten seconds before the first line.
-    card_start = max(0.0, song_start - 10.6)
-    card = {'id': 'house-title', 'start': round(card_start, 3), 'length': round(max(2.0, song_start - card_start - 0.05), 3), 'text': title, 'design': 'overlap',
-            'font': 'Futura', 'tamil_font': 'Baloo Thambi 2', 'style': 'shadow', 'position': 'center', 'color': '#ef4444', 'size': 34,
-            'enter': {'preset': 'particle-form', 'duration': 0.5}, 'exit': {'preset': 'particle-form', 'duration': 0.4},
-            'transform': {'x': 0.62, 'y': 0.9, 'scale': 1, 'opacity': 1, 'rotation': 0}}
-    layers.append({'id': 'house-title-card', 'kind': 'text', 'name': 'Title', 'items': [card]})
-    # No lower third for the whole song: labels show credits a few times instead (credit_package.py's ticker).
+    # No title of its own: the film credits (film_credits.py) say the song's name straight after the record label.
     # A different touch on each scene; the last one leaves slowly.
     main = layers[0]
     scenes = [clip for clip in main['items'] if clip['id'].startswith('lyric-scene-')]

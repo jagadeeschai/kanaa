@@ -1,5 +1,5 @@
 /**
- * Credits the way films and music videos set them, as templates: names one at a time over the opening, one small block
+ * Credits the way films and music videos set them, as templates: the song and its makers over the opening, one small block
  * in the corner while nobody sings, and an ending over the darkened scene, still or rolling, with people's photos or
  * line drawings, or one picture beside the names.
  *
@@ -21,7 +21,7 @@ export type CreditKind = 'opening' | 'corner' | 'ending' | 'rolling' | 'people' 
 export type ReadyPicture = { media_id: number; width: number; height: number };
 
 export const CREDIT_TEMPLATES: { id: CreditKind; label: string; tip: string; needs?: 'people' | 'picture' }[] = [
-  { id: 'opening', label: 'Opening names', tip: 'One name at a time, low on the picture, before the singing starts.' },
+  { id: 'opening', label: 'Opening credits', tip: 'The song and who made it, right after your record label and before the singing.' },
   { id: 'corner', label: 'Corner credit', tip: 'A small block at the lower left, once, while nobody sings.' },
   { id: 'ending', label: 'Film ending', tip: 'The scene goes dark and soft, and the names stay in the middle.' },
   { id: 'rolling', label: 'Rolling ending', tip: 'The names roll slowly up the darkened scene. Best for a long list.' },
@@ -167,8 +167,35 @@ export function creditTimes(timeline: Timeline): CreditTimes {
 
 // ---- The templates -------------------------------------------------------------------------------------------------
 
-export function addOpening(timeline: Timeline, details: CreditDetails, [start, finish]: [number, number]): Timeline {
-  const { roles } = clean(details);
+/** Where the person is across a picture (`x`, 0 to 1, as focus_service gives it), so words can stand on the other side. */
+export type Focus = { x: number | null };
+const OPENING_MOST = 8, ROLE_SECONDS = 2;
+
+/** The picture the opening credits stand on: the first after the record label's intro. */
+export const openingPicture = (timeline: Timeline): Clip | undefined => mainLayer(timeline).items.find((clip) => !/^(brand-intro|signature)/.test(clip.id));
+
+/** Something other than the credits already says the song's name before then: a signature card, or a person's own title. */
+const titled = (timeline: Timeline, start: number) => mainLayer(timeline).items.some((clip) => clip.id.startsWith('signature'))
+  || timeline.layers.some((layer) => layer.kind === 'text' && !layer.hidden && !layer.id.startsWith(LAYER) && layer.items.some((item) => !isCredit(item.id) && item.start < start));
+
+/** The song's name in gold over its makers, as one block on the clear side of the picture, straight after the record label. */
+function openingCard(timeline: Timeline, details: CreditDetails, start: number, latest: number, focus?: Focus | null): Timeline {
+  const { title, roles } = clean(details), { format } = timeline, picture = openingPicture(timeline);
+  // A lyric video's own opening picture is darkened for the credits: they leave with it, before the song's first scene.
+  const own = picture?.id === 'credit-opening-bg' && picture.start + clipLength(picture) - start >= 2.6 ? picture.start + clipLength(picture) : Infinity;
+  const length = Math.min(latest, own, start + OPENING_MOST) - start;
+  const text = [title, ...roles.slice(0, Math.max(1, Math.min(3, Math.floor(length / ROLE_SECONDS)))).map(credit)].filter(Boolean).join('\n\n');
+  const wide = format.width > format.height * 1.2;
+  const at = picture && focus?.x != null ? (picture.transform?.x ?? 0.5) + (focus.x - 0.5) * (picture.transform?.scale ?? 1) : null;
+  const place = !wide ? { x: 0.5, y: 0.7 } : at === null ? { x: 0.5, y: 0.5 } : { x: at > 0.5 ? 0.255 : 0.745, y: 0.5 };
+  return layWords(timeline, words({ id: 'credit-open-1', start, length, text, size: sizeFor(text, format, 42, wide ? 0.6 : 0.45, wide && at !== null ? 0.43 : 0.86), style: own === Infinity ? 'shadow' : 'plain',
+    enter: fade(Math.min(0.7, length / 4)), exit: fade(Math.min(0.5, length / 4)), transform: { ...place, scale: 1, opacity: 1, rotation: 0 } }));
+}
+
+export function addOpening(timeline: Timeline, details: CreditDetails, [start, finish]: [number, number], focus?: Focus | null): Timeline {
+  const { title, roles } = clean(details);
+  if (title && !titled(timeline, start)) return openingCard(timeline, details, start, finish, focus);
+  // The name is said already: the makers follow it, one at a time, low on the picture.
   const shown = roles.slice(0, Math.max(1, Math.floor((finish - start) / 2.6)));
   const slot = Math.min(4.2, (finish - start) / Math.max(1, shown.length));
   return shown.reduce((next, role, n) => layWords(next, words({ id: `credit-open-${n + 1}`, start: start + slot * n, length: slot - 0.15, ...alone(role, sizeFor(credit(role), timeline.format, 46, 0.3)),
@@ -315,19 +342,19 @@ export function removeCredits(timeline: Timeline, ids?: RegExp): Timeline {
 const KIND_IDS: Record<'opening' | 'corner' | 'ending' | 'rolling', RegExp> = { opening: /^credit-open/, corner: /^credit-(corner|ticker|song-lower)/, ending: /^credit-(end|roll|portrait)/, rolling: /^credit-(end|roll|portrait)/ };
 
 /** One of the timed kinds put in its place, instead of the one that was there. Null when there is no room for it. */
-export function placeCredits(timeline: Timeline, kind: 'opening' | 'corner' | 'ending' | 'rolling', details: CreditDetails, pictures?: Map<number, ReadyPicture>): Timeline | null {
+export function placeCredits(timeline: Timeline, kind: 'opening' | 'corner' | 'ending' | 'rolling', details: CreditDetails, pictures?: Map<number, ReadyPicture>, focus?: Focus | null): Timeline | null {
   const bare = removeCredits(timeline, KIND_IDS[kind]), times = creditTimes(bare);
-  if (kind === 'opening') return times.opening && addOpening(bare, details, times.opening);
+  if (kind === 'opening') return times.opening && addOpening(bare, details, times.opening, focus);
   if (kind === 'corner') return times.corner && addCorner(bare, details, times.corner);
   return times.ending && addEnding(bare, details, times.ending, { rolling: kind === 'rolling', pictures });
 }
 
 export type WholeCredits = { timeline: Timeline; shown: CreditTimes };
-/** Every part the video has room for: names over the opening, one corner credit, the ending. Older credits go. */
-export function filmCredits(timeline: Timeline, details: CreditDetails, options: { rolling?: boolean; opening?: boolean; pictures?: Map<number, ReadyPicture> } = {}): WholeCredits {
+/** Every part the video has room for: the song and its makers over the opening, one corner credit, the ending. Older credits go. */
+export function filmCredits(timeline: Timeline, details: CreditDetails, options: { rolling?: boolean; opening?: boolean; pictures?: Map<number, ReadyPicture>; focus?: Focus | null } = {}): WholeCredits {
   let next = removeCredits(timeline);
   const times = creditTimes(next), shown = { ...times, opening: options.opening === false ? null : times.opening };
-  if (shown.opening) next = addOpening(next, details, shown.opening);
+  if (shown.opening) next = addOpening(next, details, shown.opening, options.focus);
   if (shown.corner) next = addCorner(next, details, shown.corner);
   if (shown.ending) next = addEnding(next, details, shown.ending, options);
   return { timeline: next, shown };
