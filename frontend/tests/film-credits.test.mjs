@@ -116,6 +116,14 @@ test('the opening follows the record label: the song’s name over its makers, o
   assert.equal(made({ x: 0.7 }).transform.x, 0.255); assert.equal(made(null).transform.x, 0.5);
   const tall = byId(filmCredits(song([], { width: 1080, height: 1920, fps: 30 }), details, { focus: { x: 0.4 } }).timeline, 'credit-open-1');
   assert.deepEqual([tall.transform.x, tall.transform.y, tall.text.split('\n\n').length], [0.5, 0.7, 4]);
+  // On a tall frame: under the person's feet, smaller if it must be, and never as low as an app's own buttons.
+  const phone = (focus) => { const film = song([], { width: 1080, height: 1920, fps: 30 }); film.layers[0].items.find((clip) => !clip.id.startsWith('brand-intro')).transform = { x: 0.5, y: 0.5, scale: 2.6 }; return byId(filmCredits(film, details, { focus }).timeline, 'credit-open-1'); };
+  const wide = { x: 0.45, width: 1536, height: 1024 }, feet = (y) => 0.5 + (y - 0.5) * (1024 * (1080 / 1536) / 1920) * 2.6;
+  const below = phone({ ...wide, people: [[0.4, 0.2, 0.5, 0.62]], face_boxes: [] });
+  assert.ok(below.transform.y > 0.7 && below.size < tall.size, 'lower and a little smaller'); assert.ok(below.size >= tall.size * 0.62); assert.equal(below.text.split('\n\n').length, 3, 'two makers clear of them, not three across them');
+  assert.ok(feet(0.62) < below.transform.y - 0.05);
+  const face = phone({ ...wide, people: [[0, 0, 1, 1]], face_boxes: [[0.3, 0.2, 0.7, 0.72]] });
+  assert.ok(face.transform.y >= 0.7 && face.size === tall.size, 'a face that fills the frame: full size, as low as it may');
   // A title already there says the name: the makers follow it one at a time.
   const own = [{ id: 'mine', kind: 'text', items: [{ ...old('my-title', 5.6, 2, 'பாடல்') }] }];
   assert.equal(byId(placeCredits(song(own), 'opening', details), 'credit-open-1').text, 'Lyrics\nபட்டுக்கோட்டை கல்யாணசுந்தரம்');

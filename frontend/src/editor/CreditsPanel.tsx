@@ -79,7 +79,7 @@ export function CreditsPanel({ pictures, projectName }: { pictures: Photo[]; pro
   /** Where the person is in the opening picture, so the words stand beside them; in the middle when it can't be told. */
   const focus = async () => {
     const clip = openingPicture(timeline);
-    try { return clip ? await getFocus(clip.media_id, clip.in + 1) : null; } catch { return null; }
+    try { return clip ? await getFocus(clip.media_id, clip.in + 1, true) : null; } catch { return null; }
   };
   const whole = () => work(async () => {
     const made = filmCredits(timeline, details, { rolling, focus: await focus(), pictures: await cameos(named, drawing, addMedia) });

@@ -79,8 +79,8 @@ def subject_point(bgr: np.ndarray) -> Optional[tuple[float, float]]:
     return clamp(float((weights * xs).sum()) / total / width), clamp(float((weights * ys).sum()) / total / height)
 
 
-def whole_people(bgr: np.ndarray) -> list[tuple[Box, float]]:
-    """Each figure's box, with where to aim at as its y. Empty where Vision is not here (another system) or fails."""
+def figures(bgr: np.ndarray) -> list[tuple[float, float, float, float]]:
+    """Each whole figure's box: left, top, width, height, and how sure. Empty where Vision is not here (another system) or fails."""
     try:
         from app.services.cutout_service import helper
         with tempfile.TemporaryDirectory() as folder:
@@ -91,7 +91,33 @@ def whole_people(bgr: np.ndarray) -> list[tuple[Box, float]]:
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
         logger.warning('Could not look for whole people: %s', exc)
         return []
-    return [((x + w / 2, y + h * HEAD_AND_CHEST, w, h), sure) for x, y, w, h, sure in found if sure >= LEAST_SURE]
+    return [tuple(figure) for figure in found if figure[4] >= LEAST_SURE]
+
+
+def whole_people(bgr: np.ndarray) -> list[tuple[Box, float]]:
+    """Each figure's box, with where to aim at as its y."""
+    return [((x + w / 2, y + h * HEAD_AND_CHEST, w, h), sure) for x, y, w, h, sure in figures(bgr)]
+
+
+def find_people(path: Path, media_type: str, width: int, height: int, at: float = 0.0, faces_too: bool = True,
+                detector_factory: Callable[[tuple[int, int]], Callable[[np.ndarray], list[tuple[Box, float]]]] | None = None,
+                bodies: Callable[[np.ndarray], list[tuple[float, float, float, float, float]]] | None = None) -> dict:
+    """How much of the picture people take, so words can stand clear of them: `people` and `face_boxes`, each
+    [left, top, right, bottom] as shares of the picture. A face with no figure found round it gets a head and shoulders."""
+    shares = lambda x0, y0, x1, y1: [round(min(1.0, max(0.0, value)), 4) for value in (x0, y0, x1, y1)]
+    size = work_size(width, height)
+    shrink = min(1, BODY_LONG_SIDE / max(width, height))
+    larger = picture(path, media_type, at, tuple(max(2, round(side * shrink) // 2 * 2) for side in (width, height)))
+    seen = [(x - w / 2, y - h / 2, x + w / 2, y + h / 2) for (x, y, w, h), _ in ((detector_factory or yunet)(size)(picture(path, media_type, at, size)) if faces_too else [])]
+    biggest = max(((x1 - x0) * (y1 - y0) for x0, y0, x1, y1 in seen), default=0)
+    faces = [box for box in seen if (box[2] - box[0]) * (box[3] - box[1]) >= biggest * MIN_SHARE_OF_BIGGEST]
+    people = [(x, y, x + w, y + h) for x, y, w, h, _ in (bodies or figures)(larger)]
+    for x0, y0, x1, y1 in faces:
+        middle = ((x0 + x1) / 2, (y0 + y1) / 2)
+        if not any(a <= middle[0] <= c and b <= middle[1] <= d for a, b, c, d in people):
+            wide, tall = x1 - x0, y1 - y0
+            people.append((x0 - wide * 0.8, y0 - tall * 0.4, x1 + wide * 0.8, y1 + tall * 1.8))
+    return {'people': [shares(*box) for box in people], 'face_boxes': [shares(*box) for box in faces], 'width': width, 'height': height}
 
 
 def find_focus(path: Path, media_type: str, width: int, height: int, at: float = 0.0,
@@ -118,3 +144,8 @@ def find_focus(path: Path, media_type: str, width: int, height: int, at: float =
 def cached_focus(path: str, media_type: str, width: int, height: int, at: float, changed: float, faces_too: bool = True) -> dict:
     """`changed` (the file's modified time) keeps a replaced file from reusing an old answer."""
     return find_focus(Path(path), media_type, width, height, at, faces_too=faces_too)
+
+
+@lru_cache(maxsize=1024)
+def cached_people(path: str, media_type: str, width: int, height: int, at: float, changed: float, faces_too: bool = True) -> dict:
+    return find_people(Path(path), media_type, width, height, at, faces_too)

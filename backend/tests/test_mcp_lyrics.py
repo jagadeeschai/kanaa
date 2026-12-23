@@ -162,6 +162,7 @@ class IntoTheClear(unittest.TestCase):
         self.assertLess(keys[0]['v'], 0.5, 'starts behind the singer')
         self.assertGreater(keys[-1]['v'], 0.6, 'ends in the clear space to the right')
         self.assertIn('\n', long['text'], 'a long line splits onto two')
+        self.assertTrue(all(line['position'] == 'center' for line in lines), 'its height is the line\'s own middle, or it falls off the bottom')
         cover = next(l for l in t['layers'] if l.get('name') == 'Person')['items']
         self.assertEqual(len(cover), len(lines))
         self.assertTrue(all(c['out'] - c['in'] <= lyrics.COVER_SECONDS + 1e-6 for c in cover), 'people cover a line only while it moves clear')

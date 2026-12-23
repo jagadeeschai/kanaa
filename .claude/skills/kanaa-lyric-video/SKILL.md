@@ -47,6 +47,7 @@ Examples that worked:
 - `lyric_motion`:
   - **`into_clear` (default; use it)**: each line starts behind the person nearest the clear space and glides into that space within 1.6 s, then nothing covers it; long lines split onto two. People are found with Apple Vision in each picture. This is what the owner asked for.
   - `plain`: lines just fade in and out over the pictures. Use when the owner asks for simple.
+  - With `plain` or `house_style`, every line is placed clear of the people on screen while it is sung, and a tall (portrait) video's lines are larger, above the lowest fifth where Shorts and Reels put their buttons. Still look: a face that fills the frame can't be avoided altogether.
   - `in_scene`: people cover the lyrics the whole time. **The owner rejected this as unreadable**; do not use it unless asked.
 - `three_d`: a 3D camera glide on each picture. Off by default, and not with `into_clear`. The owner asked for simple; ask before using it.
 - `living` (on by default, with `lyric_motion` plain): every shot becomes a living picture, a real camera move through the scene, stronger in the chorus. About 15 s a new picture and a few seconds a shot, free, on this Mac. It takes the place of `night_sky` and `lamp_glow`; pass `living: false` when the twinkling sky or flickering lamps matter more. The result's `living` says how many shots it made and how many kept their zoom.

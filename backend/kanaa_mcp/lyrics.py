@@ -268,7 +268,6 @@ BAND = (0.62, 0.86)  # Where the lyric lines sit, as shares of the picture's hei
 LINE_Y = 0.74
 GLIDE = (0.4, 1.6)  # Seconds into the line: it waits behind them, then is clear by the second time.
 COVER_SECONDS = 1.9  # People pass in front only until the line has moved clear; after that nothing covers it.
-CHAR_WIDTH = 0.97  # A Tamil or English letter's width, in units of the text size, measured on Kanaa's titles.
 
 
 def spaces(mask, band: tuple[float, float] = BAND, min_share: float = 0.05) -> dict:
@@ -290,27 +289,12 @@ def spaces(mask, band: tuple[float, float] = BAND, min_share: float = 0.05) -> d
     return {'people': [span for span in people if span[1] - span[0] > 0.02], 'clear': [round(clear[0], 4), round(clear[1], 4)]}
 
 
-def fit_text(text: str, size: int, room: float, frame_width: int) -> tuple[str, int]:
-    """The line, split onto two at the space nearest its middle when it is wider than `room` (share of the frame), and a
-    smaller size when even that does not fit."""
-    width = lambda words, at: len(words) * at * CHAR_WIDTH / 1920  # Title sizes are in 1080p pixels.
-    if width(text, size) <= room or ' ' not in text.strip():
-        lines = [text]
-    else:
-        middle = len(text) / 2
-        cut = min((i for i, ch in enumerate(text) if ch == ' '), key=lambda i: abs(i - middle))
-        lines = [text[:cut].strip(), text[cut + 1:].strip()]
-    longest = max(len(line) for line in lines)
-    while size > 26 and longest * size * CHAR_WIDTH / 1920 > room:
-        size -= 2
-    return '\n'.join(lines), size
-
-
 def into_clear(timeline: dict, scenes: dict[str, dict], still: dict[str, int]) -> None:
     """Moves each lyric line from behind the person nearest the clear space into that space, per scene.
     scenes: main-track clip id -> spaces() of its picture (source shares) plus its "size" [width, height]; still: clip id -> its still video's media id
     (the same picture as a video, so Kanaa can cut the people out of it). The scene clips are set to fill the frame and
     hold still, so where the people are on the frame is exactly where they are in the picture."""
+    from kanaa_mcp import clear_words
     fmt = timeline['format']
     main = timeline['layers'][0]['items']
     clips = {clip['id']: clip for clip in main if clip['id'] in scenes}
@@ -337,9 +321,10 @@ def into_clear(timeline: dict, scenes: dict[str, dict], still: dict[str, int]) -
             to_frame = lambda sx: 0.5 + (sx - 0.5) * scale_x
             left, right = to_frame(space['clear'][0]), to_frame(space['clear'][1])
             left, right = max(left, 0.04), min(right, 0.96)
-            text, size = fit_text(line['text'], line['size'], (right - left) * 0.92, fmt['width'])
+            line.setdefault('transform', {'x': 0.5, 'y': 0.5, 'scale': 1, 'opacity': 1, 'rotation': 0})
+            clear_words.enlarge(line, fmt, room=min(clear_words.ROW, (right - left) * 0.92))
             end_x = round((left + right) / 2, 4)
-            line.update(text=text, size=size, enter={'preset': 'fade', 'duration': 0.3}, exit={'preset': 'fade', 'duration': round(min(0.4, line['length'] / 5), 2)})
+            line.update(position='center', enter={'preset': 'fade', 'duration': 0.3}, exit={'preset': 'fade', 'duration': round(min(0.4, line['length'] / 5), 2)})
             line.pop('depth', None)
             people = [[to_frame(a), to_frame(b)] for a, b in space['people']]
             if not people:

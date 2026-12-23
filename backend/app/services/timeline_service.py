@@ -822,7 +822,7 @@ def credit_lines(item: Text, title_size: float, line, chosen: dict) -> list[str]
 # (share of the title's size, softness 0 solid .. 255 clear, letter spacing at size 720 wide)
 FILM_FAMILY, FILM_LATIN = 'Pavanam', 0.8
 FILM_LAYOUTS = {
-    'film': {'title': (1.0, 0x00, 0), 'label': (0.38, 0x28, 7), 'name': (0.62, 0x00, 0), 'small': (0.33, 0x20, 1), 'gap': (0.62, 0xFF, 0), 'air': (0.12, 0xFF, 0)},
+    'film': {'title': (1.0, 0x00, 0), 'label': (0.42, 0x00, 7), 'name': (0.62, 0x00, 0), 'small': (0.33, 0x20, 1), 'gap': (0.62, 0xFF, 0), 'air': (0.12, 0xFF, 0)},
     'corner': {'title': (1.0, 0x00, 0), 'name': (0.66, 0x10, 0), 'small': (0.5, 0x40, 1), 'gap': (0.3, 0xFF, 0), 'air': (0.16, 0xFF, 0)},
 }
 

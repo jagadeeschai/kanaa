@@ -32,10 +32,12 @@ def opening_focus(api, timeline: dict) -> dict | None:
     if clip is None:
         return None
     try:
-        x = api.get(f"/photos/{int(clip['media_id'])}/focus?at={clip.get('in', 0) + 1:.2f}").get('x')
+        found = api.get(f"/photos/{int(clip['media_id'])}/focus?at={clip.get('in', 0) + 1:.2f}&people=true")
+        x = found.get('x')
+        boxes = {key: found[key] for key in ('people', 'face_boxes', 'width', 'height') if isinstance(found.get(key), (list, int, float))}
     except Exception:  # Only a nicer place for the words: never a reason to fail the credits.
         return None
-    return {'x': float(x)} if isinstance(x, (int, float)) else None
+    return {**boxes, 'x': float(x)} if isinstance(x, (int, float)) else None
 
 
 def dress(api, timeline: dict, title: str, roles: list[dict], rights: str = '', *, kind: str = 'whole', rolling: bool = False, drawings: bool = False,

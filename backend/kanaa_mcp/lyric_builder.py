@@ -29,7 +29,7 @@ def build_lyric_video(api, media, list_media, timeline_of, save, look_up, intro_
     - lyric_motion: into_clear (default): each line starts behind the person nearest the clear space and glides into
       it within 1.6 s, then nothing covers it; long lines split onto two. People are found with Apple Vision in each
       picture, and the pictures fill the frame and hold still so the space stays where it was measured.
-      plain: lines simply fade in and out. in_scene: what stands up in a 3D picture covers the lyrics the whole time
+      plain: lines simply fade in and out, each on the clear side of the picture (clear_words.py), larger on a tall video. in_scene: what stands up in a 3D picture covers the lyrics the whole time
       (the owner found this hides the words; use only if asked).
     - three_d: each picture becomes a 3D camera glide (push, pull, drift, sweep, crane and more, never the same twice in a row). Not with into_clear.
     - look: lyric entrances and light overlays. energetic (blast, prism, chromatic...; sun rays, flares), romantic
@@ -82,11 +82,11 @@ def build_lyric_video(api, media, list_media, timeline_of, save, look_up, intro_
         for index, scene in enumerate(scenes):
             seconds = (starts[index + 1] if index + 1 < len(scenes) else song_seconds) - starts[index]
             picture = media(int(scene['media_id']))
-            name = f"{Path(picture['filename']).stem} still {mark(Path(picture['absolute_path']))}.mp4"
+            still_name = f"{Path(picture['filename']).stem} still {mark(Path(picture['absolute_path']))}.mp4"
             # A still clip made before for this picture, long enough, is used again rather than made twice.
-            video = next((item for item in list_media(kind='video', query=name, limit=20) if item.get('filename') == name and float(item.get('duration') or 0) >= seconds + 0.3), None)
+            video = next((item for item in list_media(kind='video', query=still_name, limit=20) if item.get('filename') == still_name and float(item.get('duration') or 0) >= seconds + 0.3), None)
             with tempfile.TemporaryDirectory() as folder:
-                clip = Path(folder) / name
+                clip = Path(folder) / still_name
                 made = None if video else subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-loop', '1', '-i', picture['absolute_path'], '-t', f'{seconds + 0.5:.2f}', '-r', '30',
                                        '-vf', 'scale=1920:-2,format=yuv420p', '-c:v', 'libx264', '-crf', '16', str(clip)], capture_output=True, text=True)
                 if made and made.returncode:
@@ -251,6 +251,10 @@ def build_lyric_video(api, media, list_media, timeline_of, save, look_up, intro_
         lines = [item for layer in timeline['layers'] if layer['kind'] == 'text' for item in layer['items'] if item['id'].startswith('lyric-line')]
         lived = living_shots.add(timeline, lambda shown: media(shown).get('media_type') == 'image', alive, scene_motion.chorus_spans(lines),
                                  lambda done, total: progress('Bringing the pictures to life', 10 + 85 * done // max(1, total)))
+    if lyric_motion == 'plain' or house_style:  # The other two ways place each line about the people themselves.
+        from kanaa_mcp import clear_words
+        progress('Placing the words clear of people', 95)
+        clear_words.place(timeline, clear_words.finder(api))
     made_skies: list[int] = []
     if (night_sky or lamp_glow) and not three_d and not lived['shots']:  # A 3D picture moves within itself; a flat sky would slide off it.
         from kanaa_mcp import picture_lights

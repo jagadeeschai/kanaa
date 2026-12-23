@@ -38,7 +38,7 @@ const fade = (seconds: number) => ({ preset: 'fade' as const, duration: seconds 
 const end = (item: { start: number; length: number }) => item.start + item.length;
 
 // As FILM_LAYOUTS in timeline_service.py: each part's share of the title's size.
-const SHARE = { title: 1, label: 0.38, name: 0.62, small: 0.33, gap: 0.62, air: 0.12 };
+const SHARE = { title: 1, label: 0.42, name: 0.62, small: 0.33, gap: 0.62, air: 0.12 };
 const TAMIL_LINE = 1.24, LATIN_LINE = 1.215;  // A line's height, in its own size (lyric_font_for's scales, and FILM_LATIN).
 const LETTER = 0.00072;  // About a letter's width at size 1, as a share of the frame's width.
 const isTamil = (text: string) => /[\u0b80-\u0bff]/.test(text);
@@ -167,9 +167,39 @@ export function creditTimes(timeline: Timeline): CreditTimes {
 
 // ---- The templates -------------------------------------------------------------------------------------------------
 
-/** Where the person is across a picture (`x`, 0 to 1, as focus_service gives it), so words can stand on the other side. */
-export type Focus = { x: number | null };
+/** Where the person is across a picture (`x`, 0 to 1, as focus_service gives it), so words can stand on the other side.
+ *  With each person's and face's box ([left, top, right, bottom], shares of the picture), they can also stand below them. */
+export type Focus = { x: number | null; people?: number[][]; face_boxes?: number[][]; width?: number; height?: number };
 const OPENING_MOST = 8, ROLE_SECONDS = 2;
+// On a tall video the credits stay between these: Shorts and Reels lay their own words and buttons over the bottom.
+const TALL_TOP = 0.1, TALL_BOTTOM = 0.84, TALL_MIDDLE = 0.7, AIR = 0.02;
+const SMALLEST = 0.62;  // Of their full size, before they would rather cross someone's feet.
+
+/** The highest and lowest these boxes of the picture reach on the frame, over the clip's whole move. */
+function reach(boxes: number[][], clip: Clip, focus: Focus, format: Format): [number, number] {
+  const fit = Math.min(format.width / focus.width!, format.height / focus.height!), down = (focus.height! * fit) / format.height;
+  const keys = clip.transform?.keyframes ?? {}, ends = (name: 'y' | 'scale', rest: number) => { const all = keys[name]; return all?.length ? [all[0].v, all[all.length - 1].v] : [rest, rest]; };
+  const ys = ends('y', clip.transform?.y ?? 0.5), scales = ends('scale', clip.transform?.scale ?? 1);
+  const all = boxes.flatMap((box) => [0, 1].map((n) => [ys[n] + (box[1] - 0.5) * down * scales[n], ys[n] + (box[3] - 0.5) * down * scales[n]]));
+  return [Math.min(...all.map(([top]) => top)), Math.max(...all.map(([, bottom]) => bottom))];
+}
+
+/** On a tall frame: below the person, or above them, a little smaller if it must be. When a person fills the frame,
+ *  clear of their face at least. */
+function tallPlace(text: string, format: Format, picture?: Clip, focus?: Focus | null): { y: number; size: number; clear: boolean } {
+  const full = sizeFor(text, format, 42, 0.45, 0.86);
+  if (picture && focus?.width && focus.height) for (const boxes of [focus.people ?? [], focus.face_boxes ?? []]) {
+    if (!boxes.length) continue;
+    const [top, bottom] = reach(boxes, picture, focus, format);
+    for (const [from, to] of [[Math.max(TALL_TOP, bottom + AIR), TALL_BOTTOM], [TALL_TOP, Math.min(TALL_BOTTOM, top - AIR)]]) {
+      const size = to - from > 0.05 ? Math.min(full, sizeFor(text, format, 42, to - from, 0.86)) : 0, half = heightShare(text, size, format) / 2;
+      if (size >= full * SMALLEST && half * 2 <= to - from + 1e-6) return { clear: boxes === focus.people, size, y: round(Math.min(to - half, Math.max(from + half, TALL_MIDDLE))) };
+    }
+  }
+  // Nowhere clear: as low as it may stand, so it crosses a chin or feet rather than eyes. With nobody there, its own place.
+  const anyone = Boolean(focus?.people?.length || focus?.face_boxes?.length);
+  return { clear: !anyone, size: full, y: anyone ? round(Math.max(TALL_MIDDLE, TALL_BOTTOM - heightShare(text, full, format) / 2)) : TALL_MIDDLE };
+}
 
 /** The picture the opening credits stand on: the first after the record label's intro. */
 export const openingPicture = (timeline: Timeline): Clip | undefined => mainLayer(timeline).items.find((clip) => !/^(brand-intro|signature)/.test(clip.id));
@@ -184,11 +214,14 @@ function openingCard(timeline: Timeline, details: CreditDetails, start: number, 
   // A lyric video's own opening picture is darkened for the credits: they leave with it, before the song's first scene.
   const own = picture?.id === 'credit-opening-bg' && picture.start + clipLength(picture) - start >= 2.6 ? picture.start + clipLength(picture) : Infinity;
   const length = Math.min(latest, own, start + OPENING_MOST) - start;
-  const text = [title, ...roles.slice(0, Math.max(1, Math.min(3, Math.floor(length / ROLE_SECONDS)))).map(credit)].filter(Boolean).join('\n\n');
+  const most = Math.max(1, Math.min(3, Math.floor(length / ROLE_SECONDS))), saying = (count: number) => [title, ...roles.slice(0, count).map(credit)].filter(Boolean).join('\n\n');
   const wide = format.width > format.height * 1.2;
   const at = picture && focus?.x != null ? (picture.transform?.x ?? 0.5) + (focus.x - 0.5) * (picture.transform?.scale ?? 1) : null;
-  const place = !wide ? { x: 0.5, y: 0.7 } : at === null ? { x: 0.5, y: 0.5 } : { x: at > 0.5 ? 0.255 : 0.745, y: 0.5 };
-  return layWords(timeline, words({ id: 'credit-open-1', start, length, text, size: sizeFor(text, format, 42, wide ? 0.6 : 0.45, wide && at !== null ? 0.43 : 0.86), style: own === Infinity ? 'shadow' : 'plain',
+  // Two makers clear of the person before three across them: everyone is named at the end.
+  const count = !wide && most > 2 && !tallPlace(saying(most), format, picture, focus).clear && tallPlace(saying(2), format, picture, focus).clear ? 2 : most;
+  const text = saying(count), tall = wide ? null : tallPlace(text, format, picture, focus);
+  const place = tall ? { x: 0.5, y: tall.y } : at === null ? { x: 0.5, y: 0.5 } : { x: at > 0.5 ? 0.255 : 0.745, y: 0.5 };
+  return layWords(timeline, words({ id: 'credit-open-1', start, length, text, size: tall?.size ?? sizeFor(text, format, 42, 0.6, at !== null ? 0.43 : 0.86), style: 'shadow',
     enter: fade(Math.min(0.7, length / 4)), exit: fade(Math.min(0.5, length / 4)), transform: { ...place, scale: 1, opacity: 1, rotation: 0 } }));
 }
 

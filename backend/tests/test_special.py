@@ -62,6 +62,16 @@ class Focus(unittest.TestCase):
         self.assertAlmostEqual(result['x'], 840 / 1200, delta=0.05)
         self.assertAlmostEqual(result['y'], 320 / 800, delta=0.05)
 
+    def test_people_and_faces_come_as_boxes_and_a_lone_face_gets_shoulders(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'photo.png'
+            Image.new('RGB', (1200, 800), (90, 120, 200)).save(path)
+            faces = lambda size: lambda picture: [((0.25, 0.3, 0.1, 0.1), 0.9), ((0.7, 0.3, 0.1, 0.1), 0.9), ((0.5, 0.1, 0.01, 0.01), 0.9)]
+            found = focus_service.find_people(path, 'image', 1200, 800, detector_factory=faces, bodies=lambda picture: [(0.2, 0.2, 0.15, 0.7, 0.8)])
+        self.assertEqual(found['face_boxes'], [[0.2, 0.25, 0.3, 0.35], [0.65, 0.25, 0.75, 0.35]], 'a tiny face far off is left out')
+        self.assertEqual(found['people'], [[0.2, 0.2, 0.35, 0.9], [0.57, 0.21, 0.83, 0.53]])
+        self.assertEqual((found['width'], found['height']), (1200, 800))
+
     def test_a_figure_without_a_face_comes_before_what_stands_out(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'scene.png'
@@ -255,6 +265,8 @@ class Api(unittest.TestCase):
         media = self.client.post('/api/media', files={'file': ('photo.png', stream.read_bytes(), 'image/png')}).json()
         with patch('urllib.request.urlopen', side_effect=AssertionError('no downloads')):
             found = self.client.get(f"/api/photos/{media['id']}/focus").json()
+            self.assertNotIn('people', found)
+            self.assertIsInstance(self.client.get(f"/api/photos/{media['id']}/focus?people=true").json()['people'], list)
         self.assertEqual(found, {'x': None, 'y': None, 'faces': 0, 'kind': None, 'model': False})
 
     def test_scenes_are_found_as_a_job(self):
