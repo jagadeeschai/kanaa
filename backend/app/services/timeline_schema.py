@@ -864,7 +864,7 @@ class Text(Strict):
     graphic: Optional[ExplainerGraphic] = None
     karaoke: Optional[Karaoke] = None
     # credits: one title holds a whole credit block; each line is styled by what it is (title_credits in timeline_service).
-    layout: Optional[Literal['credits']] = None
+    layout: Optional[Literal['credits', 'film', 'corner']] = None  # A block of credits in one title: timeline_service.credit_lines and film_lines.
     # Template looks. A title using none of these is drawn exactly as before.
     subtitle: Optional[str] = Field(default=None, max_length=200)
     subtitle_size: Optional[int] = Field(default=None, ge=10, le=100)  # Defaults to just over half the title's size.

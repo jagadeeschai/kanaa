@@ -26,7 +26,7 @@ const normal = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s
  * dim next lines of the Two lines layout (lyric-layouts.ts). */
 export function lyricLines(timeline: Timeline): TextItem[] {
   return textLayers(timeline).filter((layer) => !layer.hidden && layer.id !== 'lyric-next-lines').flatMap((layer) => layer.items)
-    .filter((item) => !CREDITS.has(item.id) && !item.graphic && !item.design && normal(item.text).length > 0)
+    .filter((item) => !CREDITS.has(item.id) && !item.graphic && !item.design && !item.layout && normal(item.text).length > 0)
     .sort((a, b) => a.start - b.start);
 }
 

@@ -9,15 +9,16 @@ import { LANGUAGES } from "../../Words";
 import type { EditorLeftRailBindings } from '../EditorLeftRail';
 import { GraphicsSection } from './GraphicsSection';
 import SourcesPanel from '../../SourcesPanel';
+import { CreditsPanel } from '../../CreditsPanel';
 import LyricLayoutPanel from '../../LyricLayoutPanel';
 import { lyricLines } from '../../../timeline/song-sections';
 import { SubTabs, useSubTab } from './SubTabs';
 
 export function TextTabSection1() {
-  const { leftTab, draggableAs, addTitle, thumbs, myStyles, forgetStyle, layout, captionsWaiting, wordJob, total, makeCaptions, timeline, language, setLanguage, captionWords, setCaptionWords, clearing, keepClearOfFaces, clearNote } = useEditorPanel<EditorLeftRailBindings>('left');
-  // Four parts, so the tab isn't one long list: titles, captions, explainer graphics (with sources), and lyric layout (only with lyrics).
+  const { leftTab, draggableAs, addTitle, thumbs, myStyles, forgetStyle, layout, captionsWaiting, wordJob, total, makeCaptions, timeline, language, setLanguage, captionWords, setCaptionWords, clearing, keepClearOfFaces, clearNote, storyMedia, projectName } = useEditorPanel<EditorLeftRailBindings>('left');
+  // Its parts, so the tab isn't one long list: titles, captions, explainer graphics (with sources), film credits, and lyric layout (only with lyrics).
   const hasLyrics = Boolean(timeline && lyricLines(timeline).length >= 2);
-  const tabs = [{ id: 'titles' as const, label: 'Titles' }, { id: 'captions' as const, label: 'Captions' }, { id: 'graphics' as const, label: 'Graphics' }, ...(hasLyrics ? [{ id: 'lyrics' as const, label: 'Lyrics' }] : [])];
+  const tabs = [{ id: 'titles' as const, label: 'Titles' }, { id: 'captions' as const, label: 'Captions' }, { id: 'graphics' as const, label: 'Graphics' }, { id: 'credits' as const, label: 'Credits' }, ...(hasLyrics ? [{ id: 'lyrics' as const, label: 'Lyrics' }] : [])];
   const [part, choose] = useSubTab('text', tabs);
   return (<>{leftTab === 'text' && <>
           <SubTabs label="Text tools" tabs={tabs} part={part} onChoose={choose}/>
@@ -48,6 +49,7 @@ export function TextTabSection1() {
           <GraphicsSection/>
           <SourcesPanel/>
           </>}
+          {part === 'credits' && timeline && <CreditsPanel pictures={storyMedia.filter((item) => item.media_type === 'image' && !/\(credits (photo|drawing)\)/.test(item.filename))} projectName={projectName}/>}
           {part === 'lyrics' && <LyricLayoutPanel/>}
         </>}</>);
 }

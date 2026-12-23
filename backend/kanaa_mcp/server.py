@@ -648,6 +648,37 @@ def build_server(api: KanaaApi) -> MCPServer:
         return made
 
     @server.tool(annotations=CHANGES)
+    def add_credits(project_id: int, title: str, roles: list[dict], rights: str = '',
+                    kind: Literal['whole', 'opening', 'corner', 'ending', 'rolling', 'people', 'poster'] = 'whole', rolling: bool = False, drawings: bool = False,
+                    picture: int | None = None, at: float | None = None, seconds: float = 6) -> dict:
+        """Film-style credits, as the editor's Credits templates. roles: [{"label": "Lyrics", "name": "...", "picture": media id
+        or none}], most important first; only names you were given. rights: e.g. "℗ 2026 Name".
+        kind: whole replaces every older credit with names over the opening, one corner credit and an ending (rolling: the
+        names roll up), wherever the singing leaves room; opening, corner, ending and rolling place one of these; people
+        (up to three round pictures over their names) and poster (one `picture` beside the names) go at `at` for `seconds`.
+        drawings: pictures become line drawings. `shown` says when each part shows, or none where there was no room."""
+        from kanaa_mcp import film_credits
+        given = [{'label': str(role.get('label') or '')[:40], 'name': str(role.get('name') or '').strip()[:160], 'picture': role.get('picture')} for role in roles]
+        if not any(role['name'] for role in given):
+            raise ToolError('Give at least one name.')
+        if kind == 'people' and not any(role['picture'] for role in given):
+            raise ToolError('People needs a picture (a media id) for at least one person.')
+        if kind == 'poster' and picture is None:
+            raise ToolError('Poster needs `picture`, a media id.')
+        if kind in ('people', 'poster') and (at is None or at < 0 or not 2 <= seconds <= 60):
+            raise ToolError('Say when with `at`, for 2 to 60 seconds.')
+        whole = None
+        if kind == 'poster':
+            item = media(int(picture))
+            whole = film_credits.cameo(api, int(picture), True, 'whole') if drawings else {'media_id': int(picture), 'width': item['width'], 'height': item['height']}
+        before = timeline_of(project_id)
+        made = film_credits.dress(api, copy.deepcopy(before), title, given, rights, kind=kind, rolling=rolling, drawings=drawings, picture=whole, at=at, seconds=seconds, mark=uuid.uuid4().hex[:8])
+        if made['timeline'] is None or (kind == 'whole' and not any((made['shown'] or {}).values())):
+            raise ToolError('There is no moment free of singing long enough for these credits.')
+        save(project_id, before, made['timeline'], 'Added film credits')
+        return {'shown': made['shown']}
+
+    @server.tool(annotations=CHANGES)
     def virtual_background(project_id: int, clip_id: str, background_media_id: int) -> dict:
         """Puts the person in a main-track clip on a new background, as right-click > Virtual background does: the
         background takes the clip's place (same time, silent), the person moves to a layer just above, keyed out of their
@@ -1049,7 +1080,7 @@ def build_server(api: KanaaApi) -> MCPServer:
                           logo_media_id: int | None = None, brand_intro: bool = True, project_id: int | None = None, house_style: bool = False,
                           shots: bool = True, painted: bool = True, gentle: bool = True, karaoke: bool = False, night_sky: bool = True, lamp_glow: bool = True,
                           arranged_by: str | None = None, singers: str | None = None, song_details: bool = True, signature: str | None = None,
-                          living: bool = True) -> dict:
+                          living: bool = True, credit_ending: Literal['still', 'rolling'] = 'still', credit_pictures: dict[str, int] | None = None, credit_drawings: bool = False) -> dict:
         """Builds a finished lyric video as an editor project, ready for the person to review (it is not exported):
         - scenes [{"media_id", "start"}]: pictures in order, each from `start` seconds of the song (the first from 0).
         - lyric_motion: into_clear (default): each line starts behind the person nearest the clear space and glides into
@@ -1079,13 +1110,16 @@ def build_server(api: KanaaApi) -> MCPServer:
         - gentle (into_clear): pictures breathe a little; karaoke: words light up gold as they are sung.
         - night_sky: stars twinkle in a night sky; lamp_glow: oil lamps and lanterns flicker. Both on this Mac.
         - signature: a saved signature's name (e.g. the lyricist's): the song opens with that title card.
-        - song_details: credits as labels show them (opening card, ticker, end card) with `arranged_by`, `singers`.
+        - song_details: film-style credits with `arranged_by`, `singers`: names over the opening, one corner credit, and an
+          ending over the darkened scene (`credit_ending`). `credit_pictures` {"song_by": media id, ...} adds that person's
+          round photo at the end (`credit_drawings` for line drawings). add_credits does the same to any project.
         After building: sync_lyrics checks the lyric times against the singing; picture_forms, velocity_edit,
         beat_pulse, set_cinematic_looks (video clips), set_finish and auto_duck take it further.
         Takes a few minutes the first time (3D pictures). Returns the project id; look at it, then the person exports."""
         from kanaa_mcp.lyric_builder import build_lyric_video as build
         return build(api, media, list_media, timeline_of, save, look_up, intro_for, name=name, song_asset_id=song_asset_id, song_seconds=song_seconds, cues=cues, scenes=scenes, look=look, lyric_motion=lyric_motion, three_d=three_d, lights=lights, lyric_font=lyric_font, lyric_colour=lyric_colour, lyric_size=lyric_size, canvas=canvas, presents=presents, song_by=song_by, music=music, presented_by=presented_by, footer=footer, accent=accent, logo_media_id=logo_media_id, brand_intro=brand_intro, project_id=project_id, house_style=house_style,
-                     shots=shots, painted=painted, gentle=gentle, karaoke=karaoke, night_sky=night_sky, lamp_glow=lamp_glow, arranged_by=arranged_by, singers=singers, song_details=song_details, living=living, signature=signature)
+                     shots=shots, painted=painted, gentle=gentle, karaoke=karaoke, night_sky=night_sky, lamp_glow=lamp_glow, arranged_by=arranged_by, singers=singers, song_details=song_details, living=living, signature=signature,
+                     credit_ending=credit_ending, credit_pictures=credit_pictures, credit_drawings=credit_drawings)
 
     @server.tool(annotations=CHANGES)
     def export(project_id: int) -> dict:

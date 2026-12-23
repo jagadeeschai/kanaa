@@ -1,0 +1,29 @@
+/* The Credits panel: one quiet row a person, and small drawings of each template. */
+.ed-credit-rows{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.ed-credit-rows li{display:grid;grid-template-columns:34px minmax(0,1fr);align-items:center;gap:8px}
+.ed-credit-rows li>.ed-credit-picker,.ed-credit-rows li>.ed-button.wide{grid-column:1/-1}
+.ed-credit-face{width:34px;height:34px;padding:0;border:0;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:var(--well);color:var(--text-2);box-shadow:inset 0 0 0 1px var(--hairline)}
+.ed-credit-face:hover{color:var(--text);box-shadow:inset 0 0 0 1px var(--accent)}
+.ed-credit-face img{width:100%;height:100%;object-fit:cover}
+.ed-credit-words{position:relative;display:flex;flex-direction:column;min-width:0;border-radius:7px;background:var(--well);box-shadow:inset 0 0 0 1px var(--hairline)}
+.ed-credit-words:focus-within{box-shadow:inset 0 0 0 1px var(--accent)}
+.ed-credit-words input{width:100%;min-width:0;border:0;outline:0;background:none;color:var(--text);padding:1px 9px 6px;font-size:13px}
+.ed-credit-words input.role{padding:6px 9px 1px;font-size:11px;color:var(--text-2)}
+.ed-credit-words input.role{padding-right:28px}
+.ed-credit-words input::-webkit-calendar-picker-indicator{display:none!important}
+.ed-credit-words>.ed-icon{position:absolute;top:2px;right:2px;width:22px;height:22px;opacity:0}
+.ed-credit-words:hover>.ed-icon,.ed-credit-words:focus-within>.ed-icon,.ed-credit-words>.ed-icon:focus-visible{opacity:1}
+.ed-credit-choice{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--muted)}
+.ed-credits .ed-credit-choice .ed-chips.ed-even{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
+.ed-credits .ed-credit-choice .ed-chips button{width:100%;padding-inline:4px;min-height:28px;border-radius:7px}
+.ed-credit-picker{display:flex;flex-direction:column;gap:6px}
+.ed-credit-picker .ed-media-grid{max-height:230px;overflow-y:auto;margin:0}
+.ed-credit-picker .ed-tile-add{aspect-ratio:1}
+.ed-credit-picker .ed-tile-add img{width:100%;height:100%;object-fit:cover}
+.ed-credit-art{display:block;width:100%;aspect-ratio:16/9;border-radius:5px}
+.ed-credit-art .sky{fill:#22304d}.ed-credit-art .moon{fill:#dfe3ea}.ed-credit-art .hill{fill:#141c2f}.ed-credit-art .dark{fill:#07090f;opacity:.74}
+.ed-credit-art .film{fill:#e9c87c}.ed-credit-art .name{fill:#f5efe6}.ed-credit-art .role{fill:#f5efe6;opacity:.5}
+.ed-credit-art .face{fill:#ece6d9;stroke:#e9c87c;stroke-width:.8}.ed-credit-art .head{fill:#5c564e}
+.ed-credits .ed-template:hover .ed-credit-art.rolling .names{animation:credit-roll 2.6s linear infinite}
+@keyframes credit-roll{from{transform:translateY(50px)}to{transform:translateY(-50px)}}
+@media (prefers-reduced-motion:reduce){.ed-credits .ed-template:hover .ed-credit-art.rolling .names{animation:none}}

@@ -22,7 +22,8 @@ def build_lyric_video(api, media, list_media, timeline_of, save, look_up, intro_
                       shots: bool = True, painted: bool = True, gentle: bool = True, karaoke: bool = False,
                       night_sky: bool = True, lamp_glow: bool = True,
                       arranged_by: str | None = None, singers: str | None = None, song_details: bool = True,
-                      signature: str | None = None, living: bool = True, progress: Callable[[str, int], None] = lambda phase, percent: None) -> dict:
+                      signature: str | None = None, living: bool = True, credit_ending: Literal['still', 'rolling'] = 'still',
+                      credit_pictures: dict[str, int] | None = None, credit_drawings: bool = False, progress: Callable[[str, int], None] = lambda phase, percent: None) -> dict:
     """Builds a finished lyric video as an editor project, ready for the person to review (it is not exported):
     - scenes [{"media_id", "start"}]: pictures in order, each from `start` seconds of the song (the first from 0).
     - lyric_motion: into_clear (default): each line starts behind the person nearest the clear space and glides into
@@ -51,9 +52,11 @@ def build_lyric_video(api, media, list_media, timeline_of, save, look_up, intro_
     - night_sky: a picture with a night sky gets twinkling stars in its sky and a glow round its moon.
     - lamp_glow: a dusk or night picture's oil lamps and lanterns flicker with a warm halo.
       Both move with each shot; pictures without them are left alone. Made on this Mac.
-    - song_details: credits as music labels present them: an opening card over the intro, a slow ticker three times,
-      an end card clear of YouTube's end-screen buttons (lyrics `song_by`, `music`, `arranged_by`, `singers`,
-      produced by `presented_by`). Only names given are shown.
+    - song_details: credits as films set them (film_credits.py): names one at a time over the opening, a small corner
+      credit in the longest break, and names in the middle of the darkened last scene (`credit_ending` still or
+      rolling), then the logo. Lyrics `song_by`, `music`, `arranged_by`, `singers`, produced by `presented_by`; only
+      names given are shown. `credit_pictures` {'song_by': media id, ...} shows that person's round photo at the end, as
+      a line drawing with `credit_drawings`.
     - signature: the name of a saved signature (e.g. the lyricist's): the song opens, in silence, with that white
       title card (their line portrait and the song's details) instead of an opening card over the intro.
     - karaoke: every lyric line lights its words, gold, as they are sung (word times from each line's timing).
@@ -176,20 +179,18 @@ def build_lyric_video(api, media, list_media, timeline_of, save, look_up, intro_
         made = api.post('/effects/shine', {'width': timeline['format']['width'], 'height': timeline['format']['height']})
         shine = made['media']['id'] if made.get('media') else int(look_up(api.wait(made['job_id']), 'media_id'))
         lyric_touches.shine_over(timeline, shine, 'house-title')
+    credited: list[tuple[str, str, str]] = []
     if song_details:
-        # Credits as labels present them: an opening card, a slow ticker, an end card (credit_package.py). They
-        # replace the film-style credit cards.
-        from kanaa_mcp import credit_package
-        roles = [(tamil, english, who) for tamil, english, who in (('பாடல் வரிகள்', 'Lyrics', song_by), ('இசை', 'Music', music), ('இசை வடிவமைப்பு', 'Arrangement & Style', arranged_by),
-                                                                  ('பாடியவர்', 'Singers', singers), ('தயாரிப்பு', 'Produced by', presented_by)) if (who or '').strip()]
-        if roles:
-            # Only the built credit cards go; the lyric lines share their layer and must stay.
+        # The older credit cards go; film credits take their place once everything else is laid (below). Only the built
+        # cards go: the lyric lines share their layer and must stay.
+        credited = [(key, label, who.strip()) for key, label, who in (('song_by', 'Lyrics', song_by), ('music', 'Music', music), ('arranged_by', 'Arrangement', arranged_by),
+                                                                      ('singers', 'Singers', singers), ('presented_by', 'Produced by', presented_by)) if (who or '').strip()]
+        if credited:
             for layer in timeline['layers']:
                 if layer['kind'] == 'text':
                     layer['items'] = [item for item in layer['items'] if not item['id'].startswith(('opening-', 'closing-'))]
             timeline['layers'] = [layer for layer in timeline['layers'] if layer['kind'] != 'text' or layer['items']]
-            ticker = '   •   '.join([name] + [f'{tamil}: {who}' for tamil, _, who in roles[:2]] + ([presented_by] if presented_by else []) + ([footer.split('·')[0].strip()] if footer else []))
-            credit_package.add(timeline, name, name, roles, ticker, rights=f'℗ {time.strftime("%Y")} {presented_by}' if presented_by else None)
+    signed = False  # A signature with saved credits brings its own set.
     if signature:
         from app.core.config import settings
         from kanaa_mcp import signature as signatures
@@ -222,6 +223,7 @@ def build_lyric_video(api, media, list_media, timeline_of, save, look_up, intro_
         if card is not None:
             signature_titles.card(timeline, at, signatures.SECONDS, name, english_name, saved.get('roles') or roles)
         if saved.get('roles'):
+            signed = True
             # The same set as every song of this signature: the credit in the song, the end card, the production close.
             from app.services import signature_credits_service as pictures
             from kanaa_mcp import credit_package, signature_credits
@@ -269,6 +271,14 @@ def build_lyric_video(api, media, list_media, timeline_of, save, look_up, intro_
         if layer['kind'] == 'text':
             layer['items'] = [item for item in layer['items'] if item.get('length', 1) >= 0.1]
     timeline['layers'] = [layer for layer in timeline['layers'] if layer['kind'] != 'text' or layer['items']]
+    if credited and not signed:
+        from kanaa_mcp import film_credits
+        rights = f'℗ {time.strftime("%Y")} {presented_by.strip()}' if (presented_by or '').strip() else ''
+        handle = next((part.strip() for part in (footer or '').split('·') if part.strip().startswith('@')), '')
+        faces = credit_pictures or {}
+        progress('Setting the credits', 96)
+        timeline = film_credits.dress(api, timeline, name, [{'label': label, 'name': who, 'picture': faces.get(key)} for key, label, who in credited],
+                                      '  ·  '.join(part for part in (rights, handle) if part), rolling=credit_ending == 'rolling', drawings=credit_drawings)['timeline']
     validate(timeline)
     if project_id is None:
         project_id = api.post('/projects', {'name': name, 'kind': 'edit', 'media_ids': [int(scenes[0]['media_id'])]})['id']

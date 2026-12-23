@@ -78,6 +78,11 @@ owner asks for.
 
 The owner hand-finished the project named **"AI scene 6 still.mp4"** (the song எனைத் தொட்டிழுத்தாள்!, a பாவேந்தர் பாரதிதாசன் poem; its id is 46, but the owner never sees ids) in the editor. **Treat it as the base for every lyric video**: build with `build_lyric_video`, then make these changes with `update_item`, `set_keyframes`, `set_animation`, `add_title`, `set_transition` and `remove_item`. Find it with `list_projects` by that name and read it with `get_project` when in doubt; copy its values, don't guess.
 
+**Credits (film style, `add_credits` or `build_lyric_video`'s song details)**
+
+- Names one at a time over the opening, one small block at the lower left in the longest break, and names in the middle of the darkened last scene, still or rolling, then the logo. Never a line running along the bottom, and never two languages in one label: the owner found that uneven and cluttered.
+- `credit_pictures` (or a role's `picture`) shows a person round over their name; `drawings` makes it a pencil drawing. Only use a photo the owner gave.
+
 **Opening (no separate credit cards)**
 - The brand intro (5.5 s, a 0.5 s fade in) opens the video; the song starts right after it, at 5.5 s.
 - Remove the built "A SONG BY" and title cards (`opening-1`, `closing-credit` and their backgrounds); the owner replaced them with titles over the first scene:

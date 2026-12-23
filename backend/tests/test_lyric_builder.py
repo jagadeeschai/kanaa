@@ -1,4 +1,4 @@
-"""Building label-style credits must not discard lyrics sharing the old credit layer."""
+"""Building film credits must not discard lyrics sharing the old credit layer."""
 import shutil
 import unittest
 from unittest.mock import Mock
@@ -23,16 +23,16 @@ class CreditReplacement(unittest.TestCase):
         Timeline.model_validate(recipe)
         return recipe, result
 
-    def test_label_credits_keep_every_lyric_on_the_shared_layer(self):
+    def test_film_credits_keep_every_lyric_on_the_shared_layer(self):
         recipe, result = self.build()
         text = [item for layer in recipe['layers'] if layer['kind'] == 'text' for item in layer['items']]
         lyrics = [item for item in text if item['id'].startswith('lyric-line-')]
         self.assertEqual([item['text'] for item in lyrics], ['First lyric', 'Second lyric'])
         self.assertFalse(any(item['id'].startswith(('opening-', 'closing-')) for item in text))
-        self.assertTrue(any(layer['id'].startswith('credits-opening') for layer in recipe['layers']))
+        self.assertTrue(any(item['id'] == 'credit-end-names' for item in text))
         self.assertEqual(result['project_id'], 42)
 
-    def test_film_credits_still_keep_the_lyrics_when_label_credits_are_off(self):
+    def test_the_plain_credit_cards_still_keep_the_lyrics_when_film_credits_are_off(self):
         recipe, _ = self.build(song_details=False)
         ids = [item['id'] for layer in recipe['layers'] if layer['kind'] == 'text' for item in layer['items']]
         self.assertEqual(sum(id.startswith('lyric-line-') for id in ids), 2)

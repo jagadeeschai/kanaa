@@ -1325,6 +1325,33 @@ def living_picture(identifier: int, body: dict):
     return {'status': 'preparing', 'job_id': job_id}
 
 
+@router.post('/photos/{identifier}/portrait')
+def credit_portrait(identifier: int, body: dict):
+    """A picture made ready for film credits (portrait_service.py): `style` photo or drawing, `frame` round or whole.
+    Quick, so it answers with the made picture itself."""
+    from app.db.database import get_connection
+    from app.services import portrait_service as portraits
+    from app.services.media_service import index_media
+    item, style, frame = get_media(identifier), str(body.get('style', 'photo')), str(body.get('frame', 'round'))
+    if item['media_type'] != 'image':
+        raise HTTPException(400, 'Choose a photo or a picture.')
+    if style not in portraits.STYLES or frame not in portraits.FRAMES:
+        raise HTTPException(400, 'Choose a photo or a line drawing.')
+    picture = Path(item['absolute_path'])
+    if not picture.is_file():
+        raise HTTPException(404, 'This picture is missing.')
+    try:
+        made = portraits.make(picture, style, frame)
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+    with get_connection() as conn:
+        row = conn.execute('SELECT id FROM photos WHERE absolute_path = ?', (str(made.resolve()),)).fetchone()
+    if row:
+        return get_media(row[0])
+    name = Path(made_name(identifier, 'credits drawing' if style == 'drawing' else 'credits photo')).with_suffix('.png').name
+    return get_media(index_media(made, name, folder=item['folder'])['id'])
+
+
 @router.post('/photos/{identifier}/slowmo')
 def smooth_slowmo(identifier: int, body: dict):
     """Smooth slow motion: a copy of the clip's part with new frames made between its own (slowmo_service.py)."""

@@ -44,7 +44,7 @@ export function lyricCaptions(timeline: Timeline): CaptionTrack[] {
 }
 
 function credits(timeline: Timeline): string {
-  return texts(timeline).filter((item) => item.layout === 'credits' || (!item.karaoke && /(lyrics|music|singer|vocals|directed|edit|வரிகள்|இசை|பாடியவர்)/i.test(item.text)))
+  return texts(timeline).filter((item) => item.layout === 'credits' || item.id === 'credit-end-names' || item.id.startsWith('credit-roll-') || (!item.layout && (!item.karaoke && /(lyrics|music|singer|vocals|directed|edit|வரிகள்|இசை|பாடியவர்)/i.test(item.text))))
     .map((item) => item.text.trim()).filter((text, index, all) => text && all.indexOf(text) === index).join('\n');
 }
 

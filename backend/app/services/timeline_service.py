@@ -635,17 +635,23 @@ def write_title(path: Path, item: Text, fmt: Format, plain: bool = False, letter
     if item.style == 'band' and item.band_color:
         outline_colour = back_colour = ass_colour(item.band_color, 0x20)
     blur = rf'\blur{3 * unit}' if item.style == 'shadow' and not plain else ''
+    if item.layout in FILM_LAYOUTS and item.style == 'shadow':
+        # Thin letters: a wide soft darkness behind them, not a dark edge round each.
+        outline, shadow, outline_colour, blur = 3.2 * unit, 0, '&H30000000', rf'\blur{5 * unit}'
     if plain:
         border_style, outline, shadow = 1, 0, 0
     row = {'top': 7, 'center': 4, 'bottom': 1}[item.position]
     alignment = row + {'left': 0, 'center': 1, 'right': 2}[item.align]
     margin, side = round(height * 0.08), round(width * 0.055)
 
+    bar, inset = '', 0  # A corner credit's bar, and where its words start.
     chosen: dict[str, str | None] = {'family': None}  # A credit line's own family (credits layout).
 
     def font_for(run: str) -> tuple[str, float]:
         # The chosen fonts replace the bundled one for their script; other scripts keep theirs.
         family, scale = lyric_font_for(run)
+        if item.layout in FILM_LAYOUTS and family == DEFAULT_LYRIC_FONT[0]:
+            scale *= FILM_LATIN
         if chosen['family']:
             return chosen['family'], scale
         if family == TAMIL_FONT:
@@ -699,9 +705,23 @@ def write_title(path: Path, item: Text, fmt: Format, plain: bool = False, letter
 
     if item.layout == 'credits' and letter_ids is None:
         lines = credit_lines(item, title_size, line, chosen)
+    elif item.layout in FILM_LAYOUTS and letter_ids is None:
+        lines = film_lines(item, title_size, line, chosen)
+        if item.layout == 'corner' and item.align == 'left':
+            # A thin bar in the name's colour stands beside the block, exactly as tall: libass makes each line as tall
+            # as its largest font size.
+            tall = 0.0
+            for part, words in film_parts(item.text, 'corner'):
+                share = FILM_LAYOUTS['corner'][part][0]
+                tall += max(title_size * share * font_for(run)[1] for run in script_runs(words or '\u00a0'))
+            top = {'top': margin, 'center': (height - tall) / 2, 'bottom': height - margin - tall}[item.position]
+            wide = max(2, 1.2 * unit)
+            bar = (rf'Dialogue: 0,{ass_timestamp(0)},{ass_timestamp(1)},Title,,0,0,0,,{{\an7\pos({side},{top:.1f})\bord0\shad0\blur0\1c{ass_colour(item.color)}\p1}}'
+                   rf'm 0 0 l {wide:.1f} 0 {wide:.1f} {tall:.1f} 0 {tall:.1f}' + '\n')
+            inset = round(side + 9 * unit)
     else:
         lines = [line(item.text, title_size, item.color, item.spacing, lit if item.karaoke else None)]
-    if item.subtitle and item.layout != 'credits':
+    if item.subtitle and not item.layout:
         sub = line(item.subtitle, sub_size, item.subtitle_color or item.color, item.subtitle_spacing)
         lines = [sub, *lines] if item.subtitle_above else [*lines, sub]
     family = DEFAULT_LYRIC_FONT[0]
@@ -718,8 +738,8 @@ Style: Title,{family},{title_size},{ass_colour(item.color)},{ass_colour(item.col
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-Dialogue: 0,{ass_timestamp(0)},{ass_timestamp(1)},Title,,0,0,0,,{r'\N'.join(lines)}
-""", encoding='utf-8')
+Dialogue: 0,{ass_timestamp(0)},{ass_timestamp(1)},Title,,{inset},0,0,,{r'\N'.join(lines)}
+{bar}""", encoding='utf-8')
 
 
 GLOW_LEVELS, GLOW_RATE = 3, 10  # Sung-word glow: how many strengths, and how often the song's loudness picks one. As karaoke.ts.
@@ -792,6 +812,52 @@ def credit_lines(item: Text, title_size: float, line, chosen: dict) -> list[str]
         chosen['family'] = None
         lines.append(rf'{{\1a&H{soft:02X}&}}' + drawn)
         before = part if part != 'gap' else before
+    return lines
+
+
+# Credits as films and music videos set them (layouts 'film' and 'corner'). One light family for both scripts, with
+# English letters drawn a little smaller so they stand as tall as the Tamil beside them; only the film's own name is in
+# another face and colour. The first line on its own is that name; after it, credits are set apart by blank lines: the
+# role, then the names. 'corner' is the small block of a music video: the song, then its people, no roles.
+# (share of the title's size, softness 0 solid .. 255 clear, letter spacing at size 720 wide)
+FILM_FAMILY, FILM_LATIN = 'Pavanam', 0.8
+FILM_LAYOUTS = {
+    'film': {'title': (1.0, 0x00, 0), 'label': (0.38, 0x28, 7), 'name': (0.62, 0x00, 0), 'small': (0.33, 0x40, 1), 'gap': (0.62, 0xFF, 0), 'air': (0.12, 0xFF, 0)},
+    'corner': {'title': (1.0, 0x00, 0), 'name': (0.66, 0x10, 0), 'small': (0.5, 0x40, 1), 'gap': (0.3, 0xFF, 0), 'air': (0.16, 0xFF, 0)},
+}
+
+
+def film_parts(text: str, layout: str) -> list[tuple[str, str]]:
+    """(part, words) for every line of a film credit block, with the air between them."""
+    blocks = [[row.strip() for row in block.split('\n') if row.strip()] for block in re.split(r'\n[ \t]*\n', text.strip())]
+    out: list[tuple[str, str]] = []
+    for number, block in enumerate(block for block in blocks if block):
+        if number:
+            out.append(('gap', ''))
+        for at, row in enumerate(block):
+            if row[0] in '℗©@':
+                part = 'small'
+            elif number == 0 and at == 0 and (layout == 'corner' or len(block) == 1):
+                part = 'title'
+            else:
+                part = 'label' if layout == 'film' and at == 0 and len(block) > 1 else 'name'
+            if at:
+                out.append(('air', ''))
+            out.append((part, row))
+    return out
+
+
+def film_lines(item: Text, title_size: float, line, chosen: dict) -> list[str]:
+    lines = []
+    for part, words in film_parts(item.text, item.layout):
+        share, soft, spacing = FILM_LAYOUTS[item.layout][part]
+        chosen['family'] = None if part == 'title' else FILM_FAMILY
+        colour = item.color if part == 'title' else item.subtitle_color or item.color
+        words, size = words.upper() if part == 'label' else words or '\u00a0', title_size * share
+        # The last letter takes no space after it, or a spaced-out line sits off the middle.
+        drawn = line(words[:-1], size, colour, spacing) + line(words[-1], size, colour) if spacing and words.isascii() else line(words, size, colour, spacing)
+        lines.append(rf'{{\1a&H{soft:02X}&}}' + drawn)
+        chosen['family'] = None
     return lines
 
 

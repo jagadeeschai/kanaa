@@ -1,0 +1,35 @@
+"""Film-style credits for the lyric video builder and the MCP tools. The templates are the editor's own code
+(frontend/src/timeline/film-credits.ts, run with node), so a video made here and one dressed by hand look the same."""
+from __future__ import annotations
+
+import json
+import subprocess
+
+from kanaa_mcp.lyrics import FRONTEND
+
+KINDS = ('whole', 'opening', 'corner', 'ending', 'rolling', 'people', 'poster')
+
+
+def cameo(api, media_id: int, drawing: bool, frame: str = 'round') -> dict:
+    """A photo made ready for credits (portrait_service.py): round for a person, whole for one picture."""
+    made = api.post(f'/photos/{int(media_id)}/portrait', {'style': 'drawing' if drawing else 'photo', 'frame': frame})
+    return {'media_id': int(made['id']), 'width': made.get('width') or 960, 'height': made.get('height') or 960}
+
+
+def place(timeline: dict, details: dict, **options) -> dict:
+    """{'timeline', 'shown'}: `details` {title, roles [{label, name, picture}], rights}; options as film-credits.mjs."""
+    result = subprocess.run(['node', 'scripts/film-credits.mjs'], input=json.dumps({'timeline': timeline, 'details': details, **options}, ensure_ascii=False), capture_output=True, text=True, cwd=FRONTEND, timeout=60)
+    if result.returncode:
+        raise RuntimeError(f'Could not place the credits: {result.stderr.strip()[-400:]}')
+    return json.loads(result.stdout)
+
+
+def dress(api, timeline: dict, title: str, roles: list[dict], rights: str = '', *, kind: str = 'whole', rolling: bool = False, drawings: bool = False,
+          picture: dict | None = None, at: float | None = None, seconds: float = 6, mark: str = 'a') -> dict:
+    """Credits put into `timeline`, people's photos made ready first."""
+    faces = {str(role['picture']): cameo(api, role['picture'], drawings) for role in roles if role.get('picture')} if kind in ('whole', 'ending', 'rolling', 'people') else {}
+    options = {'kind': kind, 'rolling': rolling, 'pictures': faces}
+    if kind in ('people', 'poster'):
+        start = float(at or 0)
+        options.update(span=[start, start + seconds], id=f'credit-{kind}-{mark}', poster=picture)
+    return place(timeline, {'title': title, 'roles': roles, 'rights': rights}, **options)
