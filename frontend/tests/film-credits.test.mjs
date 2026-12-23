@@ -75,6 +75,13 @@ test('the closing logo’s own layer makes room for a person', () => {
   }
 });
 
+test('the corner logo is gone when the closing logo comes', () => {
+  const branded = song([{ id: 'brand', kind: 'video', items: [clip('brand-logo', 5, 94), clip('closing-logo', 99.1, 0.9)] }]);
+  const { timeline } = filmCredits(branded, details, {});
+  const corner = byId(timeline, 'brand-logo'), closing = byId(timeline, 'closing-logo');
+  assert.ok(corner.start + corner.out - corner.in <= closing.start + 1e-6 && corner.exit);
+});
+
 test('a rolling ending goes up at one speed, in pieces no taller than the frame', () => {
   const many = { ...details, roles: Array.from({ length: 14 }, (_, n) => ({ label: 'Singer', name: `Name ${n}` })) };
   const rolls = texts(placeCredits(song(), 'rolling', many)).filter((item) => item.id.startsWith('credit-roll')).sort((a, b) => a.start - b.start);

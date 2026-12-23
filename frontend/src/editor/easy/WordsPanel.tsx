@@ -3,8 +3,7 @@
  * Every choice shows itself on the picture at once, for all the lyrics or only this one. The full settings are one
  * tap further, under More choices.
  */
-import { useContext, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
+import { useContext, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { ArrowLeft, ChevronRight } from 'lucide-react';
 import { useEditor, useEditorPanel } from '../state/EditorContext';
 import { SimpleContext } from '../layout';
@@ -16,9 +15,9 @@ import { ENGLISH_FONTS, TAMIL_FONTS } from '../../timeline/templates';
 import { t } from '../../i18n';
 import { photoThumbUrl } from '../../api/client';
 import { ez } from './easy-words';
+import { Part, Said, Seg, Switch, useSaid } from './parts';
 
 const SHOW_AFTER = 1.2;     // Seconds a line plays on once it has appeared.
-const SAID_MS = 4500;
 const PLACES: [Place, string][] = [['top', 'Top'], ['center', 'Middle'], ['bottom', 'Bottom']];
 const LATIN_FONTS = ['Noto Sans', 'Inter', 'Futura', 'Baskerville', 'Georgia', 'Snell Roundhand', 'Marker Felt'].flatMap((family) => ENGLISH_FONTS.find((font) => font.family === family) ?? []);
 const TAMIL = /\p{Script=Tamil}/u;
@@ -26,16 +25,6 @@ const newId = () => crypto.randomUUID();
 
 /** Short words, so each small picture can show how several of them arrive. */
 const SAMPLE = { tamil: ['வா', 'வா', 'நிலவே'], latin: ['Come', 'to', 'me'] };
-
-export function Seg<T extends string>({ label, options, value, onPick }: { label: string; options: [T, string][]; value: T | null; onPick: (value: T) => void }) {
-  return <div className="ez-seg" role="group" aria-label={ez(label)}>{options.map(([id, name]) => <button key={id} className={value === id ? 'on' : ''} aria-pressed={value === id} onClick={() => onPick(id)}>{ez(name)}</button>)}</div>;
-}
-
-export function Switch({ label, note, on, onChange }: { label: string; note?: string; on: boolean; onChange: (on: boolean) => void }) {
-  return <label className="ez-switch"><span>{ez(label)}{note && <small>{ez(note)}</small>}</span><input type="checkbox" role="switch" checked={on} onChange={(event) => onChange(event.target.checked)}/><i aria-hidden="true"/></label>;
-}
-
-const Part = ({ title, now, children }: { title: string; now?: string | null; children: ReactNode }) => <section className="ez-part"><h3>{ez(title)}{now && <span>{ez(now)}</span>}</h3>{children}</section>;
 
 /** The text settings: the simple ones in the simple editor, everything elsewhere. */
 export function WordsPanel() {
@@ -61,8 +50,7 @@ function SimpleWords({ onMore }: { onMore: () => void }) {
   useEffect(() => { setDraft(text.text); }, [text.id, text.text]);
   useEffect(loadBundledFonts, []);
 
-  const [said, setSaid] = useState<string | null>(null);
-  useEffect(() => { if (!said) return; const timer = window.setTimeout(() => setSaid(null), SAID_MS); return () => window.clearTimeout(timer); }, [said]);
+  const [said, setSaid] = useSaid();
   /** Applies a choice, says what it changed and plays the line, so the choice is seen where it matters. */
   const apply = (next: Timeline, play = false, message?: string) => {
     if (next === timeline) return;
@@ -81,7 +69,6 @@ function SimpleWords({ onMore }: { onMore: () => void }) {
   const font = (tamil ? text.tamil_font : text.font) ?? fonts[0].family;
   const entrance = entranceOf(text), letters = lettersOf(text);
   const behind = isBehindPerson(timeline, text);
-  const stage = document.querySelector('.ed-stage');
 
   return <div className="ez-words-panel">
     <textarea className="ez-line-text" aria-label={ez(isLyric ? 'Lyric' : 'Title')} lang="ta" value={draft} maxLength={500} rows={2}
@@ -103,6 +90,6 @@ function SimpleWords({ onMore }: { onMore: () => void }) {
       if (next === timeline) setSaid(ez('There is no room to do that here.')); else apply(next, false, on ? ez('Finding the person. This can take a minute.') : ez('Changed.'));
     }}/>
     <button className="ez-row" onClick={onMore}>{ez('More choices')}<ChevronRight size={16} strokeWidth={1.6}/></button>
-    {said && stage && createPortal(<div className="ez-said" role="status">{said}<button onClick={() => { undo?.(); setSaid(null); }}>{ez('Undo')}</button></div>, stage)}
+    <Said said={said} onUndo={() => { undo?.(); setSaid(null); }}/>
   </div>;
 }

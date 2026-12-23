@@ -8,23 +8,30 @@ import { getPhoto, requestJson, waitForJob } from '../api/client';
 import { t } from '../i18n';
 import { findClip, type Clip } from '../timeline/model';
 import { LIVING_MOVES, LIVING_SECONDS, livingChoice, livingSeconds, livingSource, removeLiving, setLiving, type LivingChoice } from '../timeline/living';
+import { startMoving } from '../timeline/simple-pictures';
 import { ValueSlider } from './controls';
 import { openLivingAll } from './LivingAllDialog';
 import { Group, More, Hint } from './layout';
 import { EditorContext, useEditor } from './state/EditorContext';
 
 type Making = { progress: number } | { error: string };
-type Order = { clipId: string; picture: number; seconds: number; fps: number; choice: LivingChoice };
+/** `shot`: made a little longer than shown, for transitions, and it takes the clip's time as that is when it is ready. */
+type Order = { clipId: string; picture: number; seconds: number; fps: number; choice: LivingChoice; shot?: boolean };
 
 const OPEN = 'kanaa:living';
 let making: Readonly<Record<string, Making>> = {};  // By clip, so its panel shows it whenever it is open.
+const wanted: Record<string, Order> = {};  // The latest order for each clip; an older one that finishes late is left alone.
 const watchers = new Set<() => void>();
 function mark(clipId: string, state: Making | null) {
   const { [clipId]: _, ...rest } = making;
   making = state ? { ...rest, [clipId]: state } : rest;
   watchers.forEach((tell) => tell());
 }
-const useMaking = (clipId: string): Making | undefined => useSyncExternalStore((tell) => { watchers.add(tell); return () => { watchers.delete(tell); }; }, () => making[clipId]);
+/** Makes a camera move for a clip; a newer order for the same clip replaces it. */
+export const orderLiving = (order: Order) => window.dispatchEvent(new CustomEvent<Order>(OPEN, { detail: order }));
+/** The clip no longer wants the move being made for it. */
+export function dropLiving(clipId: string) { delete wanted[clipId]; if (making[clipId]) mark(clipId, null); }
+export const useMaking = (clipId: string): Making | undefined => useSyncExternalStore((tell) => { watchers.add(tell); return () => { watchers.delete(tell); }; }, () => making[clipId]);
 
 export function LivingHost() {
   const store = useContext(EditorContext);
@@ -32,20 +39,24 @@ export function LivingHost() {
   live.current = store;
   useEffect(() => {
     let here = true;
-    const make = async ({ clipId, picture, seconds, fps, choice }: Order) => {
+    const make = async (order: Order) => {
+      const { clipId, picture, seconds, fps, choice } = order, latest = () => wanted[clipId] === order;
+      wanted[clipId] = order;
       mark(clipId, { progress: 0 });
       try {
         const started = await requestJson<{ status: string; output_photo_id?: number; job_id?: string }>(`/api/photos/${picture}/living`, { method: 'POST', body: JSON.stringify({ seconds, fps, ...choice }) });
-        const made = started.output_photo_id ?? (await waitForJob<{ output_photo_id: number }>(started.job_id!, (progress) => mark(clipId, { progress }))).output_photo_id;
+        const made = started.output_photo_id ?? (await waitForJob<{ output_photo_id: number }>(started.job_id!, (progress) => { if (latest()) mark(clipId, { progress }); })).output_photo_id;
         const video = await getPhoto(made);
+        if (!latest()) return;
         const now = live.current;
         if (here && now?.timeline && findClip(now.timeline, clipId)) {
           now.addMedia(video);
           // The video can be a frame shorter than asked for; the clip never asks for more than there is.
-          now.change(setLiving(now.timeline, clipId, picture, made, Math.min(seconds, video.duration ?? seconds), choice));
+          const length = Math.min(seconds, video.duration ?? seconds);
+          now.change(order.shot ? startMoving(now.timeline, clipId, picture, { id: made, seconds: length }, choice, () => crypto.randomUUID()) : setLiving(now.timeline, clipId, picture, made, length, choice));
         }
         mark(clipId, null);
-      } catch (problem) { mark(clipId, { error: (problem as Error).message }); }
+      } catch (problem) { if (latest()) mark(clipId, { error: (problem as Error).message }); }
     };
     const order = (event: Event) => { void make((event as CustomEvent<Order>).detail); };
     window.addEventListener(OPEN, order);
@@ -78,7 +89,7 @@ export function LivingGroup({ clip, fps }: { clip: Clip; fps: number }) {
       <ValueSlider label={t('Mist far away')} value={choice.mist} min={0} max={1} step={0.05} defaultValue={0} unit="%" factor={100} onChange={(mist) => { if (!busy) set({ mist }); }}/>
     </More>
     {zooming && <p className="ed-tip">{t('This clip also has its own zoom or move below. Both play together.')}</p>}
-    <button className="ed-button wide primary" disabled={Boolean(busy) || same} onClick={() => window.dispatchEvent(new CustomEvent<Order>(OPEN, { detail: { clipId: clip.id, picture: livingSource(clip), seconds, fps, choice } }))}>
+    <button className="ed-button wide primary" disabled={Boolean(busy) || same} onClick={() => orderLiving({ clipId: clip.id, picture: livingSource(clip), seconds, fps, choice })}>
       <Sparkles size={14}/>{t(on ? 'Update the living picture' : 'Bring this photo to life')}</button>
     {on && <button className="ed-button wide" disabled={Boolean(busy)} onClick={() => change(removeLiving(timeline, clip.id))}>{t('Back to the still photo')}</button>}
     <button className="ed-button wide" disabled={Boolean(busy)} onClick={openLivingAll}>{t('Bring all photos to life…')}</button>

@@ -1,0 +1,136 @@
+/**
+ * What the simple editor shows for a picture on the strip: another picture in its place, how the camera moves, how it
+ * arrives, its colour and how long it stays. Every choice shows itself on the picture at once and keeps the song in
+ * time. The full settings are one tap further, under More choices.
+ */
+import { useContext, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { ArrowLeft, ChevronRight, ImagePlus, LoaderCircle } from 'lucide-react';
+import { photoThumbUrl, uploadMedia } from '../../api/client';
+import type { Photo } from '../../types/photo';
+import { useEditor, useEditorPanel } from '../state/EditorContext';
+import { SimpleContext, useShort } from '../layout';
+import { Inspector, type InspectorBindings } from '../inspectors/ClipInspector';
+import { dropLiving, orderLiving, useMaking } from '../living';
+import { clipLength, mainLayer, type Clip, type SourceFacts, type Timeline } from '../../timeline/model';
+import { livingSource, type LivingChoice } from '../../timeline/living';
+import { allPictures, arrivalOf, ARRIVALS, arrives, arrivingPictures, changePicture, COLOUR_LOOKS, colourOf, isOnMain, moveChoice, moveOf, MOVES, movingSeconds, setArrival, setColour, setStay, stayOf, stopMoving, type Move } from '../../timeline/simple-pictures';
+import { t } from '../../i18n';
+import { ez } from './easy-words';
+import { Part, Said, Seg, useSaid } from './parts';
+
+const newId = () => crypto.randomUUID();
+const factsOf = (item: Photo): SourceFacts => ({ media_id: item.id, media_type: item.media_type === 'video' ? 'video' : 'image', duration: item.duration, width: item.width, height: item.height });
+/** The person's own files and AI scenes. What Kanaa makes for itself (camera moves, looks, credits) is stored under a word and a dash; an import is only an id. */
+const isOwn = (item: Photo) => !item.is_export && (/^AI scene [^(]*$/.test(item.filename) || !(item.absolute_path ?? '').split('/').pop()!.includes('-'));
+
+/** The clip settings: the simple ones for a picture on the strip, everything elsewhere. */
+export function PicturesPanel() {
+  const simple = useContext(SimpleContext);
+  const { timeline } = useEditor();
+  const { clip } = useEditorPanel<InspectorBindings>('clip');
+  const [more, setMore] = useState(false);
+  useEffect(() => { setMore(false); }, [clip.id]);
+  if (!simple || !isOnMain(timeline, clip.id)) return <Inspector/>;
+  if (more) return <><button className="ez-more-back" onClick={() => setMore(false)}><ArrowLeft size={16} strokeWidth={1.6}/>{ez('Simple choices')}</button><Inspector/></>;
+  return <SimplePicture key={clip.id} clip={clip} onMore={() => setMore(true)}/>;
+}
+
+function SimplePicture({ clip, onMore }: { clip: Clip; onMore: () => void }) {
+  const { backgrounds, onShow } = useEditorPanel<InspectorBindings>('clip');
+  const { timeline, change, undo, addMedia, mediaById, pause } = useEditor();
+  const facts = (id: number) => { const item = mediaById?.get(id); return item && factsOf(item); };
+  const [scope, setScope] = useState<'one' | 'all'>('one');
+  const [picking, setPicking] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [said, setSaid] = useSaid();
+  const file = useRef<HTMLInputElement>(null);
+  const making = useMaking(clip.id);
+  const latest = useRef(timeline);
+  latest.current = timeline;
+
+  const source = livingSource(clip), items = mainLayer(timeline).items, at = items.findIndex((item) => item.id === clip.id);
+  const thumb = photoThumbUrl(source), before = items[at - 1] ? photoThumbUrl(livingSource(items[at - 1])) : null;
+  const isPicture = mediaById?.get(source)?.media_type !== 'video';
+  const canArrive = arrives(timeline, clip.id), all = scope === 'all';
+
+  const apply = (next: Timeline, message: string, play?: [number, number]) => {
+    if (next === timeline) return;
+    change(next); setSaid(message); setProblem(null);
+    if (play) window.setTimeout(() => onShow(...play), 60);
+  };
+  const order = (item: Clip, picture: number, choice: LivingChoice) => orderLiving({ clipId: item.id, picture, seconds: movingSeconds(item), fps: timeline.format.fps, choice, shot: true });
+
+  const swap = (item: Photo) => {
+    const now = latest.current, result = changePicture(now, clip.id, factsOf(item), facts, newId);
+    if ('problem' in result) { setProblem(t(result.problem)); return; }
+    addMedia(item); change(result.timeline); setPicking(false); setProblem(null);
+    for (const { clipId, choice } of result.moves) { const shot = mainLayer(result.timeline).items.find((entry) => entry.id === clipId); if (shot) order(shot, item.id, choice); }
+    setSaid(ez(result.moves.length ? 'Picture changed. Its camera move is being made.' : 'Picture changed.'));
+  };
+  const upload = (chosen: File | undefined) => {
+    if (!chosen) return;
+    setAdding(true); setProblem(null);
+    uploadMedia(chosen).then(swap).catch((error: Error) => setProblem(t(error.message))).finally(() => setAdding(false));
+  };
+  const move = (id: Move) => {
+    if (id === 'still') { dropLiving(clip.id); apply(stopMoving(timeline, clip.id, newId), ez('Changed.')); return; }
+    if (moveOf(clip) === id && !making) return;
+    pause(); order(clip, source, moveChoice(clip, id)); setProblem(null);
+  };
+
+  /** This video's own pictures in the order they show, then everything else, newest first. */
+  const offered = useMemo((): [Photo[], Photo[]] => {
+    const own = [...new Set(items.map(livingSource))].flatMap((id) => backgrounds.find((item) => item.id === id && id !== source && isOwn(item)) ?? []);
+    return [own, backgrounds.filter((item) => item.id !== source && isOwn(item) && !own.includes(item)).sort((a, b) => b.id - a.id)];
+  }, [backgrounds, items, source]);
+
+  const moving = making && 'progress' in making ? making : null;
+  const arrival = arrivalOf(clip), colour = colourOf(clip), now = moveOf(clip);
+  const stay = stayOf(timeline, clip.id, facts);
+
+  return <div className="ez-words-panel">
+    <div className="ez-picture-now" style={{ backgroundImage: `url("${thumb}")` }}>
+      <button className="ez-picture-change" aria-expanded={picking} onClick={() => setPicking(!picking)}><ImagePlus size={16} strokeWidth={1.6}/>{ez('Change picture')}</button>
+    </div>
+    <input ref={file} type="file" accept="image/*,video/*" hidden aria-label={ez('From this Mac')} onChange={(event) => { upload(event.target.files?.[0]); event.target.value = ''; }}/>
+    {picking && <Picker here={offered[0]} others={offered[1]} adding={adding} onPick={swap} onFile={() => file.current?.click()}/>}
+    {problem && <p className="ez-problem" role="alert">{problem}</p>}
+
+    {isPicture && <Part title="How it moves" now={moving ? null : now ? null : 'Its own way'}>
+      <div className="ez-tiles">{MOVES.map(({ id, label }) => <button key={id} className={`ez-tile${now === id ? ' on' : ''}`} aria-pressed={now === id} onClick={() => move(id)}>
+        <span className="ez-tile-picture"><i className={`ez-shot ez-move-${id}`} style={{ backgroundImage: `url("${thumb}")` }}/></span><span>{ez(label)}</span></button>)}</div>
+      {moving && <p className="ez-making" role="status"><LoaderCircle className="spin" size={14}/>{ez('Making the camera move… {percent}%', { percent: Math.round(moving.progress) })}</p>}
+      {making && 'error' in making && <p className="ez-problem" role="alert">{t(making.error)}</p>}
+    </Part>}
+
+    <div className="ez-scope"><Seg label="Change" options={[['one', 'Only this one'], ['all', 'All pictures']]} value={scope} onPick={setScope}/></div>
+    {(canArrive || all) && <Part title={all ? 'How they arrive' : 'How it arrives'} now={arrival ? null : 'Its own way'}>
+      <div className="ez-tiles">{ARRIVALS.map(({ id, label, seconds }) => <button key={id} className={`ez-tile${arrival === id ? ' on' : ''}`} aria-pressed={arrival === id}
+        onClick={() => { const ids = all ? arrivingPictures(timeline).map((item) => item.id) : [clip.id]; apply(setArrival(timeline, ids, id), all ? ez('All {count} pictures changed.', { count: ids.length }) : ez('Only this picture changed.'), canArrive ? [Math.max(0, clip.start - seconds / 2 - 0.6), clip.start + seconds / 2 + 0.6] : undefined); }}>
+        <span className="ez-tile-picture" style={{ backgroundImage: `url("${before ?? thumb}")` } as CSSProperties}><i className={`ez-shot ez-arrive-${id}`} style={{ backgroundImage: `url("${thumb}")` }}/></span><span>{ez(label)}</span></button>)}</div>
+    </Part>}
+    <Part title="Colour">
+      <div className="ez-tiles">{COLOUR_LOOKS.map(({ id, label }) => <button key={id} className={`ez-tile${colour === id ? ' on' : ''}`} aria-pressed={colour === id}
+        onClick={() => { const ids = all ? allPictures(timeline).map((item) => item.id) : [clip.id]; apply(setColour(timeline, ids, id, newId), all ? ez('All {count} pictures changed.', { count: ids.length }) : ez('Only this picture changed.')); }}>
+        <span className="ez-tile-picture"><i className={`ez-shot ez-colour-${id}`} style={{ backgroundImage: `url("${thumb}")` }}/></span><span>{ez(label)}</span></button>)}</div>
+    </Part>
+    {stay && <Part title="How long it stays" now={ez('{n} s', { n: (Math.round(clipLength(clip) * 10) / 10).toString() })}>
+      <input className="ez-slider" type="range" aria-label={ez('How long it stays')} min={stay.min} max={stay.max} step={0.1} value={stay.now} aria-valuetext={ez('{n} s', { n: stay.now.toFixed(1) })}
+        onChange={(event) => change(setStay(timeline, clip.id, Number(event.target.value), facts, newId), `stay-${clip.id}`)}/>
+      {stay.shared && <p className="ez-note">{ez('The picture beside it takes up the difference, so the song stays in time.')}</p>}
+    </Part>}
+    <button className="ez-row" onClick={onMore}>{ez('More choices')}<ChevronRight size={16} strokeWidth={1.6}/></button>
+    <Said said={said} onUndo={() => { undo?.(); setSaid(null); }}/>
+  </div>;
+}
+
+function Picker({ here, others, adding, onPick, onFile }: { here: Photo[]; others: Photo[]; adding: boolean; onPick: (item: Photo) => void; onFile: () => void }) {
+  const near = useShort(here, () => false, 5), rest = useShort(others, () => false, 6);
+  const tile = (item: Photo) => <button key={item.id} aria-label={item.filename} title={item.filename} style={{ backgroundImage: `url("${photoThumbUrl(item.id)}")` }} onClick={() => onPick(item)}/>;
+  return <div className="ez-picker">
+    <button className="ez-picker-file" disabled={adding} onClick={onFile}>{adding ? <LoaderCircle className="spin" size={18}/> : <ImagePlus size={18} strokeWidth={1.6}/>}<span>{ez('From this Mac')}</span></button>
+    {near.shown.map(tile)}{near.more}
+    {rest.shown.length > 0 && <h4>{ez('Your other pictures')}</h4>}{rest.shown.map(tile)}{rest.more}
+  </div>;
+}

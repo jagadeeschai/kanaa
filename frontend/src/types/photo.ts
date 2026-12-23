@@ -52,6 +52,8 @@ export type Photo = {
   id: number;
   library_id: number;
   absolute_path?: string | null;
+  /** A finished video Kanaa exported. */
+  is_export?: boolean | number;
   relative_path: string;
   filename: string;
   file_extension: string;

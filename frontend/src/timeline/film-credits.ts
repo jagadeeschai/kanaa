@@ -248,6 +248,10 @@ function roll(timeline: Timeline, details: CreditDetails, start: number, finish:
   return next;
 }
 
+/** The small corner logo fades out as the closing one comes, so the two never show together. */
+const cornerLogoLeaves = (timeline: Timeline, at: number): Timeline => ({ ...timeline, layers: timeline.layers.map((layer) => (layer.kind !== 'video' ? layer
+  : { ...layer, items: layer.items.map((clip) => (clip.id === 'brand-logo' && clip.start + 2 < at && clip.start + clipLength(clip) > at ? { ...clip, out: round(clip.in + (at - clip.start) * clip.speed), exit: fade(1) } : clip)) })) });
+
 /** The ending: the people with their pictures, then every name, then the logo, as many of these as there is time for. */
 export function addEnding(timeline: Timeline, given: CreditDetails, [start, finish]: [number, number], options: { rolling?: boolean; pictures?: Map<number, ReadyPicture> } = {}): Timeline {
   const details = clean(given), pictures = options.pictures ?? new Map<number, ReadyPicture>(), { format } = timeline;
@@ -271,8 +275,9 @@ export function addEnding(timeline: Timeline, given: CreditDetails, [start, fini
   if (logo) {
     if (showLogo && roomForPictures(next) + next.layers.filter((layer) => layer.id.startsWith(`${LAYER}pictures-`)).length > 0) {
       const length = finish - until;
+      next = cornerLogoLeaves(next, until);
       next = layPicture(next, { ...logo, start: round(until), in: 0, out: round(length), enter: fade(1), exit: null, transform: { x: 0.5, y: 0.45, scale: logo.transform.scale, opacity: 1, rotation: 0 } });
-      if (details.rights) next = layWords(next, words({ id: 'credit-end-rights', start: until + 0.5, length: length - 0.5, text: rightsLine(details.rights), size: sizeFor(rightsLine(details.rights), format, 42), exit: null, transform: { x: 0.5, y: 0.72, scale: 1, opacity: 1, rotation: 0 } }));
+      if (details.rights) next = layWords(next, words({ id: 'credit-end-rights', start: until + 0.5, length: length - 0.5, text: rightsLine(details.rights), size: Math.round(sizeFor(rightsLine(details.rights), format, 42) * 1.5), exit: null, transform: { x: 0.5, y: 0.72, scale: 1, opacity: 1, rotation: 0 } }));
     }
   }
   return next;
