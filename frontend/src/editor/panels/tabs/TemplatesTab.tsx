@@ -1,3 +1,4 @@
+import { InfoLine } from '../../layout';
 import { ArrowLeft,Check,LoaderCircle,Plus,X } from "lucide-react";
 import { photoThumbUrl } from "../../../api/client";
 import { mainLayer } from "../../../timeline/model";
@@ -31,12 +32,12 @@ export function TemplatesTabSection1() {
               </li>; })}</ol>
               <button className="ed-button wide" disabled={!storyMedia.length || filled === story.fills.length} onClick={() => setStory({ ...story, fills: fillRest(story.story, story.fills.map((id) => (id === null ? null : facts(id) ?? null)), storyMedia.map((item) => facts(item.id)!).filter(Boolean)).map((source) => source?.media_id ?? null), choosing: null })}>Fill the rest with my media</button>
               <button className="ed-primary wide" disabled={!filled || Boolean(themeBusy) || momentProgress !== null} onClick={() => { void makeStory(); }}>{themeBusy || momentProgress !== null ? <LoaderCircle className="spin" size={14}/> : <Check size={14}/>}{momentProgress !== null ? `Picking the best moments… ${momentProgress}%` : 'Make my video'}</button>
-              <p className="ed-tip">Each moment takes the sharpest, steadiest, best-lit part of its clip. {mainLayer(timeline).items.length ? 'This replaces the clips on your main track; undo with ⌘Z.' : ''}</p>
+              <InfoLine>Each moment takes the sharpest, steadiest, best-lit part of its clip. {mainLayer(timeline).items.length ? 'This replaces the clips on your main track; undo with ⌘Z.' : ''}</InfoLine>
             </section>;
           }
           return <section className="ed-add" aria-label="Story templates">
             <SubTabs label="Story kinds" tabs={STORY_TABS} part={part} onChoose={choose}/>
-            <p className="ed-tip">Fill each moment with a clip or photo; Kanaa makes the video, theme and music included.</p>
+            <InfoLine>Fill each moment with a clip or photo; Kanaa makes the video, theme and music included.</InfoLine>
             <div className="ed-stories">{STORIES.filter((item) => storyGroup(item.theme) === part).map((item) => <button key={item.id} className="ed-story" onClick={() => setStory({ story: item, fills: item.slots.map(() => null), choosing: null })} title={`${item.slots.map((each) => each.label).join(' → ')}`}>
               <b>{item.label}</b><em lang="ta">{item.tamil}</em><small>{item.slots.length} moments · about {storySeconds(item)}s · {THEMES.find((look) => look.id === item.theme)?.label}</small></button>)}</div>
           </section>;

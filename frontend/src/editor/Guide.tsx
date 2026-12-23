@@ -4,7 +4,7 @@ import { ARTICLES, type Article } from './guide-articles';
 
 /**
  * Kanaa's own guide, in the app and offline: short articles on each feature, found by topic or by search, plus the
- * keyboard shortcuts. Every ⓘ in the settings panels opens it at the article for that section.
+ * keyboard shortcuts. "Open the guide" behind a section's ⓘ opens it at the article for that section.
  */
 export function Guide({ article, shortcuts, onClose, onResetLayout }: { article: string | null; shortcuts: [string, string][]; onClose: () => void; onResetLayout: () => void }) {
   const [current, setCurrent] = useState<string>(article ?? ARTICLES[0].id);

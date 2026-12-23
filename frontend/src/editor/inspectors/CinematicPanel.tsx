@@ -4,6 +4,7 @@
  * its presets and Fine-tune. Changes are a draft: a still preview at the playhead shows them in a second or two (hold
  * \ or the picture to see the original), and Apply looks makes them, all at once, through the stack (timeline/stack.ts).
  */
+import { InfoRow, useShort } from '../layout';
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Eye, LoaderCircle, Sparkles } from 'lucide-react';
 import { photoThumbUrl, requestJson, waitForJob } from '../../api/client';
@@ -173,6 +174,7 @@ export function CinematicPanel({ clip }: { clip: Clip }) {
     try { await restyleEach(live.current, plan, setBusy); } catch (problem) { setError((problem as Error).message); } finally { setBusy(null); }
   };
   const dirty = !same(draft, applied);
+  const kinds = useShort(LOOK_ORDER.filter((kind) => kind !== 'match' || others.length || draft.some((each) => each.kind === kind)), (kind) => draft.some((each) => each.kind === kind));
   if (blocked) return <p className="ed-tip">{t(blocked)}</p>;
   return <div className="ed-cinematic">
     <div className="ed-cinematic-preview" title={t('Hold to see the original (or hold \\)')}
@@ -188,13 +190,12 @@ export function CinematicPanel({ clip }: { clip: Clip }) {
       {FILM_STOCKS.map((stock) => { const on = stockOf(draft) === stock.id; return <button key={stock.id} className={on ? 'on' : ''} aria-pressed={on} disabled={busy !== null} title={t(stock.about)}
         onClick={() => setDraft(withStock(draft, stock.id))}>{t(stock.label)}</button>; })}
     </div>
-    {LOOK_ORDER.map((kind) => {
+    {kinds.shown.map((kind) => {
       const look = draft.find((each) => each.kind === kind);
       const card = CARDS[kind];
-      if (kind === 'match' && !others.length && !look) return null;
       return <section key={kind} className={`ed-cinematic-card ${look ? 'on' : ''}`}>
-        <label className="ed-check"><input type="checkbox" checked={Boolean(look)} disabled={busy !== null} onChange={(event) => toggle(kind, event.target.checked)}/>
-          <span>{t(card.title)}<small>{t(card.about)}</small></span></label>
+        <InfoRow info={t(card.about)}><label className="ed-check"><input type="checkbox" checked={Boolean(look)} disabled={busy !== null} onChange={(event) => toggle(kind, event.target.checked)}/>
+          <span>{t(card.title)}</span></label></InfoRow>
         {look && <>
           {look.kind === 'match' && <div className="ed-youtube-pictures ed-clone-takes" role="group" aria-label={t('Match to')}>
             {others.map((item) => { const on = look.reference.media === item.media_id && look.reference.start === item.in; return <button key={item.id} className={on ? 'on' : ''} aria-pressed={on} disabled={busy !== null}
@@ -209,6 +210,7 @@ export function CinematicPanel({ clip }: { clip: Clip }) {
         </>}
       </section>;
     })}
+    {kinds.more}
     {busy !== null && <p className="ed-tip" role="status"><LoaderCircle className="spin" size={13}/> {t('Making the looks…')} {busy ? `${Math.round(busy)}%` : ''}</p>}
     {error && <p className="ed-error" role="alert">{error}</p>}
     <div className="ed-pair">

@@ -1,7 +1,7 @@
 /** Pieces shared by the settings panels (moved from Editor.tsx unchanged). */
 import KanaaSelect from '../../components/KanaaSelect';
 import { type Photo } from '../../types/photo';
-import { Group } from '../layout';
+import { Group, Hint } from '../layout';
 import { useState } from 'react';
 
 /** Settings for the whole film: its shape and frame rate, its look, and its sound. Shown when nothing is selected. */
@@ -22,7 +22,7 @@ export function BrandIntroGroup({ logos, logo, busy, has, onMake }: { logos: Pho
     <label className="ed-lut-field"><span>Tamil line</span><input className="ed-text" lang="ta" value={tamil} maxLength={40} onChange={(event) => setTamil(event.target.value)} aria-label="Tamil line under the logo"/></label>
     <label className="ed-lut-field"><span>English line</span><input className="ed-text" value={english} maxLength={40} onChange={(event) => setEnglish(event.target.value)} aria-label="English line under the logo"/></label>
     <button className="ed-button wide primary" disabled={!picked || busy !== null} onClick={() => picked && onMake(picked, tamil.trim(), english.trim())}>{busy !== null ? `Making the intro… ${busy}%` : has ? 'Replace the brand intro' : 'Add brand intro at the start'}</button>
-    <p className="ed-group-tip">A logo with a transparent background (PNG) works best: its largest shape falls as the leaf, and anything cut out of it appears when it strikes the notes. 5.5 seconds, made once.</p>
+    <Hint>A logo with a transparent background (PNG) works best: its largest shape falls as the leaf, and anything cut out of it appears when it strikes the notes. 5.5 seconds, made once.</Hint>
   </Group>;
 }
 

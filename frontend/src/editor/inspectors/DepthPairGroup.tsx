@@ -46,7 +46,7 @@ export function DepthPairGroup({ text }: { text: TextItem }) {
     finally { if (active.current) setBusy(false); }
   }
   const hasScene = mainLayer(timeline).items.some(c => c.enabled !== false && c.start < text.start+text.length && c.start+clipLength(c) > text.start);
-  return <Group title="Front and back title" tab="style" changed={Boolean(pair)} startOpen keywords="3d depth foreground background people two titles layers gap space" help="cinema-titles"
+  return <Group title="Front and back title" tab="design" changed={Boolean(pair)} startOpen keywords="3d depth foreground background people two titles layers gap space" help="cinema-titles"
     tip="Place one line behind the people and another in front.">
     {pair ? <>
       <div className="ed-chips">{[pair.back,pair.front].map(layer => <button key={layer.id} aria-pressed={layer.items[0].id===text.id} onClick={() => select(layer.items[0].id)}>{t(layer===pair.back ? 'Edit back title' : 'Edit front title')}</button>)}</div>

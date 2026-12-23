@@ -1,3 +1,4 @@
+import { InfoHead } from './layout';
 import { useEffect, useRef, useState } from 'react';
 import PronunciationList from './PronunciationList';
 import { AudioLines, LoaderCircle, Play, RefreshCw, Wand2 } from 'lucide-react';
@@ -49,8 +50,7 @@ export default function NarratePanel() {
   const voiceLabel = (v: Voice) => `${v.name.replace(/^(ta|en)-(IN|US|GB)-/, '')} · ${t(LANGUAGE_NAMES[v.language] ?? v.language)}`;
 
   return <section className="ed-add ed-narrate" aria-label={t('Narrate')}>
-    <h3 className="ed-sub">{t('Narrate')}</h3>
-    <p className="ed-tip">{t('A voice clip per sentence, with captions matched to its recorded duration. Reusing the same line is free from Kanaa’s cache.')}</p>
+    <InfoHead info={<>{t('A voice clip per sentence, with captions matched to its recorded duration. Reusing the same line is free from Kanaa’s cache.')}</>}>{t('Narrate')}</InfoHead>
     {selected?.asset_id && !replaceId && <button className="ed-button wide" disabled={busy} onClick={() => void redo()}><RefreshCw size={14}/>{t('Redo selected narration line')}</button>}
     {replaceId && <div className="ed-narrate-note"><span>{t('Redoing one line. Later narration moves to fit its new duration.')}</span><button className="ed-button small" onClick={() => setReplaceId(null)}>{t('Add as new narration')}</button></div>}
 

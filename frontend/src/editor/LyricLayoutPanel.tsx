@@ -1,3 +1,4 @@
+import { InfoLine } from './layout';
 import { useState } from 'react';
 import { getSongPeaks } from '../api/client';
 import { beatSound } from '../timeline/beats';
@@ -28,7 +29,7 @@ export default function LyricLayoutPanel() {
   return <section className="ed-add" aria-label={t('Lyrics layout')}><h3 className="ed-sub">{t('Lyrics layout')}</h3>
     <div className="ed-chips" role="group" aria-label={t('Lyrics layout')}>{LYRIC_LAYOUTS.map((layout) =>
       <button key={layout.id} className={chosen === layout.id ? 'on' : undefined} aria-pressed={chosen === layout.id} title={t(layout.tip)} onClick={() => change(applyLyricLayout(timeline, layout.id))}>{t(layout.label)}</button>)}</div>
-    <p className="ed-tip">{t(chosen === 'original' ? 'Your own layout. Try one above; Original always brings yours back.' : 'Original brings back your own layout at any time.')}</p>
+    <InfoLine>{t(chosen === 'original' ? 'Your own layout. Try one above; Original always brings yours back.' : 'Original brings back your own layout at any time.')}</InfoLine>
     <label className="ed-check"><input type="checkbox" checked={glowing} disabled={busy} onChange={() => { void toggleGlow(); }}/>{t('Sung word glows with the music')}</label>
     {glowNote && <p className="ed-tip" role="status">{glowNote}</p>}
   </section>;

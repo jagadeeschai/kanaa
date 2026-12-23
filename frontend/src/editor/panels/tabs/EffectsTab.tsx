@@ -1,3 +1,4 @@
+import { InfoHead } from '../../layout';
 import { Check,EyeOff,LoaderCircle,Minus,Plus,ScanFace,Search,Shuffle,WandSparkles,X } from "lucide-react";
 import { cancelRenderJob } from "../../../api/client";
 import { t } from "../../../i18n";
@@ -31,7 +32,7 @@ export function EffectsTabSection2() {
 export function EffectsTabSection3() {
   const { leftTab, effectNeedle, matchingOverlayEffects, effectSection, setEffectSection, weather, setWeather, effectBusy, draggableAs, total, addEffect, thunderBusy, addThunder, effects } = useEditorPanel<EditorLeftRailBindings>('left');
   return (<>{leftTab === 'effects' && (!effectNeedle || matchingOverlayEffects.length > 0 || 'thunder weather sound'.includes(effectNeedle)) && <section className="ed-add" aria-label="Special effects">
-          <h3>Add an overlay</h3><p className="ed-tip">Effects sit above your video as layers. Click to add at the playhead, or drag onto the timeline.</p>
+          <InfoHead info={<>Effects sit above your video as layers. Click to add at the playhead, or drag onto the timeline.</>}>Add an overlay</InfoHead>
           {(['weather', 'celebration', 'wedding', 'festival', 'travel', 'vlog'] as const).map((mood) => { const group = matchingOverlayEffects.filter((effect) => effect.mood === mood); const thunderMatches = mood === 'weather' && (!effectNeedle || 'thunder weather sound'.includes(effectNeedle)); const label = { weather: 'Weather', celebration: 'Celebration', wedding: 'Wedding', festival: 'Festival', travel: 'Travel', vlog: 'Vlog and film' }[mood]; const section = `overlay-${mood}`; const open = Boolean(effectNeedle) || effectSection === section; return (group.length > 0 || thunderMatches) && <div key={mood} className="ed-effect-category">
             <button className="ed-effect-category-head" aria-expanded={open} onClick={() => { if (!effectNeedle) setEffectSection(open ? null : section); }}><span><b>{label}</b><small>{group.length + (thunderMatches ? 1 : 0)} effects</small></span>{open ? <Minus size={14}/> : <Plus size={14}/>}</button>
             {open && <>{mood === 'weather' && <details className="ed-weather-custom" data-keep-panel><summary>Customize weather</summary><div className="ed-weather-settings">
@@ -51,7 +52,6 @@ export function EffectsTabSection3() {
                 <ValueSlider label="Fall speed" value={weather.snowSpeed} min={0.4} max={1.5} step={0.1} defaultValue={0.8} unit="×" decimals={1} onChange={(snowSpeed) => setWeather({ ...weather, snowSpeed })}/>
                 <Chips label="Wind" options={[{ id: 'left' as const, label: 'Left' }, { id: 'straight' as const, label: 'Still' }, { id: 'right' as const, label: 'Right' }]} value={weather.snowDirection} onPick={(snowDirection) => setWeather({ ...weather, snowDirection })}/></details>
               <button className="ed-button wide" disabled={Boolean(effectBusy)} onClick={() => setWeather({ ...weather, seed: (weather.seed + 1) % 100 })}><Shuffle size={13}/>New variation · {weather.seed + 1}</button>
-              <p className="ed-tip">Optional controls for the next weather effect you add.</p>
             </div></details>}
             <div className="ed-quick ed-effects">{group.map((effect) => <button key={effect.id} className={`ed-quick-tile fx-${effect.id}`} {...draggableAs({ kind: 'effect', effect: effect.id })} disabled={!total || Boolean(effectBusy)} onClick={() => { void addEffect(effect.id); }} title={`${effect.about}. Click to add at the playhead, or drag onto the timeline.`}>
               <span className="ed-quick-art">{effectBusy?.id === effect.id && <LoaderCircle className="spin" size={14}/>}</span><b>{effect.label}</b><em lang="ta">{effect.tamil}</em></button>)}{thunderMatches && <button className="ed-quick-tile fx-thunder" disabled={!total || thunderBusy} onClick={() => { void addThunder(); }} title="Add locally generated thunder at the playhead. It is an editable sound clip.">
@@ -69,7 +69,7 @@ export function EffectsTabSection4() {
 
 export function EffectsTabSection5() {
   const { leftTab, effectNeedle, total, addBlurBox, faceJob, setFaceJob, blurFaces, faceNote } = useEditorPanel<EditorLeftRailBindings>('left');
-  return (<>{leftTab === 'effects' && (!effectNeedle || 'privacy hide blur pixelate face'.includes(effectNeedle)) && <section className="ed-add" aria-label="Privacy"><h3 className="ed-sub">{t('Privacy')}</h3><p className="ed-tip">Covers a face, a number plate or a screen. It can follow what it covers.</p>
+  return (<>{leftTab === 'effects' && (!effectNeedle || 'privacy hide blur pixelate face'.includes(effectNeedle)) && <section className="ed-add" aria-label="Privacy"><InfoHead info={<>Covers a face, a number plate or a screen. It can follow what it covers.</>}>{t('Privacy')}</InfoHead>
             <div className="ed-add-grid">
               <button className="ed-button" disabled={!total} onClick={() => addBlurBox('blur')}><EyeOff size={13}/>Blur box</button>
               <button className="ed-button" disabled={!total} onClick={() => addBlurBox('pixelate')}><EyeOff size={13}/>Pixelate box</button>

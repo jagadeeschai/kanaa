@@ -6,7 +6,7 @@ import { KEEP_CLEAR_ROOM, type Room, roomOf } from '../../timeline/keepClear';
 import { CINEMA_REVEALS, type CinemaReveal, type Clip, type CoverKind, type CutoutPick, type KeepClear, type TitleDesign, duration } from '../../timeline/model';
 import { type FontChoice, TAMIL_FONTS } from '../../timeline/templates';
 import { ValueSlider } from '../controls';
-import { More } from '../layout';
+import { More, Hint, useShort } from '../layout';
 import { Expand, Mountain, PenTool } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
@@ -67,9 +67,11 @@ export function AnimationPicker({ label, value, onChange, onShow, presets = PRES
     onChange(id === 'none' ? null : { preset: id, duration: value?.duration ?? 0.5 });
     if (id !== 'none') setTimeout(onShow, 60);
   };
+  const { shown, more } = useShort(presets, (preset) => preset.id === value?.preset, 9);
   return <>
     <h3 className="ed-sub">{label}</h3>
-    <Chips label={label} options={[{ id: 'none' as const, label: 'None' }, ...presets]} value={value?.preset ?? 'none'} onPick={pick}/>
+    <Chips label={label} options={[{ id: 'none' as const, label: 'None' }, ...shown]} value={value?.preset ?? 'none'} onPick={pick}/>
+    {more}
     {value && <ValueSlider label="Length" value={value.duration} min={0.1} max={3} step={0.1} defaultValue={0.5} unit="s" decimals={1} onChange={(duration, group) => onChange({ ...value, duration }, group)}/>}
   </>;
 }
@@ -86,8 +88,9 @@ export function loadBundledFonts() {
 
 export function FontPicker({ label, fonts, value, sample, onPick }: { label: string; fonts: FontChoice[]; value: string; sample: string; onPick: (family: string) => void }) {
   useEffect(loadBundledFonts, []);
-  return <><h3 className="ed-sub">{t(label)}</h3><div className="ed-fonts" role="group" aria-label={t(label)}>{fonts.map((font) => <button key={font.family} className={value === font.family ? 'on' : ''} aria-pressed={value === font.family} title={font.label} onClick={() => onPick(font.family)}>
-    <b style={{ fontFamily: `"${font.family}"` }}>{sample}</b><span>{font.label}</span></button>)}</div></>;
+  const { shown, more } = useShort(fonts, (font) => font.family === value);
+  return <><h3 className="ed-sub">{t(label)}</h3><div className="ed-fonts" role="group" aria-label={t(label)}>{shown.map((font) => <button key={font.family} className={value === font.family ? 'on' : ''} aria-pressed={value === font.family} title={font.label} onClick={() => onPick(font.family)}>
+    <b style={{ fontFamily: `"${font.family}"` }}>{sample}</b><span>{font.label}</span></button>)}</div>{more}</>;
 }
 
 /** One tick box: people never cover the title. Then who (everyone, or numbered people), how much room and which way. Each pick applies at once. */
@@ -140,19 +143,19 @@ export function CinemaPicker({ initial, cover, shapingMode, onClear, onFront, on
   return <>
     <h3 className="ed-sub">1 · How it appears</h3>
     <Chips label="How it appears" options={[{ id: 'none' as const, label: 'Plain' }, ...CINEMA_REVEALS.map((item) => ({ id: item.id, label: item.label }))]} value={reveal} onPick={choose}/>
-    {reveal === 'none' ? <p className="ed-group-tip">The title stays flat. Pick one above for a cinematic entrance.</p> : <>
-      <p className="ed-group-tip">{chosen!.about} <span lang="ta">{chosen!.tamil}</span></p>
+    {reveal === 'none' ? <Hint>The title stays flat. Pick one above for a cinematic entrance.</Hint> : <>
+      <Hint>{chosen!.about} <span lang="ta">{chosen!.tamil}</span></Hint>
       <h3 className="ed-sub">2 · In front of the title</h3>
       <Chips label="In front of the title" options={[{ id: 'nothing', label: 'Nothing' }, { id: 'people', label: 'People' }, { id: 'object', label: 'An object' }, { id: 'land', label: 'Sky only' }, { id: 'still', label: 'Something still' }]} value={front}
         onPick={(id) => { setDrawing(id === 'still'); if (id === 'nothing') onFront(reveal); else if (id !== 'still') onPick(reveal, id === 'people' ? 'person' : id === 'land' ? 'land' : 'object'); }}/>
-      {cover === 'land' && <p className="ed-group-tip">The title shows only in the sky. Land, buildings, trees and people stay in front, and it follows the horizon as the camera moves. <span lang="ta">வானத்தில் மட்டும்</span></p>}
-      {(cover === 'people' || cover === 'object') && <p className="ed-group-tip">Found for you in every frame, as they move.</p>}
+      {cover === 'land' && <Hint>The title shows only in the sky. Land, buildings, trees and people stay in front, and it follows the horizon as the camera moves. <span lang="ta">வானத்தில் மட்டும்</span></Hint>}
+      {(cover === 'people' || cover === 'object') && <Hint>Found for you in every frame, as they move.</Hint>}
       {front === 'still' && <>
         <div className="ed-pair">
           <button className={`ed-button ${shapingMode === 'ground' ? 'on' : ''}`} onClick={() => onShape(reveal, 'ground')} title="Click the top edge of the ground, a mountain or a skyline"><Mountain size={14}/>Draw skyline</button>
           <button className={`ed-button ${shapingMode === 'outline' ? 'on' : ''}`} onClick={() => onShape(reveal, 'outline')} title="Click around anything still that stays in front"><PenTool size={14}/>Draw shape</button>
         </div>
-        <p className="ed-group-tip">For things that don't move: a hill, a wall, a parked car.</p>
+        <Hint>For things that don't move: a hill, a wall, a parked car.</Hint>
       </>}
     </>}
   </>;

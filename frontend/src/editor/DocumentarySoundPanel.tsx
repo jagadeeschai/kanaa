@@ -1,3 +1,4 @@
+import { InfoLine } from './layout';
 import { useState } from 'react';
 import { Hourglass, MoveLeft, MoveRight, Sparkles } from 'lucide-react';
 import { t } from '../i18n';
@@ -40,7 +41,7 @@ export default function DocumentarySoundPanel() {
         <button className="ed-button" disabled={!popped} onClick={() => void pops(true)}>{t('Remove the pops')}</button>
       </div>
       <ValueSlider label="Lead, trail or pause" value={seconds} min={0.1} max={3} step={0.1} defaultValue={0.4} decimals={1} unit=" s" onChange={setSeconds}/>
-      <p className="ed-tip">{t(picture ? 'Narration can start before this picture (J cut) or carry on after it (L cut).' : number ? 'A silent beat holds the picture before this number; the sound waits too.' : 'Select a main-track picture for a J or L cut, or a count-up number for a silent beat.')}</p>
+      <InfoLine>{t(picture ? 'Narration can start before this picture (J cut) or carry on after it (L cut).' : number ? 'A silent beat holds the picture before this number; the sound waits too.' : 'Select a main-track picture for a J or L cut, or a count-up number for a silent beat.')}</InfoLine>
       <div className="ed-narrate-actions">
         <button className="ed-button" disabled={!picture} onClick={() => void run('lead')}><MoveLeft size={14}/>{t('J cut')}</button>
         <button className="ed-button" disabled={!picture} onClick={() => void run('trail')}><MoveRight size={14}/>{t('L cut')}</button>

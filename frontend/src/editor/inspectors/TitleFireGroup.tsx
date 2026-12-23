@@ -24,7 +24,7 @@ export function TitleFireGroup({ text }: { text: TextItem }) {
       change(withTitleFire(timeline, text, made.output_photo_id!, made.seconds ?? 4, strength), `fire-${text.id}`);
     } catch (problem) { setError((problem as Error).message); } finally { setBusy(null); }
   };
-  return <Group title="Title on fire" tab="style" startOpen={Boolean(burning)} changed={Boolean(burning)} keywords="fire flame flames burning burn blaze inferno embers hot title"
+  return <Group title="Title on fire" tab="design" startOpen={Boolean(burning)} changed={Boolean(burning)} keywords="fire flame flames burning burn blaze inferno embers hot title"
     tip="Flames rise from the title's own letters and embers drift off them. Moved or retyped the title? Set it on fire again so the flames follow.">
     <div className="ed-chips" role="group" aria-label={t('Title on fire')}>
       {FIRE_STRENGTHS.map((choice) => { const on = burning?.strength === choice.id; return <button key={choice.id} className={on ? 'on' : ''} aria-pressed={on} title={t(choice.about)}

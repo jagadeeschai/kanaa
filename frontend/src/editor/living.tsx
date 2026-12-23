@@ -10,7 +10,7 @@ import { findClip, type Clip } from '../timeline/model';
 import { LIVING_MOVES, LIVING_SECONDS, livingChoice, livingSeconds, livingSource, removeLiving, setLiving, type LivingChoice } from '../timeline/living';
 import { ValueSlider } from './controls';
 import { openLivingAll } from './LivingAllDialog';
-import { Group, More } from './layout';
+import { Group, More, Hint } from './layout';
 import { EditorContext, useEditor } from './state/EditorContext';
 
 type Making = { progress: number } | { error: string };
@@ -70,7 +70,7 @@ export function LivingGroup({ clip, fps }: { clip: Clip; fps: number }) {
   const zooming = Object.values(clip.transform.keyframes ?? {}).some((keys) => keys && keys.length > 1);
   return <Group title="Living picture" tab="motion" startOpen changed={on} keywords="living picture photo 3d parallax depth camera move orbit push dolly pan still alive ken burns dust mist" tip="The camera really moves through this photo: near things pass, far things stay." help="living-pictures">
     <div className="ed-chips" role="group" aria-label={t('Camera move')}>{LIVING_MOVES.map((move) => <button key={move.id} className={choice.move === move.id ? 'on' : ''} aria-pressed={choice.move === move.id} title={t(move.about)} disabled={Boolean(busy)} onClick={() => set({ move: move.id })}>{t(move.label)}</button>)}</div>
-    <p className="ed-tip">{t(about)}</p>
+    <Hint>{t(about)}</Hint>
     <ValueSlider label={t('Camera travel')} value={choice.strength} min={0.3} max={1.6} step={0.05} defaultValue={1} unit="%" factor={100} onChange={(strength) => { if (!busy) set({ strength }); }}/>
     <ValueSlider label={t('How long')} value={seconds} min={LIVING_SECONDS[0]} max={LIVING_SECONDS[1]} step={0.1} defaultValue={length} unit="s" decimals={1} onChange={(value) => { if (!busy) setSeconds(value); }}/>
     <More label={t('Dust and mist')}>

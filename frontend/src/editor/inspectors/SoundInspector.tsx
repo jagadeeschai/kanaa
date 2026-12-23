@@ -5,7 +5,7 @@ import { soundLength, type AudioLayer, type DuckPresetId, type Sound } from "../
 import { DUCK_PRESETS } from "../audio";
 import { ValueSlider, type TimeFieldProps } from "../controls";
 import { Timing, timingSummary } from "../Timing";
-import { Group, More, Panel } from "../layout";
+import { Group, More, Panel, InfoRow, Hint } from "../layout";
 import { AudioPresets } from './AudioPresetsGroup';
 
 type StemChoice = 'music' | 'vocals' | 'both';
@@ -22,7 +22,7 @@ export function SoundInspector() {
     <Group title="Timing" summary={timingSummary(timing)} keywords="when start length duration trim loop repeat" help="timing-and-trimming">
     <Timing fields={timing}/>
     {onLoop && <><button className="ed-button wide" disabled={looping} onClick={onLoop} title="Repeats the song by whole bars, on the beat, until the video ends, then fades out">{looping ? <LoaderCircle className="spin" size={14}/> : <Music size={14}/>}{looping ? 'Finding the beat…' : 'Loop to the end of the video'}</button>
-      <p className="ed-tip">The song ends early. Looping repeats it on the beat and fades at the end.</p></>}
+      <Hint>The song ends early. Looping repeats it on the beat and fades at the end.</Hint></>}
     </Group>
     <Group title="Volume" tab="volume" startOpen keywords="volume mute louder quiet fade speed dip duck music" tip="Set loudness and fades; music dips by itself while people talk." help="music-volume-ducking">
     <div className="ed-pair">
@@ -30,7 +30,7 @@ export function SoundInspector() {
     </div>
     <SoundControls item={sound} length={soundLength(sound)} onChange={onChange}/>
     <AudioPresets value={sound.audio_presets} onChange={(audio_presets) => onChange({ audio_presets })}/>
-    <label className="ed-check"><input type="checkbox" checked={sound.duck} onChange={(event) => onChange({ duck: event.target.checked, ...(event.target.checked && !sound.duck_preset ? { duck_preset: 'medium', duck_threshold: DUCK_PRESETS.medium.threshold, duck_depth: DUCK_PRESETS.medium.depth, duck_fade: DUCK_PRESETS.medium.fade } : {}) })}/><span>Auto-duck<small>Lowers this music while speech or vocals play on any track.</small></span></label>
+    <InfoRow info={<>Lowers this music while speech or vocals play on any track.</>}><label className="ed-check"><input type="checkbox" checked={sound.duck} onChange={(event) => onChange({ duck: event.target.checked, ...(event.target.checked && !sound.duck_preset ? { duck_preset: 'medium', duck_threshold: DUCK_PRESETS.medium.threshold, duck_depth: DUCK_PRESETS.medium.depth, duck_fade: DUCK_PRESETS.medium.fade } : {}) })}/><span>Auto-duck</span></label></InfoRow>
     <div className="ed-pair">
       {(['light', 'medium', 'strong'] as DuckPresetId[]).map((preset) => {
         const active = sound.duck && (sound.duck_preset ?? 'medium') === preset;
@@ -48,7 +48,7 @@ export function SoundInspector() {
       </More>
     </Group>
     <Group pro title="Voice" tab="voice" startOpen keywords="clean voice noise karaoke vocals instrumental singing remove" tip="Clean up a voice, or take the singing out of a song." help="voice-and-vocals">
-    <label className="ed-check"><input type="checkbox" checked={Boolean(sound.clean_voice)} onChange={(event) => onChange({ clean_voice: event.target.checked })}/><span>Clean voice<small>Removes steady background noise like fans, AC and hiss. Made once, in the background.</small></span></label>
+    <InfoRow info={<>Removes steady background noise like fans, AC and hiss. Made once, in the background.</>}><label className="ed-check"><input type="checkbox" checked={Boolean(sound.clean_voice)} onChange={(event) => onChange({ clean_voice: event.target.checked })}/><span>Clean voice</span></label></InfoRow>
     {!stems?.available ? <p className="ed-tip">Voice separation is an optional add-on. To install it, run <code>{stems?.install_command ?? './install-stems.sh'}</code> in the Kanaa folder, then restart Kanaa.</p>
       : job ? <><div className="ed-progress"><i style={{ width: `${job.progress}%` }}/></div><p className="ed-tip">Separating… {job.progress}%. This can take a few minutes, and you can keep editing.</p><button className="ed-button wide" onClick={onCancelStems}>Cancel</button></>
         : <div className="ed-stack">

@@ -1,3 +1,4 @@
+import { InfoLine } from './layout';
 import { useEffect, useRef, useState } from 'react';
 import { Car, LoaderCircle, MapPin, Plane, Plus, Ship, TrainFront, X } from 'lucide-react';
 import { downloadTravelMapData, makeTravelMap, searchPlaces, travelMapStatus, waitForJob, type MapPlace } from '../api/client';
@@ -55,7 +56,7 @@ export default function TravelMapPanel({ format, onMade, compact = false }: { fo
 
   return <section className={`ed-map ${compact ? 'compact' : 'ed-add'}`} aria-label="Travel map">
     {!compact && <h3 className="ed-sub">Travel map</h3>}
-    <p className="ed-tip">Choose two or more places, then show the journey by plane, road, train or boat.</p>
+    <InfoLine>Choose two or more places, then show the journey by plane, road, train or boat.</InfoLine>
     {status && !status.ready ? <><button className="ed-button wide" disabled={Boolean(progress)} onClick={() => { void download(); }}><MapPin size={14}/>Get map data ({status.size_mb} MB, once)</button>
       <p className="ed-tip">Free map outlines and place names ({status.sources}). Kanaa asks before downloading.</p></>
     : status && <>

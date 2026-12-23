@@ -1,6 +1,6 @@
 import { useEditorPanel } from '../state/EditorContext';
 import { Crosshair } from "lucide-react";
-import { More } from "../layout";
+import { More, InfoRow } from "../layout";
 
 type Box = [number, number, number, number];
 
@@ -21,7 +21,7 @@ export function FollowPanel() {
     {following && <div className="ed-pair"><button className="ed-button" disabled={busy} onClick={onContinue}>Continue from here</button><button className="ed-button" disabled={busy} onClick={onStop}>Stop following</button></div>}
     {note && <p className="ed-tip ed-follow-note" role="status">{note}</p>}
     <More>
-      <label className="ed-check"><input type="checkbox" checked={size} onChange={(event) => onSize(event.target.checked)}/><span>Follow its size too<small>Grows and shrinks as the subject comes closer or moves away.</small></span></label>
+      <InfoRow info={<>Grows and shrinks as the subject comes closer or moves away.</>}><label className="ed-check"><input type="checkbox" checked={size} onChange={(event) => onSize(event.target.checked)}/><span>Follow its size too</span></label></InfoRow>
       {own && <button className="ed-button wide" disabled={busy} onClick={onDraw}>Draw around something else</button>}
     </More>
   </>;

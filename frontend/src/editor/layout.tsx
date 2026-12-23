@@ -1,6 +1,7 @@
-import { Children, createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Children, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { LANGUAGE, searchText, t } from '../i18n';
-import { ChevronRight, ChevronsDownUp, Info, Search, X, type LucideIcon } from 'lucide-react';
+import { ChevronRight, Info, Search, X, type LucideIcon } from 'lucide-react';
 
 export type ThemeChoice = 'system' | 'light' | 'dark';
 const THEME_KEY = 'wa.editorTheme';
@@ -65,22 +66,18 @@ export function Splitter({ label, axis, value, min, max, sign, onChange, onReset
     }}/>;
 }
 
+/** Sections outside a panel remember whether they were open until the page reloads. */
 const opened = new Map<string, boolean>();
-// Collapse all: every open section closes at once, so the one wanted is quick to find.
-const closers = new Set<() => void>();
-export function collapseAllGroups() {
-  for (const key of opened.keys()) opened.set(key, false);
-  closers.forEach((close) => close());
-}
+/** In a panel one section is open at a time on each tab, so a panel is a short list, never a long page. null: all closed by hand. */
+const chosen = new Map<string, string | null>();
 
-/** A settings group. Several can stay open, and each remembers its state until the page reloads. */
 /** Opens the guide at an article. Set by the editor; panels call it from their ⓘ buttons. */
 /** True in Simple mode: Pro-only groups, More sections and keyframes are hidden. */
 export const SimpleContext = createContext(false);
 export const HelpContext = createContext<(article: string) => void>(() => {});
 
 /** Which tab of a settings panel shows, and what's being searched for. Groups read it to decide whether they show. */
-type PanelState = { tab: string; query: string };
+type PanelState = { tab: string; query: string; open: string | null; choose: (title: string | null) => void; join: (title: string, element: HTMLElement, startOpen: boolean) => () => void };
 const PanelContext = createContext<PanelState | null>(null);
 export type PanelTab = { id: string; label: string; /** A shorter name for under the icon, when the full one doesn't fit. */ short?: string; Icon: LucideIcon; changed?: boolean };
 const lastTab = new Map<string, string>();
@@ -101,8 +98,8 @@ export const RailContext = createContext<{ folded: boolean; setOpen: (open: bool
  */
 /** Set while the settings panel shows a whole layer: only groups a layer can style are shown. */
 export const LayerModeContext = createContext(false);
-const LAYER_TABS = new Set(['style', 'motion', 'frame', 'look', 'effects', 'sound']);
-const LAYER_GROUPS = new Set(['Add an effect', 'Text', 'Karaoke', 'Layout and look', 'Subtitle', 'Simple animation', 'Moves', 'Keyframes', 'Frame', 'Colour', 'Colour splash', 'Dreamy glow', 'Old film', 'Signal damage', 'Lens surface', 'Mirror and kaleidoscope', 'Duotone and split-tone', 'Tilt-shift', 'Beat pulse', 'Echo trail', 'Zoom blur', 'Animation', 'Moves', 'Speed and sound']);
+const LAYER_TABS = new Set(['style', 'design', 'motion', 'frame', 'look', 'effects', 'sound']);
+const LAYER_GROUPS = new Set(['Font', 'Position', 'Inside the letters', 'Add an effect', 'Text', 'Karaoke', 'Layout and look', 'Subtitle', 'Simple animation', 'Moves', 'Keyframes', 'Frame', 'Colour', 'Colour splash', 'Dreamy glow', 'Old film', 'Signal damage', 'Lens surface', 'Mirror and kaleidoscope', 'Duotone and split-tone', 'Tilt-shift', 'Beat pulse', 'Echo trail', 'Zoom blur', 'Animation', 'Moves', 'Speed and sound']);
 
 /** The name under a rail icon. The button keeps its own full label for screen readers. */
 export function RailName({ children }: { children: string }) { return <small className="ed-rail-name" aria-hidden="true">{(LANGUAGE === 'ta' && RAIL_TAMIL[children]) || t(children)}</small>; }
@@ -153,10 +150,29 @@ export function Panel({ id, tabs: allTabs, header, children }: { id: string; tab
     window.addEventListener(OPEN_TAB, open);
     return () => window.removeEventListener(OPEN_TAB, open);
   }, [id]);
-  return <PanelContext.Provider value={{ tab: shown, query: query.trim().toLowerCase() }}>
+  const simple = useContext(SimpleContext);
+  // Which section is open: the one chosen on this tab, or else the first that starts open.
+  const sections = useRef(new Map<string, { element: HTMLElement; startOpen: boolean }>());
+  const [open, setOpen] = useState<string | null>(null);
+  const place = useRef('');
+  place.current = `${id}/${shown}`;
+  const settle = useCallback(() => {
+    const picked = chosen.get(place.current);
+    if (picked === null || (picked && sections.current.has(picked))) { setOpen(picked); return; }
+    const first = [...sections.current].filter(([, section]) => section.startOpen)
+      .sort(([, a], [, b]) => (a.element.compareDocumentPosition(b.element) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))[0];
+    setOpen(first?.[0] ?? null);
+  }, []);
+  const choose = useCallback((title: string | null) => { chosen.set(place.current, title); settle(); }, [settle]);
+  const join = useCallback((title: string, element: HTMLElement, startOpen: boolean) => {
+    sections.current.set(title, { element, startOpen }); settle();
+    return () => { sections.current.delete(title); settle(); };
+  }, [settle]);
+  useLayoutEffect(settle, [settle, shown, id]);
+  return <PanelContext.Provider value={{ tab: shown, query: query.trim().toLowerCase(), open, choose, join }}>
     <div className="ed-panel-rail-host">
       {!folded && <div className="ed-panel-main">
-        <div className="ed-find-row"><label className="ed-find"><Search size={13}/><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t('Find a setting…')} aria-label={t('Find a setting')}/>{query && <button className="ed-icon small" aria-label="Clear search" onClick={() => setQuery('')}><X size={12}/></button>}</label><button className="ed-icon" aria-label={t('Collapse all')} data-tip={t('Collapse all')} onClick={collapseAllGroups}><ChevronsDownUp size={15}/></button></div>
+        {!simple && <div className="ed-find-row"><label className="ed-find"><Search size={13}/><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t('Find a setting…')} aria-label={t('Find a setting')}/>{query && <button className="ed-icon small" aria-label="Clear search" onClick={() => setQuery('')}><X size={12}/></button>}</label></div>}
         {header}
         <div className="ed-panel-body">{children}</div>
         {query && <p className="ed-tip ed-find-none">{t('Matching “{query}”.', { query })} <button className="ed-link" onClick={() => setQuery('')}>{t('Show all')}</button></p>}
@@ -183,32 +199,98 @@ export function TabHeading({ tab, children }: { tab: string; children: ReactNode
   return <h4 className="ed-tab-heading">{children}</h4>;
 }
 
+/** Where a section keeps its help, so a Hint deep inside can put its words there. */
+const HelpSlot = createContext<{ element: HTMLElement | null; join: () => () => void } | null>(null);
+
+/**
+ * Words that explain a section. They wait behind its ⓘ and open in place under the heading, never floating over the controls.
+ * Progress, problems and results are messages, not help: show those as they are.
+ */
+export function Hint({ children }: { children: ReactNode }) {
+  const slot = useContext(HelpSlot);
+  const join = slot?.join;
+  useEffect(() => join?.(), [join]);
+  if (!slot) return <p className="ed-tip">{children}</p>;
+  return slot.element ? createPortal(<p>{children}</p>, slot.element) : null;
+}
+
+/** A heading or one control with its own ⓘ, which opens the explanation beneath it. */
+export function InfoRow({ info, children }: { info: ReactNode; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return <div className={`ed-info-row ${open ? 'open' : ''}`}>
+    <div>{children}<button type="button" className={`ed-icon small ed-help-button ${open ? 'on' : ''}`} aria-expanded={open} aria-label={t('What this does')} onClick={() => setOpen(!open)}><Info size={13}/></button></div>
+    {open && <div className="ed-info"><p>{info}</p></div>}
+  </div>;
+}
+export const InfoHead = ({ info, children }: { info: ReactNode; children: ReactNode }) => <InfoRow info={info}><h3 className="ed-sub">{children}</h3></InfoRow>;
+
+/** The same for a whole list or tab without a heading of its own: one quiet line that opens. */
+export function InfoLine({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return <div className="ed-info-line"><button type="button" aria-expanded={open} onClick={() => setOpen(!open)}><Info size={13}/>{t('How this works')}</button>{open && <div className="ed-info"><p>{children}</p></div>}</div>;
+}
+
+/** The first few of a long set of tiles, always with the chosen one, and a button for the rest. */
+export function useShort<T>(items: T[], isChosen: (item: T) => boolean, room = 6): { shown: T[]; more: ReactNode } {
+  const [all, setAll] = useState(false);
+  if (items.length <= room + 1) return { shown: items, more: null };
+  const picked = items.filter(isChosen);
+  const few = new Set([...picked, ...items.filter((item) => !picked.includes(item)).slice(0, Math.max(0, room - picked.length))]);
+  const shown = all ? items : items.filter((item) => few.has(item));
+  return { shown, more: <button type="button" className="ed-show-all" aria-expanded={all} onClick={() => setAll(!all)}>{all ? t('Show fewer') : t('Show all {count}', { count: items.length })}</button> };
+}
+
 export function Group({ title, startOpen = false, changed = false, tab, keywords = '', tip, help, pro = false, onlyWhen, summary, children }: { title: string; startOpen?: boolean; changed?: boolean; tab?: string; keywords?: string; tip?: string; help?: string; pro?: boolean; /** false: hidden until in use (an effect not on this clip); a search still finds it. */ onlyWhen?: boolean; /** A one-line look at the values, shown in the heading. */ summary?: ReactNode; children: ReactNode }) {
-  const [open, setOpen] = useState(opened.get(title) ?? startOpen);
-  useEffect(() => {
-    const close = () => { opened.set(title, false); setOpen(false); };
-    closers.add(close);
-    return () => { closers.delete(close); };
-  }, [title]);
-  // An effect just added (onlyWhen turning true) opens, so its controls are there at once.
-  useEffect(() => { if (onlyWhen) { opened.set(title, true); setOpen(true); } }, [onlyWhen, title]);
   const panel = useContext(PanelContext);
   const openHelp = useContext(HelpContext);
   const simple = useContext(SimpleContext);
-  if (useContext(LayerModeContext) && !LAYER_GROUPS.has(title)) return null;
-  // A Pro group already in use stays visible, so Simple mode never hides a setting that is changing the video.
+  const layerMode = useContext(LayerModeContext);
+  const [alone, setAlone] = useState(opened.get(title) ?? startOpen);
+  const [element, setElement] = useState<HTMLElement | null>(null);
+  const [helping, setHelping] = useState(false);
+  const [helpBox, setHelpBox] = useState<HTMLElement | null>(null);
+  const [hints, setHints] = useState(0);
+  const wasShowing = useRef(false);
+  const joinHelp = useCallback(() => { setHints((count) => count + 1); return () => setHints((count) => count - 1); }, []);
+  const slot = useMemo(() => ({ element: helpBox, join: joinHelp }), [helpBox, joinHelp]);
+  const join = panel?.join;
+  useLayoutEffect(() => (element && join ? join(title, element, startOpen) : undefined), [element, join, title, startOpen]);
+  // An effect just added (onlyWhen turning true) opens, so its controls are there at once.
+  const was = useRef(onlyWhen);
+  const choose = panel?.choose;
+  useEffect(() => {
+    if (onlyWhen && was.current === false) { if (choose) choose(title); else setAlone(true); }
+    was.current = onlyWhen;
+  }, [onlyWhen, title, choose]);
+  if (layerMode && !LAYER_GROUPS.has(title)) return null;
+  // A Pro group already in use stays visible, so the easy editor never hides a setting that is changing the video.
   if (simple && pro && !changed) return null;
   const matches = panel?.query ? `${searchText(title)} ${keywords} ${tip ? searchText(tip) : ''}`.toLowerCase().includes(panel.query) : null;
   if (panel && (matches === false || (matches === null && tab && tab !== panel.tab))) return null;
   if (onlyWhen === false && !matches) return null;
-  const showing = open || Boolean(matches);
-  return <section className={`ed-group ${showing ? 'open' : ''}`}>
+  const showing = (panel ? panel.open === title : alone) || Boolean(matches);
+  // Its help folds away with it.
+  if (helping && wasShowing.current && !showing) setHelping(false);
+  wasShowing.current = showing;
+  const toggle = () => {
+    if (!panel) { opened.set(title, !alone); setAlone(!alone); return; }
+    panel.choose(showing ? null : title);
+    // The section above may have closed and pulled this one up out of view.
+    if (!showing) requestAnimationFrame(() => element?.scrollIntoView?.({ block: 'nearest' }));
+  };
+  const words = Boolean(tip) || (showing && hints > 0);
+  return <section ref={setElement} className={`ed-group ${showing ? 'open' : ''}`}>
     <div className="ed-group-top">
-      <button className="ed-group-head" aria-expanded={showing} onClick={() => { opened.set(title, !open); setOpen(!open); }}><ChevronRight size={14}/><span>{t(title)}</span>{summary && <small className="ed-group-summary">{summary}</small>}{changed && <i title="Changed from the default"/>}</button>
-      {/* The tip shows on hover or focus of the i, not as a paragraph in every group; a click opens the guide. */}
-      {(help || tip) && <button className="ed-icon small ed-help-button" aria-label={tip ? `${t(title)}: ${t(tip)}` : `${t('Learn more')}: ${t(title)}`} onClick={() => { if (help) openHelp(help); }}><Info size={13}/>{<span className="ed-tip-pop" role="tooltip">{tip ? t(tip) : t('Learn more')}{help && tip && <em>{t('Click for the guide')}</em>}</span>}</button>}
+      <button className="ed-group-head" aria-expanded={showing} onClick={toggle}><ChevronRight size={14}/><span>{t(title)}</span>{summary && <small className="ed-group-summary">{summary}</small>}{changed && <i title="Changed from the default"/>}</button>
+      {(help || words) && <button className={`ed-icon small ed-help-button ${helping ? 'on' : ''}`} aria-expanded={words ? helping : undefined} aria-label={`${t(words ? 'What this does' : 'Learn more')}: ${t(title)}`}
+        onClick={() => { if (words) setHelping(!helping); else openHelp(help!); }}><Info size={13}/></button>}
     </div>
-    {showing && <div className="ed-group-body">{children}</div>}
+    <div className="ed-info" hidden={!helping || !words}>
+      {tip && <p>{t(tip)}</p>}
+      <div ref={setHelpBox}/>
+      {help && <button type="button" className="ed-link" onClick={() => openHelp(help)}>{t('Open the guide')}</button>}
+    </div>
+    {showing && <HelpSlot.Provider value={slot}><div className="ed-group-body">{children}</div></HelpSlot.Provider>}
   </section>;
 }
 

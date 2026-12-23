@@ -3,6 +3,7 @@
  * the clip is (not what it is): Behind people, Behind the scene (walls, trees and buildings in front, the title against
  * the sky), or a level of your own. In front takes it away. The first time, the clip's depth is worked out once.
  */
+import { Hint } from '../layout';
 import { useContext, useState } from 'react';
 import { LoaderCircle } from 'lucide-react';
 import { getPhoto, requestJson, waitForJob } from '../../api/client';
@@ -104,7 +105,7 @@ export function DepthPlacer({ text, placing, onPlace }: { text: TextItem; placin
     <button className="ed-button wide" disabled={busy !== null} title={t('Finds where the land meets the sky behind the title and rests it there, following it as the camera moves')} onClick={() => { void sit(); }}>{t('Sit on the skyline')}</button>
     {level !== null && <ValueSlider label={t('How far back')} value={howFarBack(level, text.transform?.scale ?? 1)} min={0.05} max={MAX_BACK} step={0.05} defaultValue={0.65} unit="%" factor={100}
       onChange={(back, group) => { void goBack(back, group ?? `depth-${text.id}`); }}/>}
-    {level !== null && <p className="ed-tip">{t('Everything nearer than the title comes in front of it; past 95% it goes deeper into the scene, smaller with distance. The first time, Kanaa works out how near everything in the clip is (about a minute for 30 seconds); it then shows in the preview.')}</p>}
+    {level !== null && <Hint>{t('Everything nearer than the title comes in front of it; past 95% it goes deeper into the scene, smaller with distance. The first time, Kanaa works out how near everything in the clip is (about a minute for 30 seconds); it then shows in the preview.')}</Hint>}
     {busy !== null && <p className="ed-tip" role="status"><LoaderCircle className="spin" size={13}/> {t('Preparing the picture…')} {busy ? `${Math.round(busy)}%` : ''}</p>}
     {error && <p className="ed-error" role="alert">{error}</p>}
   </>;

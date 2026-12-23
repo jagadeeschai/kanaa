@@ -26,11 +26,19 @@ async function panel(language: 'en' | 'ta', options: { layer?: boolean; text?: T
 }
 
 describe('Title panel', () => {
-  it('keeps the words with their font, size, colour and style in one Text section', async () => {
+  it('keeps the words with their size, colour and style; font and position are one tap away', async () => {
     await panel('en');
     expect(screen.getByRole('textbox', { name: 'Title' })).toBeTruthy();
-    for (const label of ['Tamil font', 'English font', 'Style', 'Position', 'Alignment']) expect(screen.getByRole('group', { name: label })).toBeTruthy();
-    for (const label of ['Size', 'Colour', 'Letter spacing']) expect(screen.getAllByText(label).length).toBeGreaterThan(0);
+    expect(screen.getByRole('group', { name: 'Style' })).toBeTruthy();
+    for (const label of ['Size', 'Colour']) expect(screen.getAllByText(label).length).toBeGreaterThan(0);
+    await userEvent.click(screen.getByRole('button', { name: /^Font/ }));
+    for (const label of ['Tamil font', 'English font']) expect(screen.getByRole('group', { name: label })).toBeTruthy();
+    const some = screen.getByRole('group', { name: 'English font' }).children.length;
+    await userEvent.click(screen.getByRole('button', { name: /^Show all/ }));
+    expect(screen.getByRole('group', { name: 'English font' }).children.length).toBeGreaterThan(some);
+    await userEvent.click(screen.getByRole('button', { name: /^Position/ }));
+    for (const label of ['Position', 'Alignment']) expect(screen.getByRole('group', { name: label })).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull();
   });
 
   it('typing changes the words; picking a style changes the style', async () => {
@@ -71,7 +79,9 @@ describe('Title panel', () => {
 
   it('is in Tamil when the interface is', async () => {
     await panel('ta');
+    await userEvent.click(screen.getByRole('button', { name: /^எழுத்துரு/ }));
     expect(screen.getByRole('group', { name: 'தமிழ் எழுத்துரு' })).toBeTruthy();  // Tamil font
+    await userEvent.click(screen.getByRole('button', { name: /^இடம்/ }));
     expect(screen.getAllByText('எழுத்து இடைவெளி').length).toBeGreaterThan(0);  // Letter spacing
   });
 });

@@ -9,7 +9,7 @@ import { t } from '../../i18n';
 import { type Clip } from '../../timeline/model';
 import { placePictureLights } from '../../timeline/pictureLights';
 import { boxInSource } from '../../timeline/tracking';
-import { Group } from '../layout';
+import { Group, Hint } from '../layout';
 import { useEditor } from '../state/EditorContext';
 
 type Made = { status: 'none' | 'ready' | 'preparing'; reason?: string; output_photo_id?: number; job_id?: string };
@@ -61,7 +61,7 @@ export function PictureLightsGroup({ clip, source }: { clip: Clip; source: { wid
   const tip = MODES.find(([value]) => value === mode)?.[2] ?? '';
   return <Group title="Picture lights" tab="effects" keywords="night sky stars moon glow twinkle sparkle shooting star lamp lantern diya flame flicker light" tip="Only what the picture has: a night sky twinkles and its moon glows; oil lamps and lanterns flicker with a warm halo.">
     <div className="ed-chips" role="group" aria-label={t('Lamps')}>{MODES.map(([value, label]) => <button key={value} className={mode === value ? 'on' : ''} aria-pressed={mode === value} onClick={() => setMode(value)}>{t(label)}</button>)}</div>
-    <p className="ed-tip">{t(tip)}</p>
+    <Hint>{t(tip)}</Hint>
     {mode === 'marked' && <div className="ed-chips" role="group" aria-label={t('Marked lamps')}>
       <button onClick={mark}>{t('Mark a lamp')}</button>
       {marks.length > 0 && <button onClick={() => setMarks([])}>{t('Clear {count} marked', { count: marks.length })}</button>}

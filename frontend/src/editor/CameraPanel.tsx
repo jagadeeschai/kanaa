@@ -1,3 +1,4 @@
+import { InfoHead, InfoLine } from './layout';
 import { useState } from 'react';
 import { Lightbulb, Video } from 'lucide-react';
 import KanaaSelect from '../components/KanaaSelect';
@@ -35,13 +36,12 @@ export default function CameraPanel() {
   const setDepth = (id: string, name: DepthName) => change({ ...timeline, layers: timeline.layers.map((layer) => (layer.id === id && (layer.kind === 'video' || layer.kind === 'text') ? { ...layer, depth: DEPTHS[name] } : layer)) } as Timeline);
   const backAll = () => change({ ...timeline, layers: timeline.layers.map((layer, index) => (layer.kind === 'video' && index === timeline.layers.findIndex((l) => l.kind === 'video') ? { ...layer, depth: DEPTHS.back } : layer)) } as Timeline);
   return <section className="ed-add" aria-label={t('Camera')}>
-    <h3 className="ed-sub"><Video size={14}/> {t('Camera')}</h3>
-    <p className="ed-tip">{t('A gentle camera over the whole video. Layers further back move less, so the picture feels deep.')}</p>
+    <InfoHead info={<>{t('A gentle camera over the whole video. Layers further back move less, so the picture feels deep.')}</>}><Video size={14}/> {t('Camera')}</InfoHead>
     <Chips label="Camera move" options={MOVES} value={camera?.move && camera.move !== 'custom' ? camera.move : camera ? null : 'off'} onPick={(id) => move(id)}/>
     <label className="ed-check"><input type="checkbox" checked={soft} disabled={!camera} onChange={(event) => camera && change({ ...timeline, camera: { ...camera, depth_blur: event.target.checked ? 1 : 0 } } as Timeline)}/>{t('Soften the background (depth of field)')}</label>
     <button className="ed-button wide" onClick={backAll}>{t('Put the main track at the back')}</button>
     <h4 className="ed-sub"><Lightbulb size={13}/> {t('Light')}</h4>
-    <p className="ed-tip">{t('A vignette, soft glow and grain over the video, and a gentle light behind each big graphic.')}</p>
+    <InfoLine>{t('A vignette, soft glow and grain over the video, and a gentle light behind each big graphic.')}</InfoLine>
     <div className="ed-narrate-actions">
       <button className={`ed-button ${lit ? 'on' : ''}`} disabled={busy} aria-pressed={lit} onClick={() => void light(false)}>{t(lit ? 'Light again' : 'Light the explainer')}</button>
       <button className="ed-button" disabled={busy || !lit} onClick={() => void light(true)}>{t('Remove the backlights')}</button>

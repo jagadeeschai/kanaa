@@ -1,4 +1,5 @@
 /** Titles on the beat (timeline/beats.ts titlesOnBeats): every title starts on the song's nearest beat, in one click. */
+import { InfoHead } from './layout';
 import { useState } from 'react';
 import { Type } from 'lucide-react';
 import { t } from '../i18n';
@@ -19,8 +20,7 @@ export default function TitlesOnBeat() {
     if (result.moved) change(result.timeline);
     setNote(result.moved ? `${result.moved} ${t(result.moved === 1 ? 'title now starts on the beat. ⌘Z undoes it.' : 'titles now start on the beat. ⌘Z undoes it.')}` : t('Your titles already start on the beat, or none is near one.'));
   };
-  return <section className="ed-add" aria-label={t('Titles on the beat')}><h3 className="ed-sub">{t('Titles on the beat')}</h3>
-    <p className="ed-tip">{t("Each title starts on the song's nearest beat (within half a second), so words land with the music. Dragged items snap to beats too.")}</p>
+  return <section className="ed-add" aria-label={t('Titles on the beat')}><InfoHead info={<>{t("Each title starts on the song's nearest beat (within half a second), so words land with the music. Dragged items snap to beats too.")}</>}>{t('Titles on the beat')}</InfoHead>
     <button className="ed-button wide" disabled={!titles || (Boolean(beatSound(timeline)) && !beats)} onClick={run}><Type size={14}/>{beats === null && beatSound(timeline) ? t('Listening for the beat…') : t('Move titles to the beat')}</button>
     {note && <p className="ed-tip" role="status">{note}</p>}</section>;
 }

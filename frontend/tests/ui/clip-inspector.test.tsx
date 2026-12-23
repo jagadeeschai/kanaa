@@ -47,6 +47,7 @@ describe('Clip panel', () => {
     await panel('en', {}, 'image');
     await tab('Effects');
     expect(groups()).toContain('Pop-out (3D)');
+    await userEvent.click(screen.getByRole('button', { name: 'Pop-out (3D)' }));
     expect(screen.getByRole('button', { name: 'Make it 3D…' })).toBeTruthy();
   });
 

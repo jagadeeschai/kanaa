@@ -1,3 +1,4 @@
+import { InfoLine } from './layout';
 import { useEffect, useState } from 'react';
 import { t } from '../i18n';
 import { SubTabs, useSubTab } from './panels/tabs/SubTabs';
@@ -77,7 +78,7 @@ export default function AskPanel({ timeline, options, project, onApply, onLowerM
     {settings?.text_configured && !editing && <>
       <SubTabs label="Ask AI tools" tabs={ASK_TABS} part={part} onChoose={choose}/>
       {part === 'ask' && <>
-      <p className="ed-tip">{t('Say what you want in English or Tamil. Kanaa suggests edits; nothing changes until you apply them, and ⌘Z undoes.')}</p>
+      <InfoLine>{t('Say what you want in English or Tamil. Kanaa suggests edits; nothing changes until you apply them, and ⌘Z undoes.')}</InfoLine>
       <textarea className="ed-ask-input" aria-label="What should Kanaa do?" rows={3} value={request} placeholder="For example: make it a warm wedding reel with captions and confetti at the end"
         onChange={(event) => setRequest(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) void ask(); }}/>
       <div className="ed-chips ed-ask-examples" role="group" aria-label="Examples">{EXAMPLES.map((text) => <button key={text} onClick={() => { setRequest(text); void ask(text); }}>{text}</button>)}</div>
@@ -92,7 +93,7 @@ export default function AskPanel({ timeline, options, project, onApply, onLowerM
       </div>}
       </>}
       {part === 'post' && <>
-      <p className="ed-tip">Title, lines and hashtags for Instagram, YouTube or WhatsApp, from your project.</p>
+      <InfoLine>Title, lines and hashtags for Instagram, YouTube or WhatsApp, from your project.</InfoLine>
       <div className="ed-chips ed-even" role="group" aria-label="Language">{([['both', 'Both'], ['en', 'English'], ['ta', 'தமிழ்']] as const).map(([id, label]) => <button key={id} className={language === id ? 'on' : ''} aria-pressed={language === id} onClick={() => setLanguage(id)}>{label}</button>)}</div>
       <button className="ed-button wide" disabled={busy !== null} onClick={() => { void write(); }}>{busy === 'describe' ? <LoaderCircle className="spin" size={14}/> : <Sparkles size={14}/>}Write the post</button>
       {post && <div className="ed-ask-post"><b>{post.title}</b><p>{post.description}</p><p className="ed-ask-tags">{post.hashtags.join(' ')}</p>

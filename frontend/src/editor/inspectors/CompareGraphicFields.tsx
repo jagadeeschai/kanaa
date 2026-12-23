@@ -1,7 +1,7 @@
 import { t } from '../../i18n';
 import type { GraphicStyle, TextItem } from '../../timeline/model';
 import { ValueSlider } from '../controls';
-import { More } from '../layout';
+import { More, Hint } from '../layout';
 import { Chips } from './parts';
 
 const STYLES: { id: GraphicStyle; label: string }[] = [{ id: 'clean', label: 'Clean white' }, { id: 'documentary', label: 'Documentary yellow' }, { id: 'dark-band', label: 'Dark band' }, { id: 'bold-colour', label: 'Bold colour' }];
@@ -21,6 +21,6 @@ export function CompareGraphicFields({ text, onChange }: { text: TextItem; onCha
       <ValueSlider label="Wait before sliding" value={graphic.split_delay ?? .3} min={0} max={Math.max(.1, Math.round(text.length * 10) / 10)} step={.1} defaultValue={.3} unit="s" decimals={1} onChange={(split_delay, group) => set({ split_delay }, group)}/>
       <ValueSlider label="Slide time" value={graphic.split_move ?? 1.2} min={.1} max={10} step={.1} defaultValue={1.2} unit="s" decimals={1} onChange={(split_move, group) => set({ split_move }, group)}/>
     </More>
-    <p className="ed-tip">{t('The clip this divider reveals shows to the right of the line; the picture below it shows to the left.')}</p>
+    <Hint>{t('The clip this divider reveals shows to the right of the line; the picture below it shows to the left.')}</Hint>
   </>;
 }

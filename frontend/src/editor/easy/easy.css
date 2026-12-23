@@ -36,14 +36,16 @@
 .ed-easy .ed-media>.ed-panel-content{padding:6px 22px 22px}
 /* What was tapped keeps its sections, as a quiet row of names above them. */
 .ed-easy .ed-inspector .ed-panel-rail-host{flex-direction:column-reverse}
-.ed-easy .ed-inspector .ed-rail-tabs{flex:none;flex-direction:row;gap:2px;padding:2px 14px 8px;border:0;overflow-x:auto;scrollbar-width:none}
-.ed-easy .ed-inspector .ed-rail-tabs>button{flex:none;width:auto;height:30px;padding:0 10px;border-radius:15px}.ed-easy .ed-inspector .ed-rail-tabs>button.on{background:var(--ez-lift);color:var(--text);box-shadow:none}
+.ed-easy .ed-inspector .ed-rail-tabs{flex:none;flex-direction:row;gap:2px;padding:2px 14px 8px;border:0;flex-wrap:wrap}
+.ed-easy .ed-inspector .ed-rail-tabs>button{flex:none;width:auto;height:30px;padding:0 9px;border-radius:15px}.ed-easy .ed-inspector .ed-rail-tabs>button.on{background:var(--ez-lift);color:var(--text);box-shadow:none}
 .ed-easy .ed-inspector .ed-rail-tabs :is(svg,.ed-rail-divider),.ed-easy .ed-inspector .ed-rail-tabs button::after{display:none}
 .ed-easy .ed-inspector .ed-rail-tabs .ed-rail-name{display:block;max-width:none;font-size:13px;line-height:18px}
 .ed-easy .ed-inspector .ed-panel-main{padding:0 22px 22px}
 
-/* The switch above a lyric's settings lines up with them. */
-.ed-easy .ed-inspector .ed-follow{margin:0 22px 6px;padding:6px 0;border:0}
+/* Whether an item follows its layer is for All tools: Easy has no layers. */
+.ed-easy .ed-scope{display:none}
+/* Sections are rows of a list, tall enough to tap. */
+.ed-easy .ed-group-head{height:46px;font-size:14px!important}.ed-easy .ed-group-summary{font-size:13px}.ed-easy .ed-tab-heading{margin-top:18px}
 
 /* Paths and their points are for All tools. */
 .ed-easy .ed-path{display:none}

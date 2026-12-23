@@ -12,7 +12,7 @@ import { activeTheme } from '../../timeline/themes';
 import { type Photo } from '../../types/photo';
 import { ValueSlider } from '../controls';
 import { openLivingAll } from '../LivingAllDialog';
-import { Group, Panel, RailContext } from '../layout';
+import { Group, Panel, RailContext, InfoRow, Hint } from '../layout';
 import { CORNERS } from './clip-parts';
 import { Chips } from './parts';
 import { BadgeCheck, Captions, ListChecks, Monitor, Music, Search, SlidersHorizontal, Volume2 } from 'lucide-react';
@@ -50,11 +50,11 @@ export function ProjectInspector() {
       <Group title="Shape and size" tab="format" startOpen keywords="canvas aspect ratio resolution size vertical reels youtube square portrait" tip="Where will you post it? Clips refit to the new shape." help="project-settings">
         <div className="ed-shapes">{shapes.map((item) => { const on = item.width === format.width && item.height === format.height; return <button key={item.id} className={on ? 'on' : ''} aria-pressed={on} onClick={() => setFormat({ width: item.width, height: item.height })} title={`${item.width} × ${item.height}`}>
           <i style={{ aspectRatio: `${item.width} / ${item.height}` }}/><span><b>{item.label}</b><small>{ratio(item.width, item.height)} · {item.width} × {item.height}</small></span></button>; })}</div>
-        <p className="ed-group-tip">Export can still make it 720p, 1080p or 4K; this sets the shape.</p>
+        <Hint>Export can still make it 720p, 1080p or 4K; this sets the shape.</Hint>
       </Group>
       <Group pro title="Frame rate" tab="format" startOpen keywords="fps frame rate frames per second smooth 24 25 30 50 60" tip="How many pictures a second. Clips keep their timing when you change it." help="project-settings">
         <Chips label="Frame rate" options={FRAME_RATES.map((rate) => ({ id: String(rate), label: `${rate} fps` }))} value={String(format.fps)} onPick={(id) => setFormat({ fps: Number(id) })}/>
-        <p className="ed-group-tip">{format.fps} fps: {RATE_TIPS[format.fps] ?? ''}.</p>
+        <Hint>{format.fps} fps: {RATE_TIPS[format.fps] ?? ''}.</Hint>
       </Group>
       <Group title="Theme" tab="look" startOpen keywords="theme look style wedding festival travel birthday" tip="One click dresses the whole video: colours, transitions, titles and music." help="themes">
         <div className="ed-add-row"><span>{theme ? <>Now: <b>{theme.label}</b></> : 'No theme'}</span><button className="ed-button" onClick={onThemes}>{theme ? 'Change theme' : 'Choose a theme'}</button></div>
@@ -75,7 +75,7 @@ export function ProjectInspector() {
             <button className={custom ? 'on' : ''} aria-pressed={custom} title="Teal and orange grade, glow, darker edges and grain, set by the sliders" onClick={() => { if (!custom) setFinish({ ...CINEMATIC, letterbox: bars }, 'cinematic-custom'); }}>Custom</button>
           </div>;
         })()}
-        <p className="ed-group-tip">A preset sets the grade below and a colour look on every clip, on every video layer but the watermark; changing a slider makes it your own.</p>
+        <Hint>A preset sets the grade below and a colour look on every clip, on every video layer but the watermark; changing a slider makes it your own.</Hint>
         {cinematicOn && <>
           <h4 className="ed-finish-head">Adjust</h4>
           {part('grade', 'Teal and orange')}{part('glow', 'Glow')}{part('vignette', 'Dark edges')}{part('grain', 'Film grain')}
@@ -89,7 +89,7 @@ export function ProjectInspector() {
           <label className="ed-lut-field"><span>Logo</span><KanaaSelect aria-label="Choose a logo image" value="" onChange={(event) => { const item = logos.find((entry) => String(entry.id) === event.target.value); if (item) onBrand(item); }}>
             <option value="">{logos.length ? t('Choose a logo…') : t('No logos yet')}</option>{logos.map((item) => <option key={item.id} value={item.id}>{item.filename}</option>)}
           </KanaaSelect></label>
-          <p className="ed-group-tip">{t('Import your logo above, or pick one from the Brand folder in Media.')}</p>
+          <Hint>{t('Import your logo above, or pick one from the Brand folder in Media.')}</Hint>
         </> : <>
           <div className="ed-add-row"><span>Now: <b>{logo?.filename ?? 'Logo'}</b></span><button className="ed-button small" onClick={onRemoveBrand}>Remove</button></div>
           {brand && brandSource && <>
@@ -102,14 +102,14 @@ export function ProjectInspector() {
       <SignatureAddGroup/>
       <BrandIntroGroup logos={logos} logo={logo} busy={introBusy} has={mainLayer(timeline).items.some((clip) => clip.id.startsWith('brand-intro'))} onMake={onBrandIntro}/>
       <Group title="Blur on fast moves" tab="look" startOpen changed={Boolean(timeline.shutter_blur)} keywords="motion blur shutter smear film camera fast movement cinematic 180" tip="Fast moves smear as they do through a film camera's shutter." help="shutter-blur">
-        <label className="ed-check"><input type="checkbox" checked={Boolean(timeline.shutter_blur)} onChange={(event) => onChange({ ...timeline, shutter_blur: event.target.checked })}/><span>Blur fast moves<small>Clips, titles and graphics that Kanaa moves. Still ones stay sharp.</small></span></label>
+        <InfoRow info={<>Clips, titles and graphics that Kanaa moves. Still ones stay sharp.</>}><label className="ed-check"><input type="checkbox" checked={Boolean(timeline.shutter_blur)} onChange={(event) => onChange({ ...timeline, shutter_blur: event.target.checked })}/><span>Blur fast moves</span></label></InfoRow>
       </Group>
       <Group pro title="LUT colour grade" tab="look" startOpen changed={Boolean(timeline.lut)} keywords="lut cube color colour grade pack cinematic wedding" tip="A professional colour lookup over the whole film. Captions stay unchanged." help="cinematic-finish">
         <label className="ed-lut-field"><span>LUT</span><KanaaSelect searchable searchPlaceholder={`Search ${luts.length || ''} LUTs…`} aria-label="Project LUT" value={timeline.lut ?? ''} onChange={(event) => onChange({ ...timeline, lut: event.target.value || null, lut_amount: timeline.lut_amount ?? 1 })}>
           <option value="">None</option>{luts.map((lut) => <option key={lut.id} value={lut.id}>{lut.name}</option>)}
         </KanaaSelect></label>
         {timeline.lut && <ValueSlider label="Intensity" value={timeline.lut_amount ?? 1} min={0} max={1} step={0.05} defaultValue={1} unit="%" factor={100} onGestureStart={onPause} onChange={(value, group) => onChange({ ...timeline, lut_amount: value }, group ?? 'project-lut')}/>}
-        <p className="ed-group-tip">{luts.length ? `${luts.length} LUTs from ${lutFolder}. The source files stay read-only.` : `No .cube LUTs found in ${lutFolder || 'your LUT folder'}.`}</p>
+        {luts.length ? <Hint>{`${luts.length} LUTs from ${lutFolder}. The source files stay read-only.`}</Hint> : <p className="ed-group-tip">{`No .cube LUTs found in ${lutFolder || 'your LUT folder'}.`}</p>}
       </Group>
       <Group title="Loudness" tab="sound" startOpen changed={Boolean(timeline.normalize_audio)} keywords="loudness normalize volume level even out audio" tip="Makes the whole video as loud as social apps expect." help="music-volume-ducking">
         {(() => {
@@ -118,9 +118,9 @@ export function ProjectInspector() {
           const silentTail = Math.max(0, duration(timeline) - Math.max(...ends));
           return silentTail > 1
             ? <p className="ed-tip" role="status">Music stops at {timecode(Math.max(...ends))}; the last {silentTail >= 10 ? `${Math.round(silentTail)}s` : `${silentTail.toFixed(1)}s`} have no music. Select the song and use Loop to the end in its panel.</p>
-            : <p className="ed-tip">Music covers the whole video.</p>;
+            : <Hint>Music covers the whole video.</Hint>;
         })()}
-        <label className="ed-check"><input type="checkbox" checked={Boolean(timeline.normalize_audio)} onChange={(event) => onChange({ ...timeline, normalize_audio: event.target.checked })}/><span>Even out loudness<small>Applied when you export.</small></span></label>
+        <InfoRow info={<>Applied when you export.</>}><label className="ed-check"><input type="checkbox" checked={Boolean(timeline.normalize_audio)} onChange={(event) => onChange({ ...timeline, normalize_audio: event.target.checked })}/><span>Even out loudness</span></label></InfoRow>
       </Group>
     </Panel>
     {void onGuide}

@@ -2,6 +2,7 @@
  * Music visualiser, one click: Bars, Circle or Wave in a colour, moving with the song for its whole length. None takes
  * it away. It is its own layer, so it can be moved, resized or faded like any clip; ⌘Z undoes it.
  */
+import { InfoLine } from './layout';
 import { useState } from 'react';
 import { AudioWaveform, LoaderCircle } from 'lucide-react';
 import { getPhoto, requestJson, waitForJob } from '../api/client';
@@ -36,7 +37,7 @@ export default function VisualiserPanel() {
 
   return <section className="ed-add" aria-label={t('Music visualiser')}><h3 className="ed-sub">{t('Music visualiser')}</h3>
     {!song ? <p className="ed-tip">{t('Add a song first (Audio › Music); the visualiser moves with it.')}</p> : <>
-      <p className="ed-tip">{t('Light that moves with the music, for the whole song.')}</p>
+      <InfoLine>{t('Light that moves with the music, for the whole song.')}</InfoLine>
       <div className="ed-chips ed-even" role="group" aria-label={t('Visualiser style')}>
         <button className={!on ? 'on' : undefined} aria-pressed={!on} disabled={busy !== null} onClick={() => { change(removeVisualiser(timeline)); setNote(null); }}>{t('None')}</button>
         {VISUALISER_STYLES.map((style) => <button key={style.id} className={on?.style === style.id ? 'on' : undefined} aria-pressed={on?.style === style.id} disabled={busy !== null} onClick={() => { void make(style.id); }}>{t(style.label)}</button>)}

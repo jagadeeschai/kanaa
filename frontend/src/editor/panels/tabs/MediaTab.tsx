@@ -1,3 +1,4 @@
+import { InfoLine } from '../../layout';
 import { Check,Clapperboard,Layers,Minus,Plus,Search,WandSparkles,X } from "lucide-react";
 import { useRef, useState } from "react";
 import { MediaPeek, PEEK_DELAY, type Peek } from "../../MediaPeek";
@@ -65,7 +66,7 @@ export function MediaTabSection1() {
             <button className="ed-button" disabled={!timeline} title={t('Create image with AI')} onClick={() => setCreatingAIImage(true)}><WandSparkles size={15}/>{t('AI image')}</button>
             <button className="ed-button" disabled={!timeline} title={t('Create video with AI')} onClick={() => openTextToVideo({ addToTimeline: addMedia, folder: projectName.replace(/\s*[–—-]\s*(3D\s+)?lyric\s+video\s*$/i, '').trim() || null })}><Clapperboard size={15}/>{t('AI video')}</button>
           </div>
-          <p className="ed-tip">{t('Import photos, videos and songs, or make new pictures and videos with AI. They land in your library and in Library here.')}</p>
+          <InfoLine>{t('Import photos, videos and songs, or make new pictures and videos with AI. They land in your library and in Library here.')}</InfoLine>
           <MediaTabSection2/>
           </>}
           {part !== 'create' && <>

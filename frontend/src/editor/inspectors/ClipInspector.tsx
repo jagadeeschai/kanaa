@@ -26,11 +26,11 @@ import { MotionPanel } from '../Keyframes';
 import { DrawPathButton } from '../PathDraw';
 import { Timing, timingSummary } from '../Timing';
 import { type TimeFieldProps, ValueSlider } from '../controls';
-import { Group, More, Panel } from '../layout';
+import { Group, More, Panel, InfoRow, Hint, SimpleContext } from '../layout';
 import { type PlaybackSource } from '../playback';
 import { AnimationPicker, Chips } from './parts';
 import { AudioLines, Clapperboard, Crop, Expand, FlipHorizontal, FlipVertical, Layers3, Lock, Maximize, Minimize, Move, Pipette, Play, Plus, RotateCcw, RotateCw, ScanFace, SlidersHorizontal, Unlock, Volume2, VolumeX, Wallpaper, WandSparkles } from 'lucide-react';
-import { useEffect } from 'react';
+import { useContext, useEffect } from 'react';
 import { pulseFor } from '../../timeline/beatsync';
 import { useSongBeats } from '../hooks/useSongBeats';
 import { VelocityRow } from './VelocityRow';
@@ -61,10 +61,11 @@ export function Inspector() {
   const stretchedToFrame = Boolean(source) && stretched && Math.abs((clip.stretch ?? 1) - stretchToFrame(source!, clip.adjust.rotation, format)) < 1e-3 && Math.abs(size - 1) < 0.01;
   const shape = useResizeShape();
   const place = (scale: number) => writeValue(writeValue(writeValue(clip.transform, 'x', local, 0.5), 'y', local, 0.5), 'scale', local, scale);
+  const simple = useContext(SimpleContext);  // Easy has nothing to offer under Backdrop until one is on.
   const isEffect = overlay?.name === EFFECT_LAYER;
   const effectFadeMax = Math.min(2, clipLength(clip) / 2);
   return <>
-    <Panel id="clip" header={<>{clip.id === 'signature-paper' && <SignatureCardGroup/>}<ActiveEffects clip={clip} onChange={onChange}/></>} tabs={[{ id: 'frame', label: 'Frame', Icon: Crop }, { id: 'look', label: 'Colour', Icon: SlidersHorizontal, changed: (clip.look ?? 'none') !== 'none' }, { id: 'effects', label: 'Effects', Icon: WandSparkles, changed: clipEffects(clip).length > 0 }, { id: 'background', label: 'Backdrop', Icon: Wallpaper, changed: Boolean(clip.cutout || clip.chroma) },
+    <Panel id="clip" header={<>{clip.id === 'signature-paper' && <SignatureCardGroup/>}<ActiveEffects clip={clip} onChange={onChange}/></>} tabs={[{ id: 'frame', label: 'Frame', Icon: Crop }, { id: 'look', label: 'Colour', Icon: SlidersHorizontal, changed: (clip.look ?? 'none') !== 'none' }, { id: 'effects', label: 'Effects', Icon: WandSparkles, changed: clipEffects(clip).length > 0 }, ...(simple && !clip.cutout && !clip.chroma ? [] : [{ id: 'background', label: 'Backdrop', Icon: Wallpaper, changed: Boolean(clip.cutout || clip.chroma) }]),
       { id: 'motion', label: 'Motion', Icon: Move, changed: Boolean(clip.living || clip.enter || clip.exit || clip.transition_in || Object.keys(clip.transform.keyframes ?? {}).length) }, ...(isMain && source?.kind === 'video' && clip.freeze == null && !clip.freeze3d ? [{ id: 'cinematic', label: 'Cinematic', Icon: Clapperboard, changed: looksOf(clip).length > 0 }] : []), ...(source?.kind === 'video' && clip.freeze == null ? [{ id: 'sound', label: 'Sound', Icon: Volume2, changed: clip.speed !== 1 || clip.muted || Boolean(clip.ramp) }] : [])]}>
     <Group title="Timing" summary={timingSummary(timing)} keywords="trim cut shorten length start end from to" help="timing-and-trimming"><Timing fields={timing}/></Group>
     {isEffect && <EffectLookGroup clip={clip} onChange={onChange} onPause={onPause}/>}
@@ -75,7 +76,7 @@ export function Inspector() {
       <ValueSlider label="Fade in" value={clip.enter?.preset === 'fade' ? clip.enter.duration : 0} min={0} max={effectFadeMax} step={0.1} defaultValue={0} unit="s" decimals={1} onChange={(duration, group) => onChange({ enter: duration ? { preset: 'fade', duration } : null }, group)}/>
       <ValueSlider label="Fade out" value={clip.exit?.preset === 'fade' ? clip.exit.duration : 0} min={0} max={effectFadeMax} step={0.1} defaultValue={0} unit="s" decimals={1} onChange={(duration, group) => onChange({ exit: duration ? { preset: 'fade', duration } : null }, group)}/>
       <Chips label="Blend" options={BLENDS} value={overlay?.blend ?? 'screen'} onPick={(blend) => onLayer({ blend })}/>
-      <p className="ed-group-tip">Timing sets its span. Slower speed stretches the pattern.</p>
+      <Hint>Timing sets its span. Slower speed stretches the pattern.</Hint>
     </Group>}
     <Group title="Frame" tab="frame" startOpen keywords="fit fill crop zoom rotate turn sideways mirror flip resize size bigger smaller corner picture in picture pip" tip="Fit shows everything; Fill covers the screen. Drag the picture to move it, or a corner to resize it." help="framing-and-rotating">
     <div className="ed-pair">
@@ -119,7 +120,7 @@ export function Inspector() {
     <ValueSlider label="Temperature" value={clip.adjust.temperature} min={0.7} max={1.4} step={0.01} defaultValue={1} unit="%" factor={100} onChange={(temperature, group) => adjust({ temperature }, group)}/>
     <ValueSlider label="Tint" value={clip.adjust.tint} min={0.75} max={1.33} step={0.01} defaultValue={1} unit="%" factor={100} onChange={(tint, group) => adjust({ tint }, group)}/>
     <ValueSlider label="Film fade" value={clip.adjust.fade} min={0} max={0.6} step={0.01} defaultValue={0} unit="%" factor={100} onChange={(fade, group) => adjust({ fade }, group)}/>
-    <p className="ed-group-tip">Above 100% warms, below cools. Tint leans green or magenta. Fade lifts blacks into a soft matte.</p>
+    <Hint>Above 100% warms, below cools. Tint leans green or magenta. Fade lifts blacks into a soft matte.</Hint>
     </More>
     </Group>
     <ColourWheelsGroup wheels={clip.wheels} onChange={(wheels, group) => onChange({ wheels }, group)}/>
@@ -256,7 +257,7 @@ export function Inspector() {
       {clip.cutout === 'remove' && <div className="ed-strength"><span className="ed-who-title">New background</span>
         {backgrounds.length ? <div className="ed-media-grid ed-backgrounds">{backgrounds.map((item) => <button key={item.id} className="ed-tile-add" onClick={() => onBackground(item)} title={`Put ${item.filename} behind, filling the frame`}><img src={photoThumbUrl(item.id)} alt="" loading="lazy"/><span className="ed-tile-label"><b>{item.filename}</b></span></button>)}</div>
           : <p className="ed-tip">Import a picture or video in Media, then choose it here.</p>}
-        <p className="ed-tip">It fills the whole frame, behind {isMain ? 'this clip' : 'the cut-out'}. A shorter video plays slower to cover it.</p></div>}
+        <Hint>It fills the whole frame, behind {isMain ? 'this clip' : 'the cut-out'}. A shorter video plays slower to cover it.</Hint></div>}
       {clip.cutout && <p className="ed-tip">{!copyReady ? `${clip.cutout === 'blur' ? `Making the ${clip.focus_pull ? 'focus pull' : `${clip.blur_amount ?? 'medium'} blur`}` : `Finding ${clip.cutout_pick?.kind === 'objects' ? 'the objects' : clip.cutout_pick?.ids ? 'the chosen people' : 'the person'}`}… This runs in the background${clip.cutout === 'blur' ? '; the preview keeps the previous blur until the new one is ready' : ', and the preview shows the original until it is ready'}.`
         : clip.cutout === 'blur' ? 'Who you choose stays sharp and everything else is softened, like a film camera focused on them.' : isMain ? 'The person shows over black until you choose a new background below.' : 'The person shows over whatever is under this layer.'}</p>}
     </Group>}
@@ -265,7 +266,7 @@ export function Inspector() {
       {clipBrandMarks.map((mark) => <div className="ed-add-row" key={mark.id}><span>{mark.name}</span><button className="ed-button small" onClick={() => onRemoveClipBrand(mark.id)}>Remove</button></div>)}
       {logos.length ? <div className="ed-media-grid ed-backgrounds">{logos.map((item) => <button key={item.id} className="ed-tile-add" onClick={() => onClipBrand(item)} title={`Put ${item.filename} over this clip`}><img src={photoThumbUrl(item.id)} alt="" loading="lazy"/><span className="ed-tile-label"><b>{item.filename}</b></span></button>)}</div>
         : <p className="ed-tip">Import the logo in Media, then pick it here. A transparent PNG looks best.</p>}
-      {logos.length > 0 && <p className="ed-tip">Top right, for this clip's length. A whole-video mark lives in Project settings.</p>}
+      {logos.length > 0 && <Hint>Top right, for this clip's length. A whole-video mark lives in Project settings.</Hint>}
     </Group>
     <Group pro title="Green screen" tab="background" startOpen={Boolean(clip.chroma) || source?.kind !== 'video'} changed={Boolean(clip.chroma)} keywords="green screen chroma key transparent blue" tip="Click the green or blue in the preview to make it see-through." help="green-screen">
     {clip.chroma ? <>
@@ -276,7 +277,7 @@ export function Inspector() {
       <ValueSlider label="Clean up green edges" value={clip.chroma.spill} min={0} max={1} step={0.01} defaultValue={DEFAULT_CHROMA.spill} unit="%" factor={100} onChange={(spill, group) => onChange({ chroma: { ...clip.chroma!, spill } }, group)}/>
       <button className="ed-button wide" onClick={() => onChange({ chroma: null })}>Turn off</button>
     </> : <>
-      <p className="ed-tip">Removes a green or blue screen. Add the clip as an overlay to put something behind it.</p>
+      <Hint>Removes a green or blue screen. Add the clip as an overlay to put something behind it.</Hint>
       <button className="ed-button wide" onClick={() => { onChange({ chroma: DEFAULT_CHROMA }); onPick(); }}><Pipette size={14}/>Remove a colour</button>
     </>}
     </Group>
@@ -310,9 +311,9 @@ export function Inspector() {
       <h3 className="ed-sub">Speed effect</h3>
       <Chips label="Speed ramp" options={RAMP_CHOICES} value={rampName(clip.ramp)} onPick={(id) => onChange({ ramp: id === 'off' ? null : RAMPS[id] })}/>
       {isMain && !clip.reverse && <VelocityRow clip={clip} onChange={onChange}/>}
-      {clip.ramp && <><RampCurve ramp={clip.ramp} at={local / ((clip.out - clip.in) / clip.speed)}/><p className="ed-tip">A ramp has no sound. Slow parts smoothen best from 60 or 120 fps footage.</p></>}
+      {clip.ramp && <><RampCurve ramp={clip.ramp} at={local / ((clip.out - clip.in) / clip.speed)}/><Hint>A ramp has no sound. Slow parts smoothen best from 60 or 120 fps footage.</Hint></>}
       {isMain && <label className="ed-check"><input type="checkbox" checked={Boolean(clip.reverse)} onChange={(event) => onChange({ reverse: event.target.checked })}/><span>Play backwards<small>{clip.reverse && !copyReady ? 'Making a reversed copy… The preview plays forwards until it is ready.' : 'Sound is off while a clip plays backwards.'}</small></span></label>}
-      <label className="ed-check"><input type="checkbox" checked={Boolean(clip.clean_voice)} onChange={(event) => onChange({ clean_voice: event.target.checked })}/><span>Clean voice<small>Removes steady background noise like fans, AC and hiss. Made once, in the background.</small></span></label>
+      <InfoRow info={<>Removes steady background noise like fans, AC and hiss. Made once, in the background.</>}><label className="ed-check"><input type="checkbox" checked={Boolean(clip.clean_voice)} onChange={(event) => onChange({ clean_voice: event.target.checked })}/><span>Clean voice</span></label></InfoRow>
       <AudioPresets value={clip.audio_presets} onChange={(audio_presets) => onChange({ audio_presets })}/>
       {canDetach && <button className="ed-button wide" onClick={onDetach}><AudioLines size={15}/>Move sound to its own track</button>}
       </More>

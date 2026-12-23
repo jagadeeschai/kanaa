@@ -8,7 +8,7 @@ import { type BlendMode, type BlurAmount, type Clip, type Corner, type CutoutPic
 import { type Focus, type MovePreset } from '../../timeline/presets';
 import { RAMPS, type RampName, type RampPoint, rampSpeed } from '../../timeline/ramp';
 import { ValueSlider } from '../controls';
-import { RailContext } from '../layout';
+import { RailContext, Hint } from '../layout';
 import { Chips, useFoundInClip } from './parts';
 import { ChevronRight, Crosshair, Eye, EyeOff, Move, X } from 'lucide-react';
 import { useContext, useState } from 'react';
@@ -97,7 +97,7 @@ export function WhoStays({ clip, onChange, local, sourceDuration }: { clip: Clip
           <button className={ids ? '' : 'on'} aria-pressed={!ids} onClick={() => pick(kind === 'people' ? null : { kind, ids: null })}>{everyone}</button>
           {tracks.map((track) => <button key={track.id} className={ids?.includes(track.id) ? 'on' : ''} aria-pressed={Boolean(ids?.includes(track.id))} onClick={() => toggle(track.id)}><i className="ed-who-dot" style={{ background: track.colour }}/>{track.label}</button>)}
         </div>
-        {tracks.length > 1 && <p className="ed-tip">{blur ? 'The ones you choose stay sharp; the rest blur with the background.' : 'The ones you choose stay in front of the title; the rest go behind it.'}</p>}
+        {tracks.length > 1 && <Hint>{blur ? 'The ones you choose stay sharp; the rest blur with the background.' : 'The ones you choose stay in front of the title; the rest go behind it.'}</Hint>}
         {blur && tracks.length > 0 && (!pull ? <button className="ed-button wide" onClick={startPull} title="Part way through, the focus moves to someone else, like a film camera"><Crosshair size={14}/>Pull focus at the playhead</button>
           : <div className="ed-pull">
             <span className="ed-who-title">Then the focus moves to</span>
