@@ -1,5 +1,7 @@
 """A finished video saved to Downloads: under its own name, never over another file, and only from the Mac itself."""
+import os
 import tempfile
+import time
 import unittest
 import uuid
 from pathlib import Path
@@ -39,9 +41,33 @@ class SaveCopy(unittest.TestCase):
         self.assertEqual(save_copy_service.free_name(self.folder, '...').name, 'Video.mp4')
 
     def test_a_copy_that_fails_leaves_nothing(self):
-        with patch.object(save_copy_service.shutil, 'copyfile', side_effect=OSError('gone')), self.assertRaises(OSError):
+        with patch.object(save_copy_service, 'duplicate', side_effect=OSError('gone')), self.assertRaises(OSError):
             save_copy_service.save_copy(self.source, 'a.mp4', self.folder)
         self.assertEqual(list(self.folder.iterdir()), [])
+
+    def test_a_copy_to_send_has_its_own_name_and_old_ones_go(self):
+        with patch.object(save_copy_service.tempfile, 'gettempdir', return_value=self.box.name):
+            first = save_copy_service.copy_to_send(self.source, 7, '../வா வா.mp4')
+            second = save_copy_service.copy_to_send(self.source, 7, 'வா வா.mp4')
+            self.assertEqual(second.name, 'வா வா.mp4')
+            self.assertNotEqual(first.parent, second.parent)
+            self.assertEqual(first.parent.parent, Path(self.box.name) / 'kanaa-send')
+            second.write_bytes(b'changed')
+            self.assertEqual(self.source.read_bytes(), b'video' * 100)  # The original is never touched.
+            old = time.time() - save_copy_service.KEEP_SENT - 60
+            os.utime(first.parent, (old, old))
+            save_copy_service.copy_to_send(self.source, 8, 'b.mp4')
+            self.assertFalse(first.exists())
+            self.assertTrue(second.exists())
+
+    def test_whatsapp_refusing_is_said(self):
+        with patch.object(save_copy_service.subprocess, 'run') as run:
+            run.return_value.returncode = 1
+            with self.assertRaisesRegex(ValueError, 'Show the file'):
+                save_copy_service.open_in_whatsapp(self.source)
+            run.return_value.returncode = 0
+            save_copy_service.open_in_whatsapp(self.source)
+            self.assertEqual(run.call_args.args[0], ['open', '-b', 'net.whatsapp.WhatsApp', str(self.source)])
 
 
 class SaveCopyApi(unittest.TestCase):
@@ -70,6 +96,29 @@ class SaveCopyApi(unittest.TestCase):
             self.assertTrue(shown[0].is_file())
         taken = self.client.get('/api/exports?state=downloaded').json()
         self.assertIn(media['id'], [row['id'] for row in taken['photos']])
+
+    def test_sending_opens_a_copy_and_never_the_original(self):
+        target = settings.data_dir / 'media' / f'{uuid.uuid4().hex}.mp4'
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(self.video.read_bytes())
+        media = index_media(target, 'Send me.mp4', exported=True)
+        opened = []
+        with tempfile.TemporaryDirectory() as box, patch.object(save_copy_service.tempfile, 'gettempdir', return_value=box), patch.object(save_copy_service, 'open_in_whatsapp', opened.append):
+            path = Path(self.client.post(f"/api/photos/{media['id']}/send-copy").json()['path'])
+            self.assertEqual((path.name, path.read_bytes()), ('Send me.mp4', target.read_bytes()))
+            self.assertEqual(self.client.post(f"/api/photos/{media['id']}/whatsapp").json(), {'opened': True})
+            self.assertEqual(opened[0].name, 'Send me.mp4')
+            self.assertNotEqual(opened[0], target)
+        # Opening an app is not proof that anything was sent, so the video is not marked as taken.
+        self.assertIn(media['id'], [row['id'] for row in self.client.get('/api/exports?state=ready').json()['photos']])
+
+    def test_another_device_cannot_send_from_the_mac(self):
+        gate = 'app.services.phone_service.'  # A phone that is signed in, so it gets as far as these routes.
+        with patch(gate + 'is_local', return_value=False), patch(gate + 'enabled', return_value=True), patch(gate + 'signed_in', return_value=True), patch.object(save_copy_service, 'open_in_whatsapp') as opened:
+            for way in ('send-copy', 'whatsapp', 'save-copy'):
+                self.assertEqual(self.client.post(f'/api/photos/1/{way}').status_code, 403)
+            self.assertEqual(self.client.get('/api/send-ways').json(), {'whatsapp': False})
+            opened.assert_not_called()
 
 
 class FeelField(unittest.TestCase):

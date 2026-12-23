@@ -13,6 +13,7 @@ import Dialog from './components/Dialog';
 import AISettingsFields from './components/AISettingsFields';
 import VideoAISettingsFields from './components/VideoAISettingsFields';
 import VoiceSettingsFields from './components/VoiceSettingsFields';
+import { openInWhatsApp, shareVideo, useSendWays } from './api/send';
 import ExportsPage, { download, ExportTile, type ExportsTab } from './components/ExportsPage';
 import MediaPage from './components/MediaPage';
 import { BoxedSet, Hero, Theatre } from './components/cinema';
@@ -81,6 +82,11 @@ export default function App() {
   const changeSection = (next: Section) => { setSection(next); setFolder(null); setPlace(TOP); toTop(); };
   const showExports = (tab: ExportsTab) => { setExportsTab(tab); changeSection('exports'); };
   const mark = (item: ExportItem, downloaded: boolean) => { void markDownloaded(item.id, downloaded).then(() => refresh()).catch((problem: Error) => setError(problem.message)); };
+  const ways = useSendWays();
+  const sendItems = (id: number) => [
+    ...(ways.whatsapp ? [{ label: 'Send on WhatsApp', onSelect: () => { void openInWhatsApp(id).then(() => setMessage('WhatsApp is opening with your video. Choose who gets it there.')).catch((problem: Error) => setError(problem.message)); } }] : []),
+    ...(ways.share ? [{ label: 'AirDrop, Mail and more…', onSelect: () => { void shareVideo(id).catch((problem: Error) => setError(problem.message)); } }] : []),
+  ];
   const saveProjectAction = async () => { if (!editing || saving) return; setSaving(true); try { if (editing.action === 'rename') await renameProject(editing.project.id, name); else await deleteProject(editing.project.id); setEditing(null); await refresh(); } catch (problem) { setError((problem as Error).message); } finally { setSaving(false); } };
   const projectMenu = (event: React.MouseEvent, project: Project) => {
     event.preventDefault();
@@ -101,7 +107,7 @@ export default function App() {
     const exported = 'on_this_mac' in item ? item : null;
     setMenu({ x: fromButton ? rect.left : event.clientX, y: fromButton ? rect.bottom + 4 : event.clientY, items: [
       ...(exported && !exported.on_this_mac ? [] : [{ label: 'Open', onSelect: () => setPreview(item) }]),
-      ...(exported ? exported.on_this_mac ? [{ label: exported.downloaded_at ? 'Download again' : 'Download', onSelect: () => download(exported.id) }, exported.downloaded_at ? { label: 'Mark as not downloaded', onSelect: () => mark(exported, false) } : { label: 'Mark as downloaded', onSelect: () => mark(exported, true) }] : [] : [{ label: 'Move to folder…', onSelect: () => setFiling(item) }]),
+      ...(exported ? exported.on_this_mac ? [...sendItems(exported.id), { label: exported.downloaded_at ? 'Download again' : 'Download', onSelect: () => download(exported.id) }, exported.downloaded_at ? { label: 'Mark as not downloaded', onSelect: () => mark(exported, false) } : { label: 'Mark as downloaded', onSelect: () => mark(exported, true) }] : [] : [{ label: 'Move to folder…', onSelect: () => setFiling(item) }]),
       ...(exported && !exported.on_this_mac ? [] : ['divider' as const]), { label: exported && !exported.on_this_mac ? 'Remove from this list…' : 'Delete from Kanaa…', danger: true, onSelect: () => setDeleting(item) }] });
   };
   const folders = folderIndex.folders;

@@ -1,5 +1,5 @@
 // Runs Kanaa's backend from this project's folder and shows it in its own window.
-const { app, BrowserWindow, dialog, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, shell, ShareMenu } = require('electron');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -62,7 +62,7 @@ async function waitForBackend() {
 }
 
 async function open() {
-  window = new BrowserWindow({ width: 1440, height: 900, minWidth: 900, minHeight: 600, title: 'Kanaa', backgroundColor: '#0e0c14' });
+  window = new BrowserWindow({ width: 1440, height: 900, minWidth: 900, minHeight: 600, title: 'Kanaa', backgroundColor: '#0e0c14', webPreferences: { preload: path.join(__dirname, 'preload.cjs') } });
   const shown = Date.now();
   // The animated welcome from the project folder, so it can change without rebuilding; the plain one if it's missing.
   if (fs.existsSync(SPLASH)) window.loadFile(SPLASH); else window.loadURL(LOADING);
@@ -93,6 +93,25 @@ async function open() {
   window?.loadURL(ADDRESS);
 }
 
+/**
+ * The Mac's share menu (AirDrop, Mail, Messages…) for one finished video. The page gives only its number and this app
+ * asks Kanaa for the file, so nothing else on the Mac can be offered. The person picks who gets it.
+ */
+ipcMain.handle('kanaa:share', async (event, id, at) => {
+  let origin = '';
+  try { origin = new URL(event.senderFrame.url).origin; } catch { /* Not a page of ours. */ }
+  if (origin !== ADDRESS || !Number.isSafeInteger(id) || id < 1 || !window) return 'This cannot be shared.';
+  try {
+    const answer = await fetch(`${ADDRESS}/api/photos/${id}/send-copy`, { method: 'POST', signal: AbortSignal.timeout(120000) });
+    const body = await answer.json().catch(() => ({}));
+    if (!answer.ok || !body.path || !fs.existsSync(body.path)) return typeof body.detail === 'string' ? body.detail : 'The video could not be prepared for sending.';
+    const zoom = window.webContents.getZoomFactor();
+    const point = Number.isFinite(at?.x) && Number.isFinite(at?.y) ? { x: Math.round(at.x * zoom), y: Math.round(at.y * zoom) } : {};
+    new ShareMenu({ filePaths: [body.path] }).popup({ browserWindow: window, ...point });
+    return null;
+  } catch { return 'The video could not be prepared for sending.'; }
+});
+
 /** Closing stops the backend, and that would stop an export. */
 function confirmClose(event) {
   if (confirmedQuit) return;
@@ -112,7 +131,8 @@ function confirmClose(event) {
 }
 
 // Keeps the theme and panel layout saved before the app was renamed.
-app.setPath('userData', path.join(app.getPath('appData'), 'WideAngle Motion'));
+// MOTION_USER_DATA lets a test copy run beside the real app.
+app.setPath('userData', process.env.MOTION_USER_DATA ?? path.join(app.getPath('appData'), 'WideAngle Motion'));
 if (!app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', () => { if (window) { if (window.isMinimized()) window.restore(); window.focus(); } });
 app.on('before-quit', (event) => {

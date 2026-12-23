@@ -308,17 +308,49 @@ def download(identifier: int):
     return FileResponse(row['absolute_path'], filename=row['filename'], background=BackgroundTask(shelf_service.mark_downloaded, identifier))
 
 
-@router.post('/photos/{identifier}/save-copy')
-def save_copy(identifier: int, request: Request):
-    """A copy in this Mac's Downloads folder, shown in Finder. Only from the Mac itself: a phone downloads the file instead."""
+def leaving(identifier: int, request: Request) -> tuple[Path, str]:
+    """The file and name of a video going out. Only from the Mac itself: a phone downloads the file instead."""
     if not phone_service.is_local(request.client.host if request.client else ''):
-        raise HTTPException(403, 'Only the Mac can save to its own folders. Use Download here.')
+        raise HTTPException(403, 'Only the Mac can do this. Use Download here.')
     row = get_media(identifier)
     source = Path(row['absolute_path'])
     if not source.is_file():
         raise HTTPException(404, 'This video is no longer on this Mac. It may have been moved to a drive.')
+    return source, row['filename']
+
+
+@router.get('/send-ways')
+def send_ways(request: Request):
+    return {'whatsapp': phone_service.is_local(request.client.host if request.client else '') and save_copy_service.has_whatsapp()}
+
+
+@router.post('/photos/{identifier}/send-copy')
+def send_copy(identifier: int, request: Request):
+    """A copy under the video's own name, for the Mac's share menu (desktop/main.cjs opens it)."""
+    source, filename = leaving(identifier, request)
     try:
-        target = save_copy_service.save_copy(source, row['filename'])
+        return {'path': str(save_copy_service.copy_to_send(source, identifier, filename))}
+    except OSError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.post('/photos/{identifier}/whatsapp')
+def to_whatsapp(identifier: int, request: Request):
+    """Opens the video in WhatsApp. The person picks the chat and sends it there; Kanaa sends nothing."""
+    source, filename = leaving(identifier, request)
+    try:
+        save_copy_service.open_in_whatsapp(save_copy_service.copy_to_send(source, identifier, filename))
+    except (ValueError, OSError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {'opened': True}
+
+
+@router.post('/photos/{identifier}/save-copy')
+def save_copy(identifier: int, request: Request):
+    """A copy in this Mac's Downloads folder, shown in Finder."""
+    source, filename = leaving(identifier, request)
+    try:
+        target = save_copy_service.save_copy(source, filename)
     except (ValueError, OSError) as exc:
         raise HTTPException(400, str(exc)) from exc
     shelf_service.mark_downloaded(identifier)

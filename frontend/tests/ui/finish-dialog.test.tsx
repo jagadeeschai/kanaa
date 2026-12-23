@@ -35,16 +35,36 @@ describe('Finish', () => {
     const { calls } = show(<ExportDialog timeline={timeline} projectId={7} projectName="Our day" withSound onNormalize={vi.fn()} onClose={vi.fn()} onOpen={vi.fn()}/>, '', { '/export': { job_id: 'j' }, '/status': { status: 'done', progress: 100, output_photo_id: 55 }, '/save-copy': { name: 'Our day.mp4' } });
     await userEvent.click(screen.getByRole('radio', { name: /Family and friends/ }));
     await userEvent.click(screen.getByRole('button', { name: 'Make my video' }));
-    expect((calls[0][1] as Timeline).format).toMatchObject({ width: 1280, height: 720 });
+    expect((calls.find(([url]) => url.includes('/export'))![1] as Timeline).format).toMatchObject({ width: 1280, height: 720 });
     await userEvent.click(await screen.findByRole('button', { name: 'Show the file' }, { timeout: 3000 }));
     expect(calls.at(-1)![0]).toContain('/api/photos/55/save-copy');
     expect(await screen.findByText(/Saved in Downloads as Our day.mp4/)).toBeTruthy();
+  });
+  it('sends on WhatsApp or through the share menu, whichever this Mac has', async () => {
+    const share = vi.fn(async () => null as string | null); window.kanaaMac = { share };
+    try {
+      const { calls } = show(<ExportDialog timeline={timeline} projectId={7} projectName="Our day" withSound onNormalize={vi.fn()} onClose={vi.fn()} onOpen={vi.fn()}/>, '', { '/export': { job_id: 'j' }, '/status': { status: 'done', progress: 100, output_photo_id: 55 }, '/send-ways': { whatsapp: true }, '/whatsapp': { opened: true } });
+      await userEvent.click(screen.getByRole('button', { name: 'Make my video' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Send on WhatsApp' }, { timeout: 3000 }));
+      expect(calls.at(-1)![0]).toContain('/api/photos/55/whatsapp'); expect(await screen.findByText(/WhatsApp is opening with your video/)).toBeTruthy();
+      await userEvent.click(screen.getByRole('button', { name: 'AirDrop, Mail and more' }));
+      expect(share).toHaveBeenCalledWith(55, expect.objectContaining({ x: expect.any(Number) }));
+      share.mockResolvedValueOnce('The video could not be prepared for sending.');
+      await userEvent.click(screen.getByRole('button', { name: 'AirDrop, Mail and more' }));
+      expect((await screen.findByRole('alert')).textContent).toContain('could not be prepared');
+    } finally { delete window.kanaaMac; }
+  });
+  it('offers no sending where there is none', async () => {
+    show(<ExportDialog timeline={timeline} projectId={7} projectName="Our day" withSound onNormalize={vi.fn()} onClose={vi.fn()} onOpen={vi.fn()}/>, '', { '/export': { job_id: 'j' }, '/status': { status: 'done', progress: 100, output_photo_id: 55 } });
+    await userEvent.click(screen.getByRole('button', { name: 'Make my video' }));
+    expect(await screen.findByRole('button', { name: 'Show the file' }, { timeout: 3000 })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /WhatsApp|AirDrop/ })).toBeNull();
   });
   it('makes a tall piece for a status without touching the project', async () => {
     const { calls, change } = show(<ExportDialog timeline={timeline} projectId={7} projectName="Our day" withSound onNormalize={vi.fn()} onClose={vi.fn()} onOpen={vi.fn()}/>, '', { '/export-short': { job_id: 'j' } });
     await userEvent.click(screen.getByRole('radio', { name: /Status, Reels or Shorts/ }));
     await userEvent.click(screen.getByRole('button', { name: 'Make my video' }));
-    expect(calls[0][0]).toContain('/export-short'); expect(calls[0][1]).toMatchObject({ start: 0, end: 30, look: true }); expect(change).not.toHaveBeenCalled();
+    expect(calls.find(([url]) => url.includes('/export-short'))![1]).toMatchObject({ start: 0, end: 30, look: true }); expect(change).not.toHaveBeenCalled();
   });
 });
 

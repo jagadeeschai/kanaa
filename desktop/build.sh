@@ -29,7 +29,7 @@ mv "$OUT/Electron.app" "$APP"
 RESOURCES="$APP/Contents/Resources"
 rm -f "$RESOURCES/default_app.asar"
 mkdir "$RESOURCES/app"
-cp desktop/main.cjs desktop/package.json "$RESOURCES/app/"
+cp desktop/main.cjs desktop/preload.cjs desktop/package.json "$RESOURCES/app/"
 python3 -c 'import json,sys; print(json.dumps({"root": sys.argv[1]}))' "$ROOT" > "$RESOURCES/app/root.json"
 
 backend/.venv/bin/python desktop/make_icon.py "$OUT"

@@ -1,7 +1,8 @@
 /** The simple editor's Finish: where the video will be shown, one button to make it, then what to do with the file. */
 import { useEffect, useState } from 'react';
-import { Check, Folder, LoaderCircle, Play, X, Youtube } from 'lucide-react';
+import { Check, Folder, LoaderCircle, MessageCircle, Play, Share, X, Youtube } from 'lucide-react';
 import { cancelRenderJob, exportProjectTimeline, exportShort, getJobStatus, savePhotoCopy } from '../../api/client';
+import { openInWhatsApp, shareVideo, useSendWays } from '../../api/send';
 import { YouTubeDialog } from '../../publish/YouTubeDialog';
 import { coverBrand } from '../../timeline/brand';
 import { shortsLyrics } from '../../timeline/lyric-layouts';
@@ -25,7 +26,9 @@ export function FinishDialog({ timeline, projectId, projectName, onClose, onOpen
   const [starting, setStarting] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [saving, setSaving] = useState<'file' | 'whatsapp' | 'share' | null>(null);
+  const [opened, setOpened] = useState(false);
+  const ways = useSendWays();
   const [publishing, setPublishing] = useState(false);
   useEscape(!publishing, onClose);
 
@@ -34,7 +37,7 @@ export function FinishDialog({ timeline, projectId, projectName, onClose, onOpen
   const uncited = isSongVideo(timeline) ? 0 : missingSources(timeline).length;  // A song's year is not a claim.
 
   const make = async () => {
-    setStarting(true); setProblem(null); setSaved(null);
+    setStarting(true); setProblem(null); setSaved(null); setOpened(false);
     try {
       const { job_id } = chosen.id === 'status' ? await exportShort(projectId, shortsLyrics(timeline), range[0], range[1], true)
         : await exportProjectTimeline(projectId, { ...coverBrand(timeline), format: exportFormat(timeline.format, chosen.quality) }, true);
@@ -49,11 +52,17 @@ export function FinishDialog({ timeline, projectId, projectName, onClose, onOpen
     }, 700);
     return () => clearTimeout(timer);
   }, [job]);
-  const show = async () => {
-    if (!job?.output) return;
-    setSaving(true); setProblem(null);
-    try { setSaved((await savePhotoCopy(job.output)).name); } catch (error) { setProblem(t((error as Error).message)); } finally { setSaving(false); }
+  const give = async (way: 'file' | 'whatsapp' | 'share', from?: Element) => {
+    const video = job?.output;
+    if (!video) return;
+    setSaving(way); setProblem(null); setSaved(null); setOpened(false);
+    try {
+      if (way === 'file') setSaved((await savePhotoCopy(video)).name);
+      else if (way === 'whatsapp') { await openInWhatsApp(video); setOpened(true); }
+      else await shareVideo(video, from);
+    } catch (error) { setProblem(t((error as Error).message)); } finally { setSaving(null); }
   };
+  const busy = (way: typeof saving, icon: React.ReactNode) => (saving === way ? <LoaderCircle className="spin" size={18}/> : icon);
 
   if (publishing && job?.output) return <YouTubeDialog mediaId={job.output} projectName={projectName} timeline={timeline} seconds={seconds} onClose={onClose}/>;
   const running = job && !OVER.includes(job.status ?? ''), done = job?.status === 'done';
@@ -73,11 +82,14 @@ export function FinishDialog({ timeline, projectId, projectName, onClose, onOpen
       <p className="ez-note" role="status">{job.status === 'queued' ? ez('Waiting for another video to finish…') : `${Math.round(job.progress)}% ·`} {ez('You can close this and keep working. It will be in Exports.')}</p>
       <button className="ez-plain" onClick={() => { void cancelRenderJob(job.id); }}>{ez('Stop')}</button></>}
     {done && <>
+      {(ways.whatsapp || ways.share) && <div className="ez-send">
+        {ways.whatsapp && <button className="ez-go wide" disabled={Boolean(saving)} onClick={() => { void give('whatsapp'); }}>{busy('whatsapp', <MessageCircle size={18} strokeWidth={1.8}/>)}{ez('Send on WhatsApp')}</button>}
+        {ways.share && <button className={`${ways.whatsapp ? 'ez-soft' : 'ez-go'} wide`} disabled={Boolean(saving)} onClick={(event) => { void give('share', event.currentTarget); }}>{busy('share', <Share size={17} strokeWidth={1.8}/>)}{ez('AirDrop, Mail and more')}</button>}</div>}
       <div className="ez-after">
-        <button onClick={() => { void show(); }} disabled={saving}>{saving ? <LoaderCircle className="spin" size={20}/> : <Folder size={20} strokeWidth={1.6}/>}<span>{ez('Show the file')}</span></button>
+        <button onClick={() => { void give('file'); }} disabled={Boolean(saving)}>{busy('file', <Folder size={20} strokeWidth={1.6}/>)}<span>{ez('Show the file')}</span></button>
         <button onClick={() => setPublishing(true)}><Youtube size={20} strokeWidth={1.6}/><span>{ez('Put on YouTube')}</span></button>
         <button onClick={() => { if (job.output) onOpen(job.output); onClose(); }}><Play size={20} strokeWidth={1.6}/><span>{ez('Watch it')}</span></button></div>
-      <p className="ez-note" role="status">{saved ? ez('Saved in Downloads as {name}. Drag it into WhatsApp or Mail, or right-click it and choose Share.', { name: saved }) : ez('Show the file saves a copy in Downloads, ready to send.')}</p></>}
+      <p className="ez-note" role="status">{opened ? ez('WhatsApp is opening with your video. Choose who gets it there.') : saved ? ez('Saved in Downloads as {name}. Drag it into WhatsApp or Mail, or right-click it and choose Share.', { name: saved }) : ez('Show the file saves a copy in Downloads, ready to send.')}</p></>}
     {job && ['failed', 'cancelled'].includes(job.status ?? '') && <><p className={job.status === 'failed' ? 'ez-problem' : 'ez-note'} role="alert">{job.status === 'failed' ? t(job.error ?? 'The export did not finish.') : ez('Stopped. Nothing was made.')}</p>
       <button className="ez-soft wide" onClick={() => setJob(null)}>{ez('Try again')}</button></>}
     {problem && <p className="ez-problem" role="alert">{problem}</p>}
