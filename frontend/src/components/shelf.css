@@ -1,0 +1,27 @@
+.shelf-bar{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:0 0 18px}
+.shelf-bar>.studio-search{margin-left:auto}
+.shelf-tabs{display:flex;gap:2px;padding:3px;border:1px solid var(--hairline);border-radius:10px;background:var(--panel);overflow-x:auto}
+.shelf-tabs button{display:flex;align-items:center;gap:7px;padding:7px 13px;border:0;border-radius:7px;background:none;color:inherit;font:inherit;font-size:13px;white-space:nowrap;opacity:.75}
+.shelf-tabs button:hover{opacity:1}
+.shelf-tabs button.on{background:var(--raised);font-weight:600;opacity:1}
+.shelf-tabs b{font-size:11px;font-weight:600;opacity:.75;font-variant-numeric:tabular-nums}
+.shelf-tabs b.busy{padding:1px 7px;border-radius:9px;background:#7c5cf0;color:#fff;opacity:1}
+.shelf-pager{display:flex;align-items:center;justify-content:center;gap:12px;margin:24px 0 8px;font-size:12px;font-variant-numeric:tabular-nums}
+.shelf-pager button{display:grid;place-items:center;width:32px;height:32px;border:1px solid var(--hairline);border-radius:8px;background:var(--panel);color:inherit}
+.shelf-badge{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:9px;background:var(--raised);font-size:11px;font-weight:600;white-space:nowrap}
+.shelf-badge.done{color:#2f8558}.shelf-badge.changed{color:#b26a12}
+[data-ed-theme=dark] .shelf-badge.done{color:#6fcf9b}[data-ed-theme=dark] .shelf-badge.changed{color:#efb261}
+.export-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:32px;margin-top:6px}
+.media-tile.gone .media-open>div{opacity:.55}
+.shelf-home{margin-top:28px}
+.shelf-bar .shelf-kind{width:190px;flex:none}
+.shelf-bar .shelf-series{width:260px;flex:none}
+.shelf-badge.shelf-badge.shelf-badge{display:inline-flex;width:auto;margin:0}.shelf-badge.shelf-badge.shelf-badge span{display:inline;margin:0;font:inherit;color:inherit}
+.shelf-badge svg,.media-tile .export-foot svg{position:static;flex:none;color:inherit}
+.project-info .shelf-badge.project-badge{margin-top:6px}.project-info .shelf-badge.done.done{color:#2f8558}.project-info .shelf-badge.changed.changed{color:#b26a12}
+[data-ed-theme=dark] .project-info .shelf-badge.done.done{color:#6fcf9b}[data-ed-theme=dark] .project-info .shelf-badge.changed.changed{color:#efb261}
+.export-foot a.secondary{display:inline-flex;align-items:center;gap:6px;text-decoration:none}
+.job-row em{font-style:normal}
+.empty-note{margin-top:8px;font-size:13px;opacity:.8}
+.job-row .failed{color:#d9534f}
+@media(max-width:760px){.shelf-bar>.studio-search{margin-left:0;width:100%}.shelf-tabs{width:100%}}

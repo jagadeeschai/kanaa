@@ -14,6 +14,7 @@ from app.services.asset_service import content_key, folder_for, make_peaks, mani
 from app.services.job_service import get_job, update_job
 from app.services.media_probe import MediaFacts, probe_video
 from app.services.media_service import describe, get_media, index_media
+from app.services import shelf_service
 from app.services.render_queue_service import enqueue_render
 from app.services.transcript_service import LANGUAGES, PHASE, saved_words, transcribe
 from app.services.face_service import find_faces
@@ -1684,11 +1685,13 @@ def start_export(row, timeline: dict, hardware: bool = True) -> tuple[str, Timel
         check_disk_space(target.parent, parsed.duration)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
+    asked = shelf_service.now()
 
     def run(should_cancel):
         try:
             render_timeline(parsed, media_facts, resolve_audio_asset, target, lambda progress: update_job(job_id, progress=progress), should_cancel, prepared=lambda media_id, steady, backwards, portrait: prepared_copy(media_id, steady, backwards, portrait, should_cancel), masks=lambda facts, pick: instance_service.ensure_mask(facts, instance_service.from_choice(pick), should_cancel), voices=lambda path: voice_service.ensure_clean(path, should_cancel), hardware=hardware, require_gpu=bool(row['gpu_required']))
             output = index_media(target, f"{row['name']}.mp4", exported=True)
+            shelf_service.project_exported(row['id'], asked)
             return {'progress': 100, 'output_photo_id': output['id']}
         except Exception:
             target.unlink(missing_ok=True)

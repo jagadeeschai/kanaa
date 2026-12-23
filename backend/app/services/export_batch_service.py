@@ -399,6 +399,9 @@ def _copy(item_id: int, project: Any, media: Any, folder: Path, clear_local: boo
             pass  # The drive has gone; the leftover is replaced next time.
         raise
     note = None
+    if not clear_local:
+        from app.services.shelf_service import mark_downloaded  # Here, as that module names series with this one.
+        mark_downloaded(media['id'])
     if clear_local:
         from app.api.routes import delete_media
         try:

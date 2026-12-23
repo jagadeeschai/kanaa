@@ -23,7 +23,7 @@ INTERRUPTED_MESSAGE = 'Interrupted because the server restarted. Please run it a
 CANCELLED_MESSAGE = 'Cancelled'
 ACTIVE_STATUSES = ('queued', 'running', 'cancelling')
 RECENT_JOB_LIMIT = 20
-KEPT_JOB_RECORDS = 100
+KEPT_JOB_RECORDS = 500
 AUDIO_RETENTION_SECONDS = 30 * 24 * 3600
 
 # Work the user is waiting for runs before background preparation.
@@ -184,7 +184,7 @@ def cancel_render(job_id: str) -> bool:
     return True
 
 
-def _describe(row: Any) -> dict[str, Any]:
+def describe_job(row: Any) -> dict[str, Any]:
     job = get_job(row['id']) or {}
     return {
         'job_id': row['id'], 'kind': row['kind'], 'label': row['label'], 'status': job.get('status', row['status']),
@@ -197,14 +197,14 @@ def _describe(row: Any) -> dict[str, Any]:
 def list_render_jobs() -> list[dict[str, Any]]:
     with get_connection() as conn:
         rows = conn.execute('SELECT * FROM render_jobs ORDER BY created_at DESC, rowid DESC LIMIT ?', (RECENT_JOB_LIMIT,)).fetchall()
-    return [_describe(row) for row in rows]
+    return [describe_job(row) for row in rows]
 
 
 def get_stored_render_job(job_id: str) -> dict[str, Any] | None:
     """A job from before a restart: gone from memory, still on record."""
     with get_connection() as conn:
         row = conn.execute('SELECT * FROM render_jobs WHERE id = ?', (job_id,)).fetchone()
-    return _describe(row) if row else None
+    return describe_job(row) if row else None
 
 
 def recover_after_restart() -> None:

@@ -27,7 +27,7 @@ local computer. First launch installs dependencies if needed. Ctrl+C stops them.
 1. Choose Video Editor or Lyric Video from Studio.
 2. Name a project and drop in your media. Import copies stay in Kanaa's own store.
 3. Edit and preview. Each project autosaves independently, even with the same source.
-4. Export to MP4. Progress and cancellation are available in Exports.
+4. Export to MP4. Progress and cancellation are in Exports, In progress; finished videos wait under Ready and move to Downloaded once you take them.
 5. Open the result and download it. Projects can be renamed, duplicated, or deleted.
 
 Video projects use a multi-clip timeline with video, photos, overlays, titles,

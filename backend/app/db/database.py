@@ -73,5 +73,7 @@ def init_db():
         for column, definition in (('fps', 'REAL'), ('rotation', 'INTEGER NOT NULL DEFAULT 0'), ('has_audio', 'INTEGER NOT NULL DEFAULT 0'), ('folder', 'TEXT')):
             if column not in existing:
                 conn.execute(f'ALTER TABLE photos ADD COLUMN {column} {definition}')
+        from app.services.shelf_service import add_columns  # Here, as that module reads the database.
+        add_columns(conn)
         conn.execute("INSERT OR IGNORE INTO media_folders(name) SELECT DISTINCT folder FROM photos WHERE folder IS NOT NULL AND TRIM(folder) != ''")
         conn.commit()

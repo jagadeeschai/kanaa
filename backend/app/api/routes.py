@@ -9,6 +9,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse
+from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from PIL import Image, ImageOps
@@ -26,6 +27,7 @@ router = APIRouter()
 
 from app.services.media_service import get_media, describe, index_media, song_folder
 from app.services.asset_service import request_assets
+from app.services import shelf_service
 
 
 @router.get('/health')
@@ -63,7 +65,10 @@ async def upload_media(file: UploadFile = File(...)):
 
 
 @router.get('/photos')
-def list_media(media_type: str | None = None, q: str = '', folder: str | None = None, limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0), collection: str | None = None):
+def list_media(media_type: str | None = None, q: str = '', folder: str | None = None, limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0), collection: str | None = None,
+               made: bool | None = None):
+    """`made` splits the library: False for the person's own files, True for what Kanaa made. `counts` has both, for the
+    same search and folder."""
     where, args = ['1=1'], []
     if media_type:
         where.append('media_type=?'); args.append(media_type)
@@ -75,11 +80,38 @@ def list_media(media_type: str | None = None, q: str = '', folder: str | None = 
         where.append('folder IS NULL')
     elif folder is not None:
         where.append('folder=?'); args.append(folder)
-    clause = ' AND '.join(where)
     with get_connection() as conn:
+        counts = {}
+        if made is not None:
+            split = conn.execute(f"SELECT COUNT(*) AS every, COALESCE(SUM({shelf_service.MADE_SQL}), 0) AS made FROM photos WHERE {' AND '.join(where)}", args).fetchone()
+            counts = {'yours': split['every'] - split['made'], 'made': split['made']}
+            where.append(shelf_service.MADE_SQL if made else f'NOT {shelf_service.MADE_SQL}')
+        clause = ' AND '.join(where)
         total = conn.execute(f'SELECT COUNT(*) FROM photos WHERE {clause}', args).fetchone()[0]
         rows = conn.execute(f'SELECT * FROM photos WHERE {clause} ORDER BY id DESC LIMIT ? OFFSET ?', [*args, limit, offset]).fetchall()
-    return {'photos': [describe(row) for row in rows], 'total': total, 'counts': {}}
+    return {'photos': [describe(row) for row in rows], 'total': total, 'counts': counts}
+
+
+@router.get('/exports')
+def list_exports(state: Literal['ready', 'downloaded'] = 'ready', q: str = '', series: str = '', limit: int = Query(24, ge=1, le=100), offset: int = Query(0, ge=0)):
+    return shelf_service.list_exports(state, q, series, limit, offset)
+
+
+class ExportMark(BaseModel):
+    downloaded: bool
+
+
+@router.patch('/exports/{identifier}')
+def mark_export(identifier: int, data: ExportMark):
+    if not get_media(identifier)['is_export']:
+        raise HTTPException(400, 'This is not an export.')
+    shelf_service.mark_downloaded(identifier, data.downloaded)
+    return describe(get_media(identifier))
+
+
+@router.get('/activity')
+def list_activity(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0)):
+    return shelf_service.list_activity(limit, offset)
 
 
 class FolderName(BaseModel):
@@ -270,7 +302,10 @@ def video(identifier: int, request: Request):
 @router.get('/photos/{identifier}/download')
 def download(identifier: int):
     row = get_media(identifier)
-    return FileResponse(row['absolute_path'], filename=row['filename'])
+    if not Path(row['absolute_path']).is_file():
+        raise HTTPException(404, 'This video is no longer on this Mac. It may have been moved to a drive.')
+    # Marked once the whole file has gone out, so a download that was cancelled is not called done.
+    return FileResponse(row['absolute_path'], filename=row['filename'], background=BackgroundTask(shelf_service.mark_downloaded, identifier))
 
 
 class ProjectCreate(BaseModel):

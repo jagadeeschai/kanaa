@@ -10,6 +10,7 @@ vi.mock('../../src/api/client', () => ({
   listMediaFolders: () => Promise.resolve({ folders: [], unfiled: 0 }),
   getRenderJobs: () => Promise.resolve([]),
   photoThumbUrl: () => '', photoVideoUrl: () => '',
+  requestJson: () => Promise.resolve({ photos: [], total: 0, counts: { ready: 0, downloaded: 0 }, series: [] }), retryRenderJob: vi.fn(),
   cancelRenderJob: vi.fn(), deleteProject: vi.fn(), duplicateProject: vi.fn(), getPhoto: vi.fn(), renameProject: vi.fn(),
   createProject: vi.fn(),
 }));
