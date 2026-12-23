@@ -7,7 +7,7 @@ import { YouTubeDialog } from '../../publish/YouTubeDialog';
 import { coverBrand } from '../../timeline/brand';
 import { shortsLyrics } from '../../timeline/lyric-layouts';
 import { duration, exportFormat, type Timeline } from '../../timeline/model';
-import { fileSize, showings, statusRange, type Place } from '../../timeline/simple-finish';
+import { fileSize, sizeText, showings, statusRange, type Place } from '../../timeline/simple-finish';
 import { isSongVideo } from '../../timeline/songSafe';
 import { missingSources } from '../../timeline/sources';
 import { t } from '../../i18n';
@@ -95,4 +95,3 @@ export function FinishDialog({ timeline, projectId, projectName, onClose, onOpen
     {problem && <p className="ez-problem" role="alert">{problem}</p>}
   </div></div>;
 }
-const sizeText = (megabytes: number) => (megabytes >= 1000 ? `${(megabytes / 1000).toFixed(1)} GB` : `${megabytes} MB`);

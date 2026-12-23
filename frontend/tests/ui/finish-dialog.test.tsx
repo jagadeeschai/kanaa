@@ -68,6 +68,16 @@ describe('Finish', () => {
   });
 });
 
+describe('Export in All tools', () => {
+  it('says how big each size really is', async () => {
+    show(<SimpleContext.Provider value={false}><ExportDialog timeline={timeline} projectId={7} projectName="Our day" withSound onNormalize={vi.fn()} onClose={vi.fn()} onOpen={vi.fn()}/></SimpleContext.Provider>, '');
+    const size = () => screen.getByText(/long · about/).textContent;
+    expect(size()).toContain('about 60 MB');
+    await userEvent.click(screen.getByRole('button', { name: /720p/ })); expect(size()).toContain('about 34 MB');
+    await userEvent.click(screen.getByRole('button', { name: /4K/ })); expect(size()).toContain('about 188 MB');
+  });
+});
+
 describe('Song', () => {
   const pick = async () => { await userEvent.click(screen.getByRole('button', { name: 'Change the song' })); await userEvent.click(screen.getByRole('button', { name: 'Use: By the lake' })); await screen.findByRole('alertdialog'); };
   const answers = { '/use': { asset_id: 'new', duration: 198, name: 'By the lake' } };

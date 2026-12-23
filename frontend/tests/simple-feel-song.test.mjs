@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyFeel, feelMoves, FEELS, landMoves, markMine, movesTake } from '../src/timeline/simple-feel.ts';
 import { changeSong, songEndsEarly, songOf, songVolume } from '../src/timeline/simple-song.ts';
-import { fileSize, showings, statusRange } from '../src/timeline/simple-finish.ts';
+import { fileSize, sizeText, showings, statusRange } from '../src/timeline/simple-finish.ts';
 import { entranceOf, setEntrance } from '../src/timeline/simple-words.ts';
 import { applyLayerStyles, mainLayer } from '../src/timeline/model.ts';
 
@@ -97,6 +97,9 @@ test('where it will be shown decides what is made', () => {
   assert.deepEqual(showings(film()).map((item) => [item.id, item.quality]), [['big', 1080], ['send', 720], ['status', 1080]]);
   assert.deepEqual(showings(film(undefined, { width: 1080, height: 1920, fps: 30 })).map((item) => item.id), ['big', 'send']);
   assert.equal(showings(film(undefined, { width: 3840, height: 2160, fps: 30 }))[0].quality, 2160);
-  assert.ok(fileSize(100, 720) < fileSize(100, 1080));
+  // The rates the exporters are given (gpu_export.py): 9, 16 and 50 megabits a second. A real 261.1 s export at 1080p was 523 MB.
+  assert.deepEqual([720, 1080, 2160].map((quality) => fileSize(261.1, quality)), [294, 522, 1632]);
+  assert.ok(fileSize(100, 1080, false) < fileSize(100, 1080)); assert.ok(fileSize(100, 2160, false) > fileSize(100, 1080, false));
+  assert.deepEqual([sizeText(522), sizeText(1632)], ['522 MB', '1.6 GB']);
   assert.deepEqual(statusRange(film(), 0), { range: [0, 25], chorus: false });
 });

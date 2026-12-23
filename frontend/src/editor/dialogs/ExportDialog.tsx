@@ -8,13 +8,10 @@ import { coverBrand } from "../../timeline/brand";
 import { exportSpec } from "../export-spec";
 import { FinishDialog } from "../easy/FinishDialog";
 import { SimpleContext } from "../layout";
+import { fileSize, sizeText } from "../../timeline/simple-finish";
 import { missingSources } from "../../timeline/sources";
 
 const QUALITIES = [{ id: 720, label: '720p', note: 'Smallest file' }, { id: 1080, label: '1080p', note: 'Best for most posts' }, { id: 2160, label: '4K', note: 'Slower, larger file' }];
-
-const ESTIMATED_MB_PER_SECOND_1080 = 1.1;
-
-const hardwareMbps = (shortSide: number) => ({ 720: 9, 1080: 16, 1440: 28 } as Record<number, number>)[shortSide] ?? (shortSide >= 2160 ? 50 : Math.round(shortSide * 0.015));
 
 type Props = { timeline: Timeline; projectId: number; projectName: string; withSound: boolean; onNormalize: (on: boolean) => void; onClose: () => void; onOpen: (id: number) => void };
 /** The simple editor asks where the video will be shown; All tools asks for its size. */
@@ -29,7 +26,6 @@ function FullExportDialog({ timeline, projectId, projectName, withSound, onNorma
   const seconds = duration(timeline);
   const uncited=missingSources(timeline);
   const [hardware, setHardware] = useState(true);
-  const megabytes = Math.round(seconds * (hardware ? hardwareMbps(quality) / 8 : ESTIMATED_MB_PER_SECOND_1080) * (quality / 1080) ** 2);
   const outputFormat = exportFormat(timeline.format, quality);
   const start = async () => {
     setError('');
@@ -57,7 +53,7 @@ function FullExportDialog({ timeline, projectId, projectName, withSound, onNorma
     <button className="ed-close" aria-label="Close export" onClick={onClose}><X size={17}/></button>
     <h2>Export video</h2>
     {!job && uncited.length>0 && <p role="alert" className="ed-tip">{uncited.length} {t('numbers or quotes need a source')}. {t('Add Source footnotes before sharing this documentary.')}</p>}
-    {!job && <><p>{timecode(seconds)} long · about {megabytes >= 1000 ? `${(megabytes / 1000).toFixed(1)} GB` : `${megabytes} MB`}</p>
+    {!job && <><p>{timecode(seconds)} long · about {sizeText(fileSize(seconds, quality, hardware))}</p>
       <div className="ed-qualities">{QUALITIES.map((item) => <button key={item.id} className={quality === item.id ? 'on' : ''} aria-pressed={quality === item.id} onClick={() => setQuality(item.id)}><strong>{item.label}</strong><span>{item.note}</span></button>)}</div>
       <p className="ed-export-spec">{exportSpec(outputFormat, withSound)}</p>
       <label className="ed-check"><input type="checkbox" checked={hardware} onChange={(event) => setHardware(event.target.checked)}/><span>Fast export<small>Uses this Mac's hardware encoder — several times faster, same resolution. Off gives the smallest file.</small></span></label>

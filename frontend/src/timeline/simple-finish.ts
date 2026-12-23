@@ -17,9 +17,14 @@ export function showings(timeline: Timeline): Showing[] {
   ];
 }
 
-const HARDWARE_MBPS: Record<number, number> = { 720: 9, 1080: 16, 1440: 28, 2160: 50 };
-/** About how big the file is, in megabytes. */
-export const fileSize = (seconds: number, quality: number) => Math.round(seconds * (HARDWARE_MBPS[quality] ?? 16) / 8);
+/** Megabits a second of a fast export, by its short side: as gpu_export.py and timeline_service.py ask for. */
+const hardwareMbps = (short: number) => ({ 720: 9, 1080: 16, 1440: 28 } as Record<number, number>)[short] ?? (short >= 2160 ? 50 : Math.round(short * 0.015));
+/** What the slower, smaller export came to at 1080p, in megabytes a second. It has no set rate, so it is only a guess by the picture's area. */
+const SMALLER_1080 = 1.1;
+/** About how big the file is, in megabytes. The fast rate is already for that size of picture. */
+export const fileSize = (seconds: number, quality: number, fast = true) => Math.round(seconds * (fast ? hardwareMbps(quality) / 8 : SMALLER_1080 * (quality / 1080) ** 2));
+/** 1.6 GB, 522 MB. */
+export const sizeText = (megabytes: number) => (megabytes >= 1000 ? `${(megabytes / 1000).toFixed(1)} GB` : `${megabytes} MB`);
 
 /** The stretch for a status: the song's first chorus, or a minute from where the person is in the video. */
 export function statusRange(timeline: Timeline, now: number): { range: [number, number]; chorus: boolean } {
