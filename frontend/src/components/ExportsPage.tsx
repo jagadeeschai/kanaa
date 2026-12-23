@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, ArrowDownToLine, CheckCircle2, FolderOpen, HardDrive, LoaderCircle, MoreHorizontal, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, ArrowDownToLine, CheckCircle2, FolderOpen, LoaderCircle, MoreHorizontal, X } from 'lucide-react';
 import { cancelRenderJob, retryRenderJob } from '../api/client';
-import { listActivity, listExports, type ActivityJob, type ExportItem, type ExportsPageData } from '../api/shelf';
+import { listActivity, allExports, type ActivityJob, type ExportItem, type ExportsPageData } from '../api/shelf';
 import type { RenderJob } from '../types/photo';
+import { itemsIn, ShelfTitle, Shelves, TOP } from './Shelves';
 import BatchProgress from './BatchProgress';
 import { Poster } from './cinema';
-import { clock, dateAndTime, megabytes, Nothing, PAGE, Pager, SearchBox, SeriesSelect, shortDate, Tabs } from './shelf';
+import { clock, dateAndTime, megabytes, Nothing, Pager, SearchBox, shortDate, Tabs } from './shelf';
 
 export type ExportsTab = 'ready' | 'progress' | 'downloaded' | 'activity';
 const ACTIVITY_PAGE = 20;
@@ -20,9 +21,9 @@ export function download(id: number) {
 
 export function ExportTile({ item, onOpen, onMenu }: { item: ExportItem; onOpen: (item: ExportItem) => void; onMenu?: (event: React.MouseEvent, item: ExportItem) => void }) {
   return <article className="film" onContextMenu={(event) => onMenu?.(event, item)}>
-    <Poster name={item.filename} picture={item.id} film={item.on_this_mac ? item.id : undefined} length={item.duration ?? 0} onOpen={() => onOpen(item)} away={item.on_this_mac ? undefined : <HardDrive size={17}/>}/>
-    <div className="film-foot"><span>{[clock(item.duration), megabytes(item.file_size), dateAndTime(item.created_at)].filter(Boolean).join(' · ')}</span>
-      {!item.on_this_mac ? <span className="shelf-badge" title="Moved to a drive, or removed from this Mac"><span>Not on this Mac</span></span> : item.downloaded_at && <span className="shelf-badge done"><CheckCircle2 size={12}/><span>Downloaded</span><span>{shortDate(item.downloaded_at)}</span></span>}
+    <Poster name={item.filename} picture={item.id} film={item.on_this_mac ? item.id : undefined} length={item.duration ?? 0} onOpen={() => onOpen(item)} away={!item.on_this_mac}/>
+    <div className="film-foot"><span>{(item.on_this_mac ? [clock(item.duration), megabytes(item.file_size), dateAndTime(item.created_at)] : [clock(item.duration), shortDate(item.created_at)]).filter(Boolean).join(' · ')}</span>
+      {!item.on_this_mac ? <span className="shelf-badge away" title="Moved to a drive, or removed from this Mac"><span>Not on this Mac</span></span> : item.downloaded_at && <span className="shelf-badge done"><CheckCircle2 size={12}/><span>Downloaded</span><span>{shortDate(item.downloaded_at)}</span></span>}
       {onMenu && <button className="film-more" aria-label={`More actions for ${item.filename}`} title="More actions" onClick={(event) => onMenu(event, item)}><MoreHorizontal size={17}/></button>}</div>
   </article>;
 }
@@ -35,35 +36,33 @@ export default function ExportsPage({ tab, onTab, jobs, version, batchesStarted,
   const [activity, setActivity] = useState<{ jobs: ActivityJob[]; total: number } | null>(null);
   const [page, setPage] = useState(0);
   const [search, setSearch] = useState('');
-  const [series, setSeries] = useState('');
+  const [place, setPlace] = useState(TOP);
   const list = tab === 'downloaded' ? 'downloaded' : 'ready';  // The other tabs still need its counts.
   const finished = jobs.filter((job) => job.done).map((job) => job.job_id).join();
-  useEffect(() => { setPage(0); setSeries(''); }, [tab]);
-  useEffect(() => { setPage(0); }, [search, series]);
+  useEffect(() => { setPage(0); setPlace(TOP); }, [tab]);
   useEffect(() => {
     let old = false;
-    const load = () => listExports(list, { q: search, series, limit: PAGE, offset: page * PAGE }).then((next) => {
+    const load = () => allExports(list, search).then((next) => {
       if (old) return;
       setData({ tab: list, page: next });
-      if (!next.photos.length && page > 0) setPage(Math.max(0, Math.ceil(next.total / PAGE) - 1));  // The last page has emptied.
     }).catch((problem: Error) => { if (!old) onProblem(problem.message); });
     const wait = setTimeout(() => { void load(); }, search ? 180 : 0);
     const again = setInterval(() => { if (!document.hidden) void load(); }, LOOK_AGAIN_MS);
     return () => { old = true; clearTimeout(wait); clearInterval(again); };
-  }, [list, search, series, page, version, finished, onProblem]);
+  }, [list, search, version, finished, onProblem]);
   const loadActivity = useCallback(() => listActivity(ACTIVITY_PAGE, page * ACTIVITY_PAGE).then(setActivity).catch((problem: Error) => onProblem(problem.message)), [page, onProblem]);
   useEffect(() => { if (tab === 'activity') void loadActivity(); }, [tab, loadActivity, finished]);
   const running = jobs.filter((job) => !job.done);
   const act = (work: Promise<unknown>) => { void work.then(() => { if (tab === 'activity') void loadActivity(); }).catch((problem: Error) => onProblem(problem.message)); };
-  const shown = data?.tab === tab ? data.page : null;
+  const shown = useMemo(() => (data?.tab === tab ? itemsIn(data.page.photos.map((item) => ({ ...item, name: item.filename })), place) : null), [data, tab, place]);
   return <section>
-    <div className="section-heading"><div><h1>Exports</h1></div></div>
+    <div className="section-heading"><ShelfTitle title="Exports" place={place} onPlace={setPlace}/></div>
     <div className="shelf-bar">
       <Tabs label="Exports" value={tab} onChange={onTab} tabs={[{ id: 'ready', label: 'Ready', count: data?.page.counts.ready }, { id: 'progress', label: 'In progress', count: running.length, busy: running.length > 0 }, { id: 'downloaded', label: 'Downloaded', count: data?.page.counts.downloaded }, { id: 'activity', label: 'Activity' }]}/>
-      {(tab === 'ready' || tab === 'downloaded') && <><SeriesSelect series={shown?.series ?? []} value={series} onChange={setSeries}/><SearchBox label="Search exports" value={search} onChange={setSearch}/></>}
+      {(tab === 'ready' || tab === 'downloaded') && <SearchBox label="Search exports" value={search} onChange={setSearch}/>}
     </div>
-    {(tab === 'ready' || tab === 'downloaded') && (!shown ? <div className="media-loading"><LoaderCircle className="spin" size={20}/></div> : shown.photos.length ? <><div className="film-grid">{shown.photos.map((item) => <ExportTile key={item.id} item={item} onOpen={onOpen} onMenu={onMenu}/>)}</div><Pager page={page} total={shown.total} onPage={setPage}/></>
-      : search || series ? <Nothing icon={<FolderOpen size={28}/>} title="No matching videos"/>
+    {(tab === 'ready' || tab === 'downloaded') && (!shown ? <div className="media-loading"><LoaderCircle className="spin" size={20}/></div> : shown.length ? <Shelves key={tab} items={shown} place={place} onPlace={setPlace} searching={Boolean(search)} picture={(item) => item.id} card={(item) => <ExportTile key={item.id} item={item} onOpen={onOpen} onMenu={onMenu}/>}/>
+      : search ? <Nothing icon={<FolderOpen size={28}/>} title="No matching videos"/>
       : tab === 'ready' ? <Nothing icon={<ArrowDownToLine size={28}/>} title="Nothing waiting to download">Finished videos appear here until you download them.</Nothing>
       : <Nothing icon={<CheckCircle2 size={28}/>} title="Nothing downloaded yet">A video moves here once you download it or copy it to a drive.</Nothing>)}
     {tab === 'progress' && <><BatchProgress started={batchesStarted} onProblem={onProblem} onChanged={onChanged}/>

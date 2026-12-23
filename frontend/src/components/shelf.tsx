@@ -1,6 +1,5 @@
 import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import type { ReactNode } from 'react';
-import KanaaSelect from './KanaaSelect';
 import './shelf.css';
 
 export const PAGE = 24;
@@ -31,11 +30,6 @@ export function Pager({ page, total, size = PAGE, onPage }: { page: number; tota
     <span>{`${page * size + 1}–${Math.min(total, (page + 1) * size)} / ${total}`}</span>
     <button aria-label="Next page" disabled={page >= pages - 1} onClick={() => onPage(page + 1)}><ChevronRight size={16}/></button>
   </nav>;
-}
-
-export function SeriesSelect({ series, value, onChange }: { series: { name: string; count: number }[]; value: string; onChange: (name: string) => void }) {
-  if (!series.length) return null;
-  return <KanaaSelect aria-label="Series" className="shelf-series" searchable={series.length > 8} value={value} onChange={(event) => onChange(event.target.value)}>{[<option key="" value="">All series</option>, ...series.map((item) => <option key={item.name} value={item.name}>{`${item.name} (${item.count})`}</option>)]}</KanaaSelect>;
 }
 
 export const SearchBox = ({ label, value, onChange }: { label: string; value: string; onChange: (text: string) => void }) => <label className="studio-search"><Search size={17}/><input aria-label={label} placeholder={label} value={value} onChange={(event) => onChange(event.target.value)}/></label>;

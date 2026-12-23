@@ -3,19 +3,20 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const video = (id: number, more = {}) => ({ id, filename: `Video ${id}.mp4`, media_type: 'video', duration: 65, file_size: 5e6, created_at: '2026-12-01 10:00:00', downloaded_at: null, on_this_mac: true, ...more });
-const listExports = vi.fn(async (state: string, { offset = 0 } = {}) => ({ photos: state === 'ready' ? [video(offset + 1)] : [video(90, { downloaded_at: '2026-12-02 10:00:00' }), video(91, { on_this_mac: false })], total: state === 'ready' ? 30 : 2, counts: { ready: 30, downloaded: 2 }, series: [] }));
+const allExports = vi.fn(async (state: string) => ({ photos: state === 'ready' ? Array.from({ length: 30 }, (_, i) => video(i + 1)) : [video(90, { downloaded_at: '2026-12-02 10:00:00' }), video(91, { on_this_mac: false }), video(92, { filename: 'Snowflake Basics — Ep 2: Second.mp4' }), video(93, { filename: 'Snowflake Basics — Ep 1: First.mp4' })], total: 30, counts: { ready: 30, downloaded: 4 }, series: [] }));
 const listActivity = vi.fn(async () => ({ jobs: [{ job_id: 'x', label: 'Export: Old', status: 'failed', done: true, error: 'No space left', can_retry: true, finished_at: '2026-12-01 10:00:00' }], total: 1 }));
-vi.mock('../../src/api/shelf', async (original) => ({ ...(await original<object>()), listExports, listActivity }));
+vi.mock('../../src/api/shelf', async (original) => ({ ...(await original<object>()), allExports, listActivity }));
 vi.mock('../../src/api/batch', () => ({ getBatch: async () => ({ batch: null }) }));
 
 const { default: ExportsPage } = await import('../../src/components/ExportsPage');
 const { default: ProjectsPage } = await import('../../src/components/ProjectsPage');
 const { billing } = await import('../../src/components/cinema');
+const { shelve, isCollection } = await import('../../src/api/shelf');
 const jobs = [{ job_id: 'r', kind: 'video_export', label: 'Export: Now', status: 'running', progress: 40, done: false }] as never;
 const page = (tab: 'ready' | 'progress' | 'downloaded' | 'activity', onTab = vi.fn()) => { render(<ExportsPage tab={tab} onTab={onTab} jobs={jobs} version={0} batchesStarted={0} onOpen={vi.fn()} onOpenId={vi.fn()} onMenu={vi.fn()} onProblem={vi.fn()} onChanged={vi.fn()}/>); return onTab; };
 
 describe('Exports page', () => {
-  beforeEach(() => { listExports.mockClear(); });
+  beforeEach(() => { allExports.mockClear(); });
   it('shows one page of videos to download and moves to the next', async () => {
     page('ready');
     expect(await screen.findByText('Video 1')).toBeTruthy();
@@ -34,6 +35,14 @@ describe('Exports page', () => {
     const gone = screen.getByText('Video 91').closest('article')!;
     expect(within(gone).getByText('Not on this Mac')).toBeTruthy();
     expect((within(gone).getByTitle('Video 91.mp4') as HTMLButtonElement).disabled).toBe(true);
+  });
+  it('puts a series under its bigger subject, its parts in order', async () => {
+    page('downloaded');
+    await userEvent.click(await screen.findByRole('button', { name: 'Open collection Snowflake' }));
+    expect(screen.getAllByTitle(/Ep \d/).map((poster) => poster.title)).toEqual(['Snowflake Basics — Ep 1: First.mp4', 'Snowflake Basics — Ep 2: Second.mp4']);
+    expect(screen.queryByText('Video 90')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Exports' }));
+    expect(screen.getByText('Video 90')).toBeTruthy();
   });
   it('has running work and past activity in their own tabs', async () => {
     const onTab = page('progress');
@@ -54,6 +63,13 @@ describe('Poster titles', () => {
     expect(billing('Inside a Transformer · 2 · Calculate one act')).toEqual({ title: 'Calculate one act', line: '2 · Inside a Transformer' });
     expect(billing('வா வா வெண்ணிலவே – Living lyric video')).toEqual({ title: 'வா வா வெண்ணிலவே', line: 'Living lyric video' });
     expect(billing('test')).toEqual({ title: 'test', line: '' });
+  });
+});
+
+describe('Collections', () => {
+  it('gathers series of one subject, leaves single videos alone, and gives an unknown series its own', () => {
+    const names = ['SnowPro Advanced Architect — Ep 1: A', 'holiday', 'Mock Exam Quick — Ep 1: B', 'Kubernetes — Ep 1: C', 'Kubernetes — Ep 2: D', 'Agentic Patterns — Ch 1: E'];
+    expect(shelve(names.map((name) => ({ name }))).map((entry) => (isCollection(entry) ? [entry.name, entry.projects.length, entry.series.length] : entry.name))).toEqual([['Snowflake', 2, 2], 'holiday', ['Kubernetes', 2, 1], 'Agentic Patterns — Ch 1: E']);
   });
 });
 

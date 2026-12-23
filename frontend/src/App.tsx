@@ -15,9 +15,10 @@ import VideoAISettingsFields from './components/VideoAISettingsFields';
 import VoiceSettingsFields from './components/VoiceSettingsFields';
 import ExportsPage, { download, ExportTile, type ExportsTab } from './components/ExportsPage';
 import MediaPage from './components/MediaPage';
-import { Hero, Theatre } from './components/cinema';
+import { BoxedSet, Hero, Theatre } from './components/cinema';
+import { TOP } from './components/Shelves';
 import ProjectsPage, { ProjectCard, StateBadge } from './components/ProjectsPage';
-import { listExports, markDownloaded, projectState, type ExportItem } from './api/shelf';
+import { listExports, markDownloaded, isCollection, projectState, shelve, type ExportItem } from './api/shelf';
 import ExportManyDialog from './components/ExportManyDialog';
 import StorageDialog from './components/StorageDialog';
 import PhoneAccessFields from './components/PhoneAccessFields';
@@ -26,6 +27,7 @@ import { BulkFolderDialog, CreateFolderDialog, DeleteMediaDialog, FolderDialog, 
 
 type Section = 'studio' | 'projects' | 'media' | 'exports' | 'agents';
 const HOME_PROJECTS = 10;
+const toTop = () => { for (const page of [document.scrollingElement, document.querySelector('.studio-shell')]) if (page) page.scrollTop = 0; };
 export default function App() {
   const [section, setSection] = useState<Section>('studio');
   const [projects, setProjects] = useState<Project[]>([]);
@@ -51,6 +53,7 @@ export default function App() {
   const { choice: themeChoice, next: nextTheme, set: setTheme, theme } = useAppTheme();
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [folder, setFolder] = useState<string | null>(null);
+  const [place, setPlace] = useState(TOP);
   const [folderIndex, setFolderIndex] = useState<MediaFolderIndex>({ total: 0, unfiled: 0, folders: [] });
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [managingFolder, setManagingFolder] = useState<MediaFolderSummary | null>(null);
@@ -75,7 +78,7 @@ export default function App() {
   const open = async (project: Project) => { try { setActive({ project, photo: await getPhoto(project.media_id) }); setNewKind(null); } catch (problem) { setError((problem as Error).message); } };
   const imported = (items: Photo[]) => { setMessage(`${items.length} file${items.length === 1 ? '' : 's'} imported`); void refresh(); };
   const openOutput = async (id: number) => { try { setPreview(await getPhoto(id)); void refresh(); } catch (problem) { setError((problem as Error).message); } };
-  const changeSection = (next: Section) => { setSection(next); setFolder(null); for (const page of [document.scrollingElement, document.querySelector('.studio-shell')]) if (page) page.scrollTop = 0; };
+  const changeSection = (next: Section) => { setSection(next); setFolder(null); setPlace(TOP); toTop(); };
   const showExports = (tab: ExportsTab) => { setExportsTab(tab); changeSection('exports'); };
   const mark = (item: ExportItem, downloaded: boolean) => { void markDownloaded(item.id, downloaded).then(() => refresh()).catch((problem: Error) => setError(problem.message)); };
   const saveProjectAction = async () => { if (!editing || saving) return; setSaving(true); try { if (editing.action === 'rename') await renameProject(editing.project.id, name); else await deleteProject(editing.project.id); setEditing(null); await refresh(); } catch (problem) { setError((problem as Error).message); } finally { setSaving(false); } };
@@ -105,7 +108,7 @@ export default function App() {
   const activeJobs = jobs.filter((job) => !job.done);
   const latest = projects[0];
   const latestFilm = latest && ready.items.find((item) => item.filename === `${latest.name}.mp4`);
-  const carryOn = projects.filter((project) => project !== latest && projectState(project) !== 'exported').slice(0, HOME_PROJECTS);
+  const carryOn = shelve(projects.filter((project) => project !== latest && projectState(project) !== 'exported')).slice(0, HOME_PROJECTS);
   return <><div ref={(node) => { if (node) node.inert = Boolean(active); }} className={`studio-shell ${section === 'studio' && latest ? 'at-home' : ''}`} data-ed-theme={theme} aria-hidden={active ? true : undefined}>
     <aside className="studio-sidebar"><a href="/" className="studio-brand" aria-label="Kanaa home"><span className="brand-mark"><Play size={21} fill="currentColor"/></span><span className="brand-family"><small lang="ta">கனா</small>Kanaa<span className="brand-dot">.</span></span></a><nav>{([{ id: 'studio', label: 'Studio', Icon: LayoutDashboard }, { id: 'projects', label: 'Projects', Icon: FolderOpen }, { id: 'media', label: 'Media', Icon: ImageIcon }, { id: 'exports', label: 'Exports', Icon: ArrowDownToLine }, { id: 'agents', label: 'Agent Studio', Icon: Bot }] as const).map(({ id, label, Icon }) => <button key={id} className={section === id ? 'active' : ''} onClick={() => (id === 'exports' ? showExports('ready') : changeSection(id))}><Icon size={19}/><span>{label}</span>{id === 'exports' && activeJobs.length > 0 && <b>{activeJobs.length}</b>}</button>)}</nav><button className="sidebar-bottom" title="See what Kanaa keeps on this Mac, and clear space" onClick={() => setStorageOpen(true)}><HardDrive size={19}/><div><strong>Saved on this Mac</strong></div></button></aside>
     <main className="studio-main"><header className="studio-topbar"><strong className="topbar-title">{section === 'agents' ? 'Agent Studio' : ''}</strong><div>{activeJobs.length > 0 && <button className="job-pill" title="See exports" onClick={() => showExports('progress')}><LoaderCircle className="spin" size={14}/><b>{activeJobs[0].label}</b><em>{activeJobs[0].progress > 0 ? `${activeJobs[0].progress}%` : 'Queued'}</em>{activeJobs.length > 1 && <em>+{activeJobs.length - 1}</em>}<i style={{ width: `${activeJobs[0].progress}%` }}/></button>}<button className="icon-button studio-language" aria-label={LANGUAGE === 'ta' ? 'Switch to English' : 'தமிழுக்கு மாற்று'} title={LANGUAGE === 'ta' ? 'English' : 'தமிழ்'} onClick={() => setLanguage(LANGUAGE === 'ta' ? 'en' : 'ta')} lang={LANGUAGE === 'ta' ? 'en' : 'ta'}>{LANGUAGE === 'ta' ? 'EN' : 'த'}</button><button className="icon-button studio-theme" aria-label={`Appearance: ${themeChoice}. Change`} title={`Theme: ${themeChoice === 'system' ? 'same as this Mac' : themeChoice}`} onClick={nextTheme}>{themeChoice === 'system' ? <Monitor size={19}/> : themeChoice === 'light' ? <Sun size={19}/> : <Moon size={19}/>}</button><button className="icon-button" aria-label="Phone access" title="Use Kanaa from your phone" onClick={() => setPhoneOpen(true)}><Smartphone size={19}/></button><button className="icon-button" aria-label="AI settings" title="AI image generation settings" onClick={() => setAISettingsOpen(true)}><Settings2 size={19}/></button><button className="primary small" onClick={() => setNewKind('edit')}><Plus size={17}/>New video</button></div></header>
@@ -115,16 +118,16 @@ export default function App() {
           <button className="creation-card video-card" onClick={() => setNewKind('edit')}><div className="card-overline"><span><Film size={18}/> VIDEO EDITOR</span><ArrowRight size={21}/></div><div className="clip-art" aria-hidden="true"><div className="clip-frame frame-back"/><div className="clip-frame frame-front"><div className="sun"/><div className="mountain one"/><div className="mountain two"/><span><Play size={20} fill="currentColor"/></span></div><div className="mini-timeline"><i/><i/><i/><b/></div></div><h2>Make the cut.</h2><p>Trim, transform, and give your clips a new perspective.</p><div className="card-bottom"><span>Start a video</span><span className="round-arrow"><ArrowRight size={18}/></span></div></button>
           <button className="creation-card lyric-card" onClick={() => setNewKind('lyric')}><div className="card-overline"><span><Music2 size={18}/> LYRIC VIDEO</span><Sparkles size={21}/></div><div className="lyric-art" aria-hidden="true"><div className="lyric-orbit"/><div className="lyric-words">Let the words<br/><em>move you.</em></div><div className="waveform">{Array.from({ length: 35 }, (_, i) => <i key={i} style={{ height: 5 + ((i * 13 + i * i) % 29) }}/>)}</div></div><h2>Give your song a scene.</h2><p>Sync lyrics, add your imagery, and bring every line to life.</p><div className="card-bottom"><span>Create a lyric video</span><span className="round-arrow"><ArrowRight size={18}/></span></div></button>
         </div><div className="action-tiles"><Everyday media={media} created={project => { void refresh(); void open(project); }}/></div><div className="workflow-note"><CheckCircle2 size={17}/><span>Autosaved projects</span><span className="note-dot">·</span><span>Originals stay untouched</span><span className="note-dot">·</span><span>No account needed</span></div></>}
-        {section === 'studio' && !loading && latest && <Hero project={latest} onOpen={() => { void open(latest); }} watch={latestFilm && (() => setPreview(latestFilm))} note={<StateBadge project={latest}/>}/>}
+        {section === 'studio' && !loading && latest && <Hero key={latest.id} project={latest} onOpen={() => { void open(latest); }} watch={latestFilm && (() => setPreview(latestFilm))} note={<StateBadge project={latest}/>}/>}
+        {section === 'studio' && loading && <div className="empty-state"><LoaderCircle className="spin"/><p>Opening your studio…</p></div>}
+        {section === 'studio' && carryOn.length > 0 && <section className="shelf-home"><div className="section-heading"><div><h2>Carry on with</h2></div><button className="text-button" onClick={() => changeSection('projects')}>View all <ArrowRight size={16}/></button></div><div className="reel">{carryOn.map((project) => isCollection(project) ? <BoxedSet key={project.name} collection={project} picture={(item) => item.media_id} onOpen={() => { changeSection('projects'); setPlace({ collection: project.name, series: '' }); }}/> : <ProjectCard key={project.id} project={project} onOpen={(item) => { void open(item); }} onMenu={projectMenu}/>)}</div></section>}
         {section === 'studio' && !loading && projects.length > 0 && <div className="action-tiles">
           <button className="action-tile" onClick={() => setNewKind('edit')}><span className="tile-icon video"><Film size={20}/></span><span><strong>New video</strong><small>Trim and edit clips</small></span></button>
           <button className="action-tile" onClick={() => setNewKind('lyric')}><span className="tile-icon lyric"><Music2 size={20}/></span><span><strong>New lyric video</strong><small>Sync lyrics to a song</small></span></button>
           <Everyday media={media} created={project => { void refresh(); void open(project); }}/>
         </div>}
-        {section === 'studio' && loading && <div className="empty-state"><LoaderCircle className="spin"/><p>Opening your studio…</p></div>}
-        {section === 'studio' && carryOn.length > 0 && <section className="shelf-home"><div className="section-heading"><div><h2>Carry on with</h2></div><button className="text-button" onClick={() => changeSection('projects')}>View all <ArrowRight size={16}/></button></div><div className="reel">{carryOn.map((project) => <ProjectCard key={project.id} project={project} onOpen={(item) => { void open(item); }} onMenu={projectMenu}/>)}</div></section>}
         {section === 'studio' && ready.items.length > 0 && <section className="shelf-home"><div className="section-heading"><div><h2>Ready to download</h2></div><button className="text-button" onClick={() => showExports('ready')}>View all <ArrowRight size={16}/></button></div><div className="reel">{ready.items.map((item) => <ExportTile key={item.id} item={item} onOpen={setPreview} onMenu={mediaMenu}/>)}</div></section>}
-        {section === 'projects' && <ProjectsPage projects={projects} loading={loading} onOpen={(project) => { void open(project); }} onMenu={projectMenu} onExportSeveral={() => setExportManyOpen(true)} onNew={() => setNewKind('edit')}/>}
+        {section === 'projects' && <ProjectsPage place={place} onPlace={(next) => { setPlace(next); toTop(); }} projects={projects} loading={loading} onOpen={(project) => { void open(project); }} onMenu={projectMenu} onExportSeveral={() => setExportManyOpen(true)} onNew={() => setNewKind('edit')}/>}
         {section === 'media' && <MediaPage index={folderIndex} folder={folder} onFolder={setFolder} version={version} selected={selectedMedia} onSelected={setSelectedMedia} onImported={imported} onOpen={setPreview} onMenu={mediaMenu} onFile={() => setBulkFiling(true)} onNewFolder={() => setCreatingFolder(true)} onManageFolder={setManagingFolder} onProblem={setError}/>}
         {section === 'exports' && <ExportsPage tab={exportsTab} onTab={setExportsTab} jobs={jobs} version={version} batchesStarted={batchesStarted} onOpen={setPreview} onOpenId={(id) => { void openOutput(id); }} onMenu={mediaMenu} onProblem={setError} onChanged={refresh}/>}
       </div>}

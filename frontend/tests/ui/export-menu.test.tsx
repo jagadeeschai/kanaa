@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 
 const video = { id: 7, filename: 'Song.mp4', media_type: 'video', duration: 65, file_size: 5e6, created_at: '2026-12-01 10:00:00', downloaded_at: null, on_this_mac: true };
 vi.mock('../../src/api/client', async (original) => ({ ...(await original<object>()), listProjects: async () => [], listPhotos: async () => ({ photos: [], total: 0 }), listMediaFolders: async () => ({ total: 0, folders: [], unfiled: 0 }), getRenderJobs: async () => [] }));
-vi.mock('../../src/api/shelf', async (original) => ({ ...(await original<object>()), listExports: async () => ({ photos: [video], total: 1, counts: { ready: 1, downloaded: 0 }, series: [] }) }));
+vi.mock('../../src/api/shelf', async (original) => ({ ...(await original<object>()), allExports: async () => ({ photos: [video], total: 1, counts: { ready: 1, downloaded: 0 }, series: [] }) }));
 window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
 
 it('downloads an export from its ⋯ menu', async () => {
