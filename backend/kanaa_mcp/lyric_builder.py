@@ -255,6 +255,11 @@ def build_lyric_video(api, media, list_media, timeline_of, save, look_up, intro_
         lines = [item for layer in timeline['layers'] if layer['kind'] == 'text' for item in layer['items'] if item['id'].startswith('lyric-line')]
         lived = living_shots.add(timeline, lambda shown: media(shown).get('media_type') == 'image', alive, scene_motion.chorus_spans(lines),
                                  lambda done, total: progress('Bringing the pictures to life', 10 + 85 * done // max(1, total)))
+        for shown in lived['made']:
+            item = media(shown)
+            if item.get('width') and item.get('height'):
+                sizes[shown] = (float(item['width']), float(item['height']))
+        framing.frame_people(timeline, sizes, people_in)
     if lyric_motion == 'plain' or house_style:  # The other two ways place each line about the people themselves.
         progress('Placing the words clear of people', 95)
         clear_words.place(timeline, people_in)

@@ -6,40 +6,55 @@ from typing import Callable
 
 NARROW = 1.25  # The picture is this many frames wide before it is worth moving.
 MARGIN = 0.1  # Of the frame, kept free beside the people.
+SAME = 0.3  # Boxes sharing this much of their area are the same person.
 EACH = 2  # Shots of one person before the next one's turn.
 
 
-def middle_of(span: tuple[float, float], window: float) -> float:
+def middle_of(span: tuple[float, float], window: float, centred: bool = False) -> float:
     """The picture's point to put in the middle of the frame, so `span` is inside: its own middle when that does."""
-    if span[1] - span[0] >= window * (1 - 2 * MARGIN):
+    if centred or span[1] - span[0] >= window * (1 - 2 * MARGIN):
         return (span[0] + span[1]) / 2
     room = window * (0.5 - MARGIN)
     return min(span[0] + room, max(span[1] - room, 0.5))
 
 
-def aim(found: dict, window: float, turn: int) -> float | None:
-    """Where across the picture a shot looks: at everyone when they fit, or at least at every face; people farther apart
+def span(boxes: list) -> tuple[float, float]:
+    return min(box[0] for box in boxes), max(box[2] for box in boxes)
+
+
+def aim(found: dict, window: float, turn: int) -> tuple[list, bool] | None:
+    """The boxes a shot keeps in the frame, and whether in its middle: everyone when they fit, or at least every face; people farther apart
     than that take turns, so nobody is left out of the song and nobody's face is cut by the edge. None with nobody there."""
     people, faces = found.get('people') or [], found.get('face_boxes') or []
     if not people:
         return None
-    span = lambda boxes: (min(box[0] for box in boxes), max(box[2] for box in boxes))
     everyone, heads = span(people), span(faces or people)
     if everyone[1] - everyone[0] <= window:
-        return middle_of(everyone, window)
+        return people, False
     if heads[1] - heads[0] <= window * (1 - MARGIN):
-        return (heads[0] + heads[1]) / 2  # Every face, with a shoulder or an arm outside.
+        return faces or people, True  # Every face, with a shoulder or an arm outside.
     one = sorted(people, key=lambda box: (box[0] - box[2]) * (box[3] - box[1]))[turn // EACH % len(people)]  # The largest first.
     if one[2] - one[0] > window:  # Closer than their shoulders: their face.
         one = next((face for face in faces if one[0] <= (face[0] + face[2]) / 2 <= one[2]), one)
-    return middle_of((one[0], one[2]), window)
+    return [one], False
+
+
+def follow(box: list, found: dict) -> list:
+    """The same person or face a moment later in a moving shot; where they were when the finder misses them."""
+    def shared(other) -> float:
+        area = lambda b: (b[2] - b[0]) * (b[3] - b[1])
+        both = max(0.0, min(box[2], other[2]) - max(box[0], other[0])) * max(0.0, min(box[3], other[3]) - max(box[1], other[1]))
+        return both / max(1e-9, area(box) + area(other) - both)
+    nearest = max((found.get('people') or []) + (found.get('face_boxes') or []), key=shared, default=box)
+    return nearest if shared(nearest) >= SAME else box
 
 
 def frame_people(timeline: dict, sizes: dict[int, tuple[float, float]], people_in: Callable[[int, float], dict | None]) -> int:
     """Moves each picture of the main track sideways so its people are on the frame. Run after fill_frame. A pan
-    keeps its travel. Returns how many shots moved."""
+    keeps its travel. Run again once the shots are living videos: their camera carries people sideways, so whoever the
+    photo says to frame is followed through the shot. Returns how many shots moved."""
     fw, fh = timeline['format']['width'], timeline['format']['height']
-    seen: dict[int, dict | None] = {}
+    seen: dict[tuple[int, float], dict | None] = {}
     turns: dict[str, int] = {}
     moved = 0
     for clip in timeline['layers'][0]['items']:
@@ -53,15 +68,23 @@ def frame_people(timeline: dict, sizes: dict[int, tuple[float, float]], people_i
         across = share * min([key['v'] for key in keys.get('scale') or []] or [move.get('scale', 1)])  # The picture's width in frames, at its smallest.
         if across < NARROW:
             continue
-        if picture not in seen:
-            seen[picture] = people_in(picture, 0.0)
         xs = [key['v'] for key in keys.get('x') or []] or [move.get('x', 0.5)]
         rest = (xs[0] + xs[-1]) / 2
         scene = '-'.join(clip['id'].split('-')[:3])  # Shots of one scene are lyric-scene-3, lyric-scene-3-2...
-        point = aim(seen[picture] or {}, 1 / across, turns.get(scene, 0))
+        def look(media: int, at: float) -> dict:
+            if (media, at) not in seen:
+                seen[media, at] = people_in(media, at)
+            return seen[media, at] or {}
+        # Who to frame comes from the photo: in a moving shot the finder can miss someone for a moment.
+        photo = (clip.get('living') or {}).get('original_media_id') or picture
+        aimed = aim(look(int(photo), 0.0), 1 / across, turns.get(scene, 0))
         turns[scene] = turns.get(scene, 0) + 1
-        if point is None:
+        if aimed is None:
             continue
+        kept, centred = aimed
+        if clip.get('living'):
+            kept = [follow(box, look(picture, round(clip['in'] + (clip['out'] - clip['in']) * part, 1))) for box in kept for part in (0.02, 0.5, 0.98)]
+        point = middle_of(span(kept), 1 / across, centred)
         edge = (across - 1) / 2 - 0.0005  # Beyond this the picture's own side would show.
         inside = lambda value: round(0.5 + max(-edge, min(edge, value - 0.5)), 4)
         to = 0.5 - (point - 0.5) * across

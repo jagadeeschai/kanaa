@@ -58,6 +58,21 @@ class Framing(unittest.TestCase):
         keys = clip['transform']['keyframes']['x']
         self.assertAlmostEqual(keys[1]['v'] - keys[0]['v'], 0.04, places=3)
 
+    def test_a_living_shot_is_framed_through_its_whole_length(self):
+        timeline = film(('a', 1, {}))
+        timeline['layers'][0]['items'][0]['living'] = {'original_media_id': 7}
+        man, woman = [0.2, 0.2, 0.32, 1], [0.6, 0.2, 0.7, 1]
+
+        def people_in(media, at):
+            if media == 7:
+                return {'people': [man, woman], 'face_boxes': []}
+            if at > 4:
+                return {'people': [woman], 'face_boxes': []}  # The man is missed here: the shot must not go to her.
+            return {'people': [[man[0] - 0.02 * at, 0.2, man[2] - 0.02 * at, 1], woman], 'face_boxes': []}  # The camera carries him to the left.
+        framing.frame_people(timeline, {1: (1536, 1024)}, people_in)
+        left, right = shown(timeline['layers'][0]['items'][0])
+        self.assertTrue(left < 0.15 and right > 0.32, (left, right))
+
     def test_a_wide_video_and_a_picture_with_nobody_stay_as_they_are(self):
         for fmt, people in (({'width': 1920, 'height': 1080, 'fps': 30}, [(0.0, 0.2, 0.2, 1)]), (TALL, [])):
             timeline = film(('a', 1, {}), fmt=fmt)
