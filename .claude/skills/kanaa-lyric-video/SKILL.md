@@ -94,7 +94,7 @@ The owner hand-finished the project named **"AI scene 6 still.mp4"** (the song à
 
 **Pictures (the Main layer)**
 - Filled to the frame (scale 1.1852 for 3:2 pictures), one per scene, long holds (11-38 s).
-- A different touch per scene, never the same twice in a row: a dreamy glow (intensity 0.45, softness 0.5, warmth 0.2); a beat pulse (strength 0.6, size 0.04, 120 bpm); a blur exit or blur enter (0.5 s); a cross-blur or flash transition (0.6 s); an echo smear (4 trails, decay 0.6) on the last scene.
+- A different touch per scene, never the same twice in a row: a dreamy glow (intensity 0.45, softness 0.5, warmth 0.2); a blur exit or blur enter (0.5 s); a cross-blur or flash transition (0.6 s); an echo smear (4 trails, decay 0.6) on the last scene. No beat pulse on pictures: the owner found it out of time and asked for it to go.
 - A very short cut (about 0.25 s) at a musical accent is fine.
 - The last scene ends with a 3 s fade out; the song fades out over its last 2.4 s.
 

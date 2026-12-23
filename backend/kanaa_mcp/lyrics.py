@@ -441,7 +441,6 @@ HOUSE_GLIDE = {1: (0.72, 0.32), 0: (0.29, 0.58)}
 HOUSE_GLIDE_SECONDS = 0.534
 HOUSE_SCENE_TOUCHES = [
     {'dreamy_glow': {'intensity': 0.45, 'softness': 0.5, 'warmth': 0.2}},
-    {'beat_pulse': {'strength': 0.6, 'size': 0.04, 'bpm': 120, 'offset': 0}},
     {'enter': {'preset': 'blur', 'duration': 0.5}},
     {'transition_in': {'kind': 'cross-blur', 'duration': 0.6}},
     {'transition_in': {'kind': 'flash', 'duration': 0.6}},

@@ -119,5 +119,5 @@ export function livingCost(scenes: LivingScene[]): { shots: number; pictures: nu
   const making = scenes.filter((scene) => !scene.skip);
   const seconds = making.flatMap((scene) => scene.shots).reduce((sum, shot) => sum + askedSeconds(shot), 0);
   const pictures = new Set(making.map((scene) => scene.picture)).size;
-  return { shots: making.reduce((sum, scene) => sum + scene.shots.length, 0), pictures, minutes: (pictures * 15 + seconds * 0.7) / 60, megabytes: seconds * 3.4 };
+  return { shots: making.reduce((sum, scene) => sum + scene.shots.length, 0), pictures, minutes: (pictures * 15 + seconds * 0.7) / 60, megabytes: seconds * 4.6 };
 }

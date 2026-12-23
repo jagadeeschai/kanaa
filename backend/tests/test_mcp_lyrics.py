@@ -82,6 +82,7 @@ class Build(unittest.TestCase):
         self.assertEqual(lines[1]['transform']['x'], 0.29, 'even lines go left')
         scenes = [clip for clip in t['layers'][0]['items'] if clip['id'].startswith('lyric-scene-')]
         self.assertEqual(scenes[-1]['exit'], {'preset': 'fade', 'duration': 3.0}, 'the last scene leaves slowly')
+        self.assertFalse([touch for touch in lyrics.HOUSE_SCENE_TOUCHES if 'beat_pulse' in touch], 'pictures do not pulse: a fixed beat is out of time with most songs')
 
     def test_lights_open_a_scene_once_not_at_each_of_its_shots(self):
         t = self.timeline(three_d=False)

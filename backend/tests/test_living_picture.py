@@ -62,6 +62,26 @@ class Layers(unittest.TestCase):
         self.assertTrue(whole[185:195, 205:279].all())
         self.assertFalse(whole[200:300, 347:350].any())
 
+    def test_a_persons_edge_is_the_finders_own_not_redrawn_from_brightness(self):
+        seen = np.zeros((1280, 1920), np.float32)
+        seen[200:1000, 600:1000] = 1
+        seen[200:1000, 1000:1003] = (0.75, 0.5, 0.25)  # Vision's soft line of a face.
+        whole = seen > 0.5
+        whole[200:1000, 1000:1006] = True  # What depth added in a thin rim is scene, not face.
+        whole[400:600, 500:600] = True  # What it added in a broad piece (an arm) is kept,
+        seen[600:700, 700:760] = 0.3  # as is a gap inside the person (flowers in the hair).
+        edge = living.people_edge(seen, whole)
+        self.assertLess(edge[800, 1004:].max(), 0.02)
+        self.assertGreater(edge[800, 995], 0.99)
+        self.assertGreater(edge[500, 520:600].min(), 0.95)
+        self.assertGreater(edge[650, 730], 0.95)
+
+    def test_a_small_picture_is_enlarged_for_close_shots(self):
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as folder:
+            Image.new('RGB', (1536, 1024), (90, 120, 160)).save(f'{folder}/a.png')
+            self.assertEqual(living.read_picture(Path(folder) / 'a.png').shape, (1706, 2560, 3))
+
     def test_layers_fill_in_behind_what_stands_in_front(self):
         picture = np.full((180, 320, 3), (90, 140, 200), np.uint8)
         picture[60:170, 140:180] = (200, 40, 30)

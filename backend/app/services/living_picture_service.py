@@ -31,9 +31,9 @@ from app.services.job_service import JobCancelled
 
 logger = logging.getLogger(__name__)
 RENDERER = Path(__file__).resolve().parents[2] / 'native' / 'living_render.swift'
-VERSION = 1  # Of the finished videos.
-LAYERS = 1  # Of the saved layers.
-SIDES = (1920, 2560)  # The video's long side: the picture's own, kept between these.
+VERSION = 2  # Of the finished videos.
+LAYERS = 2  # Of the saved layers.
+SIDES = (2560, 2560)  # The video's long side, least and most: a close shot shows half of it, so 1920 looked soft.
 DEPTH_SIDE = 770  # The depth model's long side here: finer than the glide's 518, so outlines sit closer.
 STANDS_OUT = 0.10  # How much nearer than the scene beside it a thing must be to go in front.
 MIN_AREA = 0.0015
@@ -102,6 +102,17 @@ def whole_people(near: np.ndarray, found: np.ndarray) -> np.ndarray:
     joined = cv2.morphologyEx(joined.astype(np.uint8), cv2.MORPH_CLOSE, disc(max(near.shape) / 480))
     _, labels = cv2.connectedComponents(joined, connectivity=8)
     return np.isin(labels, np.unique(labels[core])) & (joined > 0)
+
+
+def people_edge(seen: np.ndarray, whole: np.ndarray) -> np.ndarray:
+    """How much of each pixel is a person: Vision's own soft outline, which has the hair and the line of a face, with
+    whatever `whole_people` added only well inside its shape. Redrawing the outline from the picture's brightness
+    smeared a face into a night sky as dark as the skin."""
+    import cv2
+    unit = max(seen.shape) / 1920
+    fine = np.clip((seen - 0.08) / 0.84, 0, 1)
+    inside = cv2.erode(whole.astype(np.uint8), disc(6 * unit)).astype(np.float32)
+    return np.maximum(fine, cv2.GaussianBlur(inside, (0, 0), 1.2 * unit)).astype(np.float32)
 
 
 def things_of(rgb: np.ndarray, near: np.ndarray) -> np.ndarray:
@@ -178,7 +189,8 @@ def layers(rgb: np.ndarray, on_progress: Callable[[int], None] = lambda _: None)
     unit = max(rgb.shape[:2]) / 1920
     near = nearness(rgb)
     on_progress(18)
-    people_cover = edged(rgb, whole_people(near, people(rgb) > 0.5).astype(np.float32))
+    seen = people(rgb)
+    people_cover = people_edge(seen, whole_people(near, seen > 0.5))
     on_progress(26)
     people_colour, people_near, scene = lift(rgb, near, people_cover, True)
     on_progress(38)
@@ -206,7 +218,7 @@ def layers(rgb: np.ndarray, on_progress: Callable[[int], None] = lambda _: None)
 
 def read_picture(path: Path) -> np.ndarray:
     """The picture the right way up, RGB, at the video's size (even sides)."""
-    from PIL import Image, ImageOps
+    from PIL import Image, ImageFilter, ImageOps
     try:
         with Image.open(path) as opened:
             picture = ImageOps.exif_transpose(opened)
@@ -218,7 +230,10 @@ def read_picture(path: Path) -> np.ndarray:
     if max(picture.size) > 6 * min(picture.size):
         raise ValueError('This picture is too long and thin for a camera move.')
     scale = min(SIDES[1], max(SIDES[0], max(picture.size))) / max(picture.size)
-    return np.asarray(picture.resize(tuple(max(2, round(side * scale / 2) * 2) for side in picture.size), Image.LANCZOS))
+    sized = picture.resize(tuple(max(2, round(side * scale / 2) * 2) for side in picture.size), Image.LANCZOS)
+    if scale > 1.05:  # Enlarging softens: put the edge back, gently.
+        sized = sized.filter(ImageFilter.UnsharpMask(radius=scale, percent=60, threshold=2))
+    return np.asarray(sized)
 
 
 def layers_folder(picture: Path) -> Path:
