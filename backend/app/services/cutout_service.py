@@ -363,10 +363,24 @@ def is_ready(source: Path, mode: str) -> bool:
     return all(paths[name].is_file() for name in need)
 
 
+def _living_mask(facts: MediaFacts, target: Path, on_progress: Callable[[int], None], should_cancel: Callable[[], bool]) -> bool:
+    """A living picture's people come from its own layers. Any trouble there leaves it to the person finder."""
+    if not facts.path.name.startswith('living-'):
+        return False
+    from app.services import living_picture_service
+    try:
+        return living_picture_service.person_mask(facts.path, facts.duration or 0, facts.fps or 30, target, on_progress, should_cancel)
+    except JobCancelled:
+        raise
+    except Exception:  # noqa: BLE001
+        logger.exception('Could not take the people from the living picture %s.', facts.path.name)
+        return False
+
+
 def prepare(facts: MediaFacts, mode: str, on_progress: Callable[[int], None], should_cancel: Callable[[], bool], finder: list[str] | None = None) -> None:
     paths = files(facts.path)
     with lock_for(content_key(facts.path)):
-        if not paths[MASK].is_file():
+        if not paths[MASK].is_file() and not (finder is None and _living_mask(facts, paths[MASK], on_progress, should_cancel)):
             make_mask(facts, on_progress, should_cancel, finder)
         if mode == 'remove' and not paths[SEE_THROUGH].is_file():
             make_see_through(facts, should_cancel)

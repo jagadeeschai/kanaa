@@ -19,7 +19,7 @@ const SNAP = 0.5;  // How far a section start may move to land on a beat.
 export const LIGHT_PREFIX = 'beat-light-';
 const round = (value: number) => Math.round(value * 1000) / 1000;
 
-const CREDITS = new Set(['opening-credit', 'closing-credit']);
+export const CREDITS = new Set(['opening-credit', 'closing-credit']);
 const normal = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s]/gu, '').replace(/\s+/g, ' ').trim();
 
 /** The lyric lines of a timeline, in time order: titles that are words, not credits, graphics, laid-out designs or the

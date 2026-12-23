@@ -28,7 +28,7 @@ struct Frame {
     float mist;       // 0..1
     float seed;
     packed_float3 light;  // The colour of the scene's light, for dust and mist.
-    float unused;
+    float peopleOnly;     // 1: alpha is the people alone, not everything that stands in front.
 };
 constexpr sampler smooth(filter::linear, address::clamp_to_edge, coord::pixel);
 constexpr sampler nearness(filter::linear, address::clamp_to_edge, coord::pixel);
@@ -115,7 +115,7 @@ kernel void draw(texture2d<float> back [[texture(0)]], texture2d<float> middle [
     }
     colour += (hash(p + 0.37) - 0.5) / 255.0;  // Smooth skies stay smooth in 8 bits.
     // What covers words laid in the scene: people, and the things marked for it in the back picture's alpha.
-    float covers = max(people.a, things.a * back.sample(nearness, m).a);
+    float covers = c.peopleOnly > 0.5 ? people.a : max(people.a, things.a * back.sample(nearness, m).a);
     out.write(float4(clamp(colour, 0.0, 1.0), covers), id);
 }
 """

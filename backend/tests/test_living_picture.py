@@ -174,6 +174,62 @@ class Gpu(unittest.TestCase):
             living.render(self.folder, living.frames(living.MOVES['rise'], 20, 30, FACTS), 30, target, should_cancel=lambda: True)
         self.assertEqual(list(self.folder.glob('cancelled*')), [])
 
+    def test_the_people_alone_can_be_asked_for_without_the_picture(self):
+        import cv2
+        with tempfile.TemporaryDirectory() as other:
+            folder = Path(other)
+            write_layers(folder)
+            back = cv2.imread(str(folder / 'back.png'), cv2.IMREAD_UNCHANGED)
+            back[..., 3] = 255  # The green block stands in front of words too.
+            cv2.imwrite(str(folder / 'back.png'), back)
+            seen = {}
+            for people_only in (False, True):
+                mask = folder / f'mask-{people_only}.mp4'
+                living.render(folder, living.frames(living.MOVES['push-in'], 10, 30, FACTS, people_only=people_only), 30, None, mask=mask)
+                raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', str(mask), '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], capture_output=True, check=True).stdout
+                first = np.frombuffer(raw, np.uint8).reshape(10, -1)[0]
+                width = round((first.size * 320 / 180) ** 0.5)
+                first = first.reshape(-1, width)
+                seen[people_only] = [int(first[first.shape[0] // 2, round(width * x)]) for x in (0.5, 0.78, 0.1)]
+            self.assertTrue(seen[False][0] > 200 and seen[False][1] > 200 and seen[False][2] < 30, seen)
+            self.assertTrue(seen[True][0] > 200 and seen[True][1] < 30, seen)
+            self.assertEqual([item.name for item in folder.glob('*.tmp.mp4')], [])
+
+
+class Recipe(unittest.TestCase):
+    def test_a_figure_nobody_recognised_counts_but_not_the_ground(self):
+        import cv2
+        with tempfile.TemporaryDirectory() as other:
+            folder = Path(other)
+            write_layers(folder)
+            self.assertIsNone(living.figures(folder))  # Somebody was found: the people layer has them.
+            cv2.imwrite(str(folder / 'front.png'), np.zeros((180, 320, 4), np.uint8))
+            back = cv2.imread(str(folder / 'back.png'), cv2.IMREAD_UNCHANGED)
+            back[..., 3] = 255
+            cv2.imwrite(str(folder / 'back.png'), back)
+            middle = cv2.imread(str(folder / 'middle.png'), cv2.IMREAD_UNCHANGED)
+            middle[120:, 20:60] = 255
+            cv2.imwrite(str(folder / 'middle.png'), middle)
+            marks = living.figures(folder)
+            self.assertEqual((marks[100, 250], marks[170, 40]), (255, 0))
+
+    def test_a_living_picture_is_recognised_only_by_the_link_that_made_it(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as folder:
+            photo = Path(folder) / 'photo.jpg'
+            photo.write_bytes(b'a photo')
+            video = living.target_path(photo, 5.38, 30, 'push-in', 1.3, 0.0, 0.0)
+            link = lambda move: {'layers': [{'items': [{'living': {'original_media_id': 7, 'move': move, 'strength': 1.3, 'dust': 0, 'mist': 0}}]}]}  # noqa: E731
+
+            def found(*recipes):
+                conn = mock.MagicMock()
+                conn.__enter__.return_value.execute.return_value = [(json.dumps(recipe),) for recipe in recipes]
+                with mock.patch('app.db.database.get_connection', return_value=conn), mock.patch('app.services.media_service.get_media', return_value={'absolute_path': str(photo)}):
+                    return living.recipe_of(video, 5.3667, 30)
+            self.assertEqual(found(link('rise'), link('push-in')), {'picture': photo, 'move': 'push-in', 'strength': 1.3})
+            self.assertIsNone(found(link('rise')))
+            self.assertIsNone(found())
+
 
 if __name__ == '__main__':
     unittest.main()

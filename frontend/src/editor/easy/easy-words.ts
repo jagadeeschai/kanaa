@@ -13,6 +13,13 @@ const TAMIL: Record<string, string> = {
   'Your video, scene by scene': 'உங்கள் வீடியோ, காட்சி காட்சியாக', 'Move through the video': 'வீடியோவில் நகர',
   'Picture {n}, {seconds} seconds': 'படம் {n}, {seconds} நொடி', '{n} s': '{n} நொடி', '{count} more here': 'இங்கே இன்னும் {count}',
   'Removing this would push the later pictures out of time with the song.': 'இதை நீக்கினால் அடுத்த படங்கள் பாட்டோடு பொருந்தாமல் போகும்.',
+  'All lyrics': 'எல்லா வரிகளும்', 'Only this one': 'இது மட்டும்', Change: 'மாற்ற', 'How they appear': 'வரிகள் தோன்றும் விதம்', 'How it appears': 'தோன்றும் விதம்', 'Its own way': 'தனி விதம்',
+  Softly: 'மெதுவாக', 'Rise up': 'மேலெழும்', 'Word by word': 'சொல் சொல்லாக', 'Out of the mist': 'பனியிலிருந்து', 'From far away': 'தொலைவிலிருந்து', 'At once': 'உடனே',
+  Letters: 'எழுத்து', Plain: 'எளிமை', Gold: 'பொன்', 'Dark card': 'கருப்பு அட்டை', 'White card': 'வெள்ளை அட்டை', Rose: 'ரோஜா', Outline: 'கோடு',
+  'Where on the picture': 'படத்தில் எங்கே', Top: 'மேலே', Middle: 'நடுவில்', Bottom: 'கீழே', 'Light up as sung': 'பாடும்போது ஒளிரட்டும்', 'Behind the person': 'நபருக்குப் பின்னால்', 'Only this lyric': 'இந்த வரி மட்டும்',
+  'More choices': 'மேலும் தேர்வுகள்', 'Simple choices': 'எளிய தேர்வுகள்',
+  'All {count} lyrics changed.': 'எல்லா {count} வரிகளும் மாறின.', 'Only this lyric changed.': 'இந்த வரி மட்டும் மாறியது.', 'Changed.': 'மாற்றப்பட்டது.',
+  'Finding the person. This can take a minute.': 'நபரைக் கண்டறிகிறது. ஒரு நிமிடம் ஆகலாம்.', 'There is no room to do that here.': 'இங்கே அதைச் செய்ய இடமில்லை.',
   'All tools are on. To come back: Settings, then Easy.': 'எல்லா வசதிகளும் தெரிகின்றன. திரும்ப வர: அமைப்புகள், பிறகு எளிது.',
 };
 

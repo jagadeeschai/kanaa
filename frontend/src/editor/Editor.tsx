@@ -836,7 +836,7 @@ export default function Editor({ projectId, projectName, photo, onClose, onOpenO
   const pauseEngine = () => engineRef.current?.pause();
   const seek = useCallback((t: number) => engineRef.current?.seek(t), []);
   // What the settings panels share (state/EditorContext). Null until the project has loaded.
-  const editorShared = useMemo(() => ({ timeline, mediaById, change, projectId, openOutput: onOpenOutput, pause: () => engineRef.current?.pause(), previewLook, openGuide: (article?: string) => { if (article) openGuide(article); else setShowingHelp(true); },
+  const editorShared = useMemo(() => ({ timeline, mediaById, change, projectId, openOutput: onOpenOutput, pause: () => engineRef.current?.pause(), undo: () => dispatch({ type: 'undo' }), previewLook, openGuide: (article?: string) => { if (article) openGuide(article); else setShowingHelp(true); },
     now, seek, selectedId, select: (id: string | null) => { setMoreIds(new Set()); setSelectedId(id); },
     addMedia: (item: Photo) => setMedia((current) => (current.some((each) => each.id === item.id) ? current : [item, ...current])),
     drawBox: (onBox: (box: Box) => void) => { engineRef.current?.pause(); setDrawing({ mode: 'start', onBox }); } }), [timeline, mediaById, change, openGuide, now, seek, selectedId, projectId, onOpenOutput, previewLook]);

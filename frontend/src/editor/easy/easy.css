@@ -81,3 +81,41 @@
 }
 @media (prefers-reduced-motion:reduce){.ed-easy .ez-side{animation:none}}
 .ed-easy .ed-note{margin:0 24px 10px;background:var(--ez-lift);color:var(--text)}
+
+/* The simple choices for words. */
+.ez-words-panel{flex:1;min-height:0;overflow-y:auto;padding:4px 22px 18px}
+.ed-easy .ez-line-text{display:block;width:100%;box-sizing:border-box;padding:11px 14px;border:0;border-radius:9px;background:var(--well);color:var(--text);font:500 15px/24px Inter,'Noto Sans Tamil',sans-serif;resize:none;field-sizing:content;min-height:46px;max-height:120px}
+.ez-words-panel button{border:0;background:none;padding:0}
+.ez-seg{display:flex;padding:3px;border-radius:19px;background:var(--well)}.ed-easy .ez-seg button{flex:1;min-width:0;height:32px;padding:0 6px;border-radius:16px;color:var(--text-2);font-size:13px}.ed-easy .ez-seg button.on{background:var(--ez-seg);color:var(--text);font-weight:600}
+.ed.ed-easy{--ez-seg:#ffffff26}[data-ed-theme=light].ed-easy{--ez-seg:#fff}
+.ez-line-text+.ez-seg{margin-top:12px}
+.ez-part{margin-top:14px}.ed-easy .ez-part h3{display:flex;justify-content:space-between;gap:10px;margin:0 0 8px;font-size:14px;line-height:20px;font-weight:600;color:var(--text)}.ez-part h3 span{font-weight:400;font-size:13px;color:var(--muted)}
+.ez-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px 8px}
+.ed-easy .ez-tile{display:block;color:var(--text-2);font-size:12px;line-height:17px;text-align:center}.ed-easy .ez-tile:is(:hover,.on){color:var(--text)}
+.ez-tile-picture{display:grid;place-items:center;aspect-ratio:2;margin-bottom:3px;border-radius:7px;overflow:hidden;background:#26304d center/cover;container-type:inline-size}
+.ez-tile-picture b{display:flex;gap:.22em;font-size:10cqw;line-height:1.7;color:#fff;white-space:nowrap;text-shadow:0 1px 4px #000,0 0 2px #000}.ez-tile-picture u{text-decoration:none}
+.ed-easy .ez-tile.on .ez-tile-picture,.ed-easy .ez-letters button.on{box-shadow:0 0 0 2px var(--panel),0 0 0 3.5px var(--ez-ring)}
+.ed-easy .ez-tile:focus-visible{outline-offset:3px;border-radius:7px}
+/* At rest each picture is caught half way; under the pointer it plays through. */
+.ez-show-softly b{opacity:.55}.ez-show-mist b{filter:blur(2px);opacity:.8}.ez-show-far b{transform:scale(.55)}
+.ez-show-rise u{transform:translateY(calc(var(--i)*.38em));opacity:calc(1 - var(--i)*.32)}.ez-show-words u{opacity:calc(1 - var(--i)*.38)}
+.ez-tile:is(:hover,:focus-visible) :is(.ez-show-softly,.ez-show-mist,.ez-show-far) b{animation:.9s ease-out both}
+.ez-tile:is(:hover,:focus-visible) .ez-show-softly b{animation-name:ez-softly}.ez-tile:is(:hover,:focus-visible) .ez-show-mist b{animation-name:ez-mist}.ez-tile:is(:hover,:focus-visible) .ez-show-far b{animation-name:ez-far}
+.ez-tile:is(:hover,:focus-visible) :is(.ez-show-rise,.ez-show-words) u{animation:.5s ease-out calc(var(--i)*.24s) both}
+.ez-tile:is(:hover,:focus-visible) .ez-show-rise u{animation-name:ez-rise}.ez-tile:is(:hover,:focus-visible) .ez-show-words u{animation-name:ez-softly}
+@keyframes ez-softly{from{opacity:0}to{opacity:1}}@keyframes ez-mist{from{opacity:0;filter:blur(7px)}to{opacity:1;filter:none}}@keyframes ez-far{from{opacity:0;transform:scale(.15)}to{opacity:1;transform:none}}@keyframes ez-rise{from{opacity:0;transform:translateY(.9em)}to{opacity:1;transform:none}}
+.ez-letters{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}.ed-easy .ez-letters button{display:grid;place-items:center;height:38px;border-radius:8px;background:#26304d;color:#fff}
+.ez-letters b{font:700 21px/1.35 'Arima',Inter,sans-serif;text-shadow:0 1px 4px #000}
+.ez-letter-gold{background:linear-gradient(#fff0b8,#d79a2b);-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:none!important}
+.ez-letter-dark-card,.ez-letter-light-card{padding:0 6px;border-radius:4px;background:#121016;text-shadow:none!important}.ez-letter-light-card{background:#fff;color:#121016}
+.ez-letter-rose{background:linear-gradient(#ffe3ee,#ff7aa8);-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:none!important}.ez-letter-outline{color:transparent;-webkit-text-stroke:1.2px #fff;text-shadow:none!important}
+.ez-fonts{grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-top:8px}.ed-easy .ez-fonts button{height:32px;background:var(--well);color:var(--text)}.ez-fonts b{font-size:18px;text-shadow:none}
+.ez-switch{display:flex;align-items:center;gap:12px;min-height:40px;cursor:pointer}.ez-part+.ez-switch{margin-top:8px}.ez-switch>span{flex:1;font-weight:600}.ez-switch small{display:block;font-size:12px;line-height:16px;font-weight:400;color:var(--muted)}
+.ed-easy .ez-switch input{position:absolute;opacity:0;width:1px;height:1px}.ez-switch i{position:relative;flex:none;width:40px;height:24px;border-radius:12px;background:var(--ez-seg-off);transition:background .15s}.ez-switch i::after{content:'';position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px #0005;transition:transform .15s}
+.ed.ed-easy{--ez-seg-off:#ffffff2b}[data-ed-theme=light].ed-easy{--ez-seg-off:#1a103033}
+.ez-switch input:checked+i{background:var(--accent)}.ez-switch input:checked+i::after{transform:translateX(16px)}.ez-switch input:focus-visible+i{outline:2px solid var(--ez-ring);outline-offset:2px}
+.ed-easy .ez-row{display:flex;justify-content:space-between;align-items:center;width:100%;height:42px;margin-top:4px;border-top:1px solid var(--ez-line)!important;color:var(--text-2)}.ed-easy .ez-row:hover,.ed-easy .ez-more-back:hover{color:var(--text)}
+.ed-easy .ez-more-back{display:flex;align-items:center;gap:8px;flex:none;height:34px;margin:0 22px 4px;padding:0;border:0;background:none;color:var(--text-2)}
+.ez-said{position:absolute;z-index:5;left:50%;top:18px;transform:translateX(-50%);display:flex;align-items:center;gap:14px;height:42px;padding:0 20px;border-radius:21px;background:#1d1a22f2;color:#fff;font-size:14px;white-space:nowrap;box-shadow:0 6px 24px #0006;animation:ez-said .2s ease-out}.ed-easy .ez-said button{border:0;background:none;padding:0;color:#fff;font-weight:600}
+@keyframes ez-said{from{opacity:0;transform:translate(-50%,-8px)}}
+@media (prefers-reduced-motion:reduce){.ez-tile *,.ez-said{animation:none!important}}
