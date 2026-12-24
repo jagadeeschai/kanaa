@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { arrivalOf, changePicture, moveOf, peopleChoice, setArrival, setColour, setStay, setWeather, startMoving, stayOf, stopMoving, weatherIn, weatherPictures } from '../src/timeline/simple-pictures.ts';
+import { arrivalOf, changePicture, lightChoice, moveChoice, moveOf, peopleChoice, setArrival, setColour, setStay, setWeather, startMoving, stayOf, stopMoving, weatherIn, weatherPictures } from '../src/timeline/simple-pictures.ts';
+import { lightOf } from '../src/timeline/living.ts';
 import { clipLength } from '../src/timeline/model.ts';
 
 let n = 0;
@@ -141,4 +142,17 @@ test('people blow away with the weather and the camera left as they were', () =>
   assert.deepEqual([clear.to_dust, clear.weather, clear.move], ['form', undefined, 'push-in']);
   const stay = peopleChoice(main(wet)[1], 'stay', false);
   assert.deepEqual([stay.to_dust, stay.weather], [undefined, 'rain']);
+});
+
+test('light round the people is added to whatever is there, and taking it off leaves the rest', () => {
+  const before = song([clip('a', 1, 0, 5), living('b', 51, 5, 6, 2)]);
+  const [plain, moving] = main(before);
+  assert.deepEqual([lightChoice(plain, 'ribbons', 'gold').move, lightChoice(plain, 'ribbons', 'gold').energy], ['still', 'ribbons-gold']);
+  assert.equal(lightChoice(plain, 'none', 'gold'), null);
+  const lit = startMoving(before, 'b', 2, { id: 70, seconds: 7.2 }, { ...lightChoice(moving, 'energy', 'blue'), to_dust: 'away' }, newId);
+  assert.deepEqual(lightOf(main(lit)[1].living), { light: 'energy', hue: 'blue' });
+  const off = lightChoice(main(lit)[1], 'none', 'blue');
+  assert.deepEqual([off.energy, off.to_dust, off.move], [undefined, 'away', 'push-in']);
+  assert.equal(setWeather(lit, ['b'], 'rain', 'some', newId).moves[0].choice.energy, 'energy-blue');
+  assert.equal(moveChoice(main(lit)[1], 'lift').energy, 'energy-blue');
 });

@@ -6,9 +6,9 @@
  */
 import type { LookName, TransitionKind } from './animation.ts';
 import { shiftKeys } from './keyframes.ts';
-import { livingChoice, livingSource, NO_LOOKS, removeLiving, extrasOf, weatherOf, withPeople, type LivingChoice, type People } from './living.ts';
+import { livingChoice, livingSource, NO_LOOKS, removeLiving, extrasOf, weatherOf, withLight, withPeople, type LightId, type LivingChoice, type People } from './living.ts';
 import { HANDLE } from './living-all.ts';
-import { clipLength, fillScale, findClip, fittedSize, mainLayer, markOwn, MAX_PHOTO_SECONDS, updateClip, type Clip, type LivingMove, type LivingWeather, type SourceFacts, type Timeline, type VideoLayer } from './model.ts';
+import { clipLength, type LightHue, fillScale, findClip, fittedSize, mainLayer, markOwn, MAX_PHOTO_SECONDS, updateClip, type Clip, type LivingMove, type LivingWeather, type SourceFacts, type Timeline, type VideoLayer } from './model.ts';
 import { isSongVideo, replaceClips, type ReplaceResult } from './songSafe.ts';
 
 const round = (value: number) => Math.round(value * 1000) / 1000;
@@ -135,14 +135,17 @@ export function weatherIn(clip: Clip): { id: WeatherId | 'none'; much: HowMuch }
 export const asItIs = (clip: Clip): LivingChoice => (clip.living ? livingChoice(clip) : { move: moveOf(clip) === null ? 'push-in' : 'still', strength: CALM, dust: 0, mist: 0 });
 /** The people staying, blowing away or forming out of dust. Null: it only has to be put back as the plain photo. */
 export function peopleChoice(clip: Clip, people: People, gold: boolean): LivingChoice | null {
-  const choice = withPeople(asItIs(clip), people, gold);
-  return people === 'stay' && choice.move === 'still' && !choice.dust && !choice.mist && !choice.weather ? null : choice;
+  return orPhoto(withPeople(asItIs(clip), people, gold));
 }
+/** Light circling the people, or energy along their outline. Null as above. */
+export const lightChoice = (clip: Clip, light: LightId, hue: LightHue): LivingChoice | null => orPhoto(withLight(asItIs(clip), light, hue));
+/** Null when nothing in it would move, so the plain photo does. */
+const orPhoto = (choice: LivingChoice): LivingChoice | null => (choice.move === 'still' && !choice.dust && !choice.mist && !choice.weather && !choice.to_dust && !choice.energy && !choice.fly ? null : choice);
 /** What to make for this picture to have the weather, its camera as it is: one that stands still goes on standing still.
  *  Null: it only has to be put back as the plain photo. */
 export function weatherChoice(clip: Clip, id: WeatherId | 'none', much: HowMuch): LivingChoice | null {
   const { weather: _w, weather_amount: _a, ...clear } = asItIs(clip);
-  if (id === 'none') return clear.move === 'still' && !clear.dust && !clear.to_dust ? null : { ...clear, mist: 0 };
+  if (id === 'none') return orPhoto({ ...clear, mist: 0 });
   return id === 'mist' ? { ...clear, mist: AMOUNTS[much] } : { ...clear, mist: 0, weather: id, weather_amount: AMOUNTS[much] };
 }
 /** The weather for `ids`: those only to be put back are, in the timeline; the rest are to be made. Any that have it already are left. */

@@ -61,7 +61,7 @@ function flightFor(here: Clip, onward: Clip, facts: Facts, format: Format): Flig
 export function sameFlight(a: Flight | null | undefined, b: Flight | null | undefined): boolean {
   if (!a || !b) return !a && !b;
   const close = (x: number, y: number, by: number) => Math.abs(x - y) <= by;
-  const shot = ({ weather, weather_amount, to_dust, ...rest }: Flight['next']) => JSON.stringify([rest.original_media_id, rest.move, rest.strength, rest.dust, rest.mist, weather ?? 'none', weather && weather !== 'none' ? weather_amount ?? 0 : 0, to_dust ?? 'none']);
+  const shot = ({ weather, weather_amount, to_dust, energy, ...rest }: Flight['next']) => JSON.stringify([rest.original_media_id, rest.move, rest.strength, rest.dust, rest.mist, weather ?? 'none', weather && weather !== 'none' ? weather_amount ?? 0 : 0, to_dust ?? 'none', energy ?? 'none']);
   return shot(a.next) === shot(b.next) && close(a.length, b.length, 0.05) && close(a.at, b.at, 0.012) && close(a.begin, b.begin, 0.012) && close(a.lasts, b.lasts, 0.02) && close(a.speed, b.speed, 0.002)
     && close(a.place[0], b.place[0], 0.0006) && close(a.place[1], b.place[1], 1.5) && close(a.place[2], b.place[2], 1.5) && a.view.every((value, n) => close(value, b.view[n], 0.003));
 }

@@ -60,6 +60,8 @@ MOVES = {
 WEATHERS = ('none', 'rain', 'snow', 'petals', 'leaves', 'fireflies')  # In living_render's order. Mist is a setting of its own.
 RAIN_MIST = 0.4  # Heavy rain hides what is far away.
 TO_DUST = ('none', 'away', 'away-gold', 'form', 'form-gold')  # The people blow away as dust near the end, or gather out of it at the start.
+LIGHTS, HUES = ('ribbons', 'energy'), ('gold', 'blue', 'rose', 'fire')  # In living_render's order: light trails circling the people, or energy along their outline.
+ENERGY = ('none', *(f'{kind}-{hue}' for kind in LIGHTS for hue in HUES))
 DUST_SECONDS = 3.8  # From the first grain to the last,
 DUST_SHARE = 0.65  # never more than this much of the shot,
 DUST_REST = 0.9  # and this long before the end (or after the start) it is over, for a transition's sake.
@@ -413,18 +415,23 @@ def dusted(to_dust: str, at: float, seconds: float) -> float:
     return min(1.0, max(0.0, part))
 
 
-def people_box(folder: Path) -> tuple[float, float, float, float]:
-    """The part of the picture its people fill. Raises when there is nobody."""
+def people_box(folder: Path, main: bool = False) -> tuple[float, float, float, float]:
+    """The part of the picture its people fill; `main`: only the largest of them, with whoever is close beside. Raises when there is nobody."""
     import cv2
     people = cv2.imread(str(folder / 'front.png'), cv2.IMREAD_UNCHANGED)[..., 3] > 127
     if people.mean() < 0.0005:
         raise ValueError(NOBODY)
+    if main:
+        small = cv2.resize(people.astype(np.uint8), None, fx=0.125, fy=0.125, interpolation=cv2.INTER_AREA)
+        _, groups = cv2.connectedComponents(cv2.dilate(small, np.ones((max(3, round(max(small.shape) * 0.03)) | 1,) * 2, np.uint8)))
+        largest = 1 + int(np.argmax(np.bincount(groups[small > 0], minlength=2)[1:]))
+        people &= cv2.resize((groups == largest).astype(np.uint8), people.shape[::-1], interpolation=cv2.INTER_NEAREST) > 0
     down, across = np.flatnonzero(people.any(axis=1)), np.flatnonzero(people.any(axis=0))
     return float(across[0]), float(down[0]), float(across[-1] + 1), float(down[-1] + 1)
 
 
 def frames(move: dict, count: int, fps: float, facts: dict, strength: float = 1.0, dust: float = 0.0, mist: float = 0.0, seed: float = 1.0, far: float = FAR,
-           people_only: bool = False, weather: str = 'none', amount: float = 0.0, to_dust: str = 'none', ends: float | None = None) -> bytes:
+           people_only: bool = False, weather: str = 'none', amount: float = 0.0, to_dust: str = 'none', ends: float | None = None, energy: str = 'none') -> bytes:
     """The camera at every frame, as living_render reads it (its Frame): starts and stops gently, and zoomed in just
     enough that no edge of the picture ever shows. `ends`: when people blowing away must be gone, if before the end."""
     width, height = facts['width'], facts['height']
@@ -439,6 +446,8 @@ def frames(move: dict, count: int, fps: float, facts: dict, strength: float = 1.
         mist = max(mist, RAIN_MIST * amount)
     air = (float(WEATHERS.index(weather)), amount, facts['pivot'], facts.get('level', 0.5))
     box, gold = facts.get('box') or (0, 0, width, height), float(to_dust.endswith('gold'))
+    kind, _, hue = energy.partition('-')
+    lights = (LIGHTS.index(kind) + 1.0, float(HUES.index(hue))) if hue else (0.0, 0.0)
     out = []
     for index in range(count):
         gone = dusted(to_dust, index / fps, count / fps if ends is None or not to_dust.startswith('away') else min(count / fps, ends + DUST_REST))
@@ -448,7 +457,7 @@ def frames(move: dict, count: int, fps: float, facts: dict, strength: float = 1.
             eased = 1 - eased
         out.append(struct.pack(FRAME, across * (eased - 0.5) * width, up * (eased - 0.5) * height, zoom * eased, base,
                                centre[0] * width, centre[1] * height, pivot, far, index / fps, dust, mist, seed, *facts['light'], float(people_only), *air,
-                               gone, gold, *box, 0.0, 0.0))
+                               gone, gold, *box, *lights))
     return b''.join(out)
 
 
@@ -530,7 +539,7 @@ def render(folder: Path, cameras: bytes, fps: float, target: Path | None, on_pro
 
 
 def target_path(picture: Path, seconds: float, fps: int, move: str, strength: float, dust: float, mist: float, weather: str = 'none', amount: float = 0.0,
-                to_dust: str = 'none', fly: str = '', version: int = LAYERS) -> Path:
+                to_dust: str = 'none', fly: str = '', energy: str = 'none', version: int = LAYERS) -> Path:
     from app.services import fly_through
     from app.services.asset_service import content_key
     ident = [VERSION, version, content_key(picture), round(seconds, 2), fps, move, round(strength, 2), round(dust, 2), round(mist, 2)]
@@ -538,6 +547,8 @@ def target_path(picture: Path, seconds: float, fps: int, move: str, strength: fl
         ident += [weather, round(amount, 2)]
     if to_dust != 'none':
         ident += ['dust', to_dust]
+    if energy != 'none':
+        ident += ['energy', energy]
     if fly:
         ident += fly_through.named(fly_through.resolved(fly))
     return settings.data_dir / 'media' / f'living-{hashlib.sha256(json.dumps(ident).encode()).hexdigest()[:16]}.mp4'
@@ -545,10 +556,10 @@ def target_path(picture: Path, seconds: float, fps: int, move: str, strength: fl
 
 def choice_of(link: dict) -> tuple:
     """A clip's `living` link as version_of and target_path take it: move, strength, dust, mist, weather, how much, to dust,
-    and the flight on into the next picture as JSON ('' for none)."""
+    the flight on into the next picture as JSON ('' for none), and the light round the people."""
     return (str(link['move']), float(link.get('strength', 1)), float(link.get('dust', 0)), float(link.get('mist', 0)),
             str(link.get('weather') or 'none'), float(link.get('weather_amount') or 0), str(link.get('to_dust') or 'none'),
-            json.dumps(link['fly'], sort_keys=True) if link.get('fly') else '')
+            json.dumps(link['fly'], sort_keys=True) if link.get('fly') else '', str(link.get('energy') or 'none'))
 
 
 def level_of(folder: Path) -> float:
@@ -644,7 +655,7 @@ def person_mask(video: Path, seconds: float, fps: float, mask: Path, on_progress
 
 
 def shot(folder: Path, seconds: float, fps: float, move: str, strength: float, dust: float = 0.0, mist: float = 0.0, weather: str = 'none', amount: float = 0.0,
-         to_dust: str = 'none', fly: str = '', people_only: bool = False, for_mask: bool = False) -> tuple[bytes, tuple[Path, np.ndarray | None] | None]:
+         to_dust: str = 'none', fly: str = '', people_only: bool = False, for_mask: bool = False, energy: str = 'none') -> tuple[bytes, tuple[Path, np.ndarray | None] | None]:
     """What render() draws: the camera at every frame, and the next picture's layers and marks when it flies on into that."""
     from app.services import fly_through
 
@@ -653,11 +664,12 @@ def shot(folder: Path, seconds: float, fps: float, move: str, strength: float, d
         facts = json.loads((place / 'facts.json').read_text())
         if falls != 'none':
             facts['level'] = level_of(place)
-        if dusty != 'none':
-            facts['box'] = people_box(place)
-        return frames(MOVES[which], max(2, round(length * fps)), fps, facts, much, specks, haze, seed_of(place), people_only=people, weather=falls, amount=how_much, to_dust=dusty, ends=ends), facts
+        glow = 'none' if for_mask else choice[8]
+        if dusty != 'none' or glow != 'none':
+            facts['box'] = people_box(place, main=dusty == 'none')
+        return frames(MOVES[which], max(2, round(length * fps)), fps, facts, much, specks, haze, seed_of(place), people_only=people, weather=falls, amount=how_much, to_dust=dusty, ends=ends, energy=glow), facts
     onto = fly_through.resolved(fly) if fly else None
-    here, facts = own(folder, seconds, people_only, (move, strength, dust, mist, weather, amount, to_dust), onto and onto['at'] - onto['lasts'])
+    here, facts = own(folder, seconds, people_only, (move, strength, dust, mist, weather, amount, to_dust, '', energy), onto and onto['at'] - onto['lasts'])
     if not onto:
         return here, None
     onward = prepare(onto['picture'])
@@ -668,7 +680,7 @@ def shot(folder: Path, seconds: float, fps: float, move: str, strength: float, d
 
 def make(picture: Path, seconds: float, fps: int = 30, move: str = 'orbit-right', strength: float = 1.0, dust: float = 0.0, mist: float = 0.0,
          on_progress: Callable[[int], None] = lambda _: None, should_cancel: Callable[[], bool] = lambda: False, clean_only: bool = False,
-         weather: str = 'none', amount: float = 0.0, to_dust: str = 'none', fly: str = '') -> Path:
+         weather: str = 'none', amount: float = 0.0, to_dust: str = 'none', fly: str = '', energy: str = 'none') -> Path:
     """The picture as a silent `seconds`-long shot. Made once for each set of choices. `clean_only`: refused when someone in
     it could not be cut out whole, for builds that make many at once and keep a plain zoom there instead."""
     if move not in MOVES:
@@ -677,7 +689,9 @@ def make(picture: Path, seconds: float, fps: int = 30, move: str = 'orbit-right'
         raise ValueError('Choose one of the kinds of weather.')
     if to_dust not in TO_DUST:
         raise ValueError('Choose how the people turn to dust.')
-    target = target_path(picture, seconds, fps, move, strength, dust, mist, weather, amount, to_dust, fly)
+    if energy not in ENERGY:
+        raise ValueError('Choose one of the lights.')
+    target = target_path(picture, seconds, fps, move, strength, dust, mist, weather, amount, to_dust, fly, energy)
     if target.is_file() and not clean_only:
         return target
     folder = prepare(picture, on_progress)
@@ -689,7 +703,7 @@ def make(picture: Path, seconds: float, fps: int = 30, move: str = 'orbit-right'
         raise ValueError(ROUGH)
     if target.is_file():
         return target
-    cameras, onward = shot(folder, seconds, fps, move, strength, dust, mist, weather, amount, to_dust, fly)
+    cameras, onward = shot(folder, seconds, fps, move, strength, dust, mist, weather, amount, to_dust, fly, energy=energy)
     render(folder, cameras, fps, target, lambda done: on_progress(60 + done * 39 // 100), should_cancel, onward=onward)
     on_progress(100)
     return target

@@ -11,9 +11,9 @@ import { useEditor, useEditorPanel } from '../state/EditorContext';
 import { SimpleContext, useShort } from '../layout';
 import { Inspector, type InspectorBindings } from '../inspectors/ClipInspector';
 import { dropLiving, orderLiving, useMaking } from '../living';
-import { clipLength, mainLayer, type Clip, type SourceFacts, type Timeline } from '../../timeline/model';
-import { livingSource, PEOPLE, peopleOf, type LivingChoice, type People } from '../../timeline/living';
-import { type Arrival, allPictures, arrivalOf, ARRIVALS, arrives, arrivingPictures, changePicture, COLOUR_LOOKS, colourOf, hasAir, isOnMain, moveChoice, moveOf, MOVES, movingSeconds, peopleChoice, setArrival, setColour, setStay, setWeather, stayOf, stopMoving, weatherIn, weatherPictures, WEATHERS, type HowMuch, type Move, type WeatherId } from '../../timeline/simple-pictures';
+import { clipLength, mainLayer, type Clip, type LightHue, type SourceFacts, type Timeline } from '../../timeline/model';
+import { LIGHT_HUES, lightOf, LIGHTS, livingSource, PEOPLE, peopleOf, type LightId, type LivingChoice, type People } from '../../timeline/living';
+import { type Arrival, allPictures, arrivalOf, ARRIVALS, arrives, arrivingPictures, changePicture, COLOUR_LOOKS, colourOf, hasAir, isOnMain, lightChoice, moveChoice, moveOf, MOVES, movingSeconds, peopleChoice, setArrival, setColour, setStay, setWeather, stayOf, stopMoving, weatherIn, weatherPictures, WEATHERS, type HowMuch, type Move, type WeatherId } from '../../timeline/simple-pictures';
 import { beforeIt, canFlyInto, flownInto } from '../../timeline/flights';
 import { orderFlights, stopFlights, useFlights } from '../flights';
 import { markMine } from '../../timeline/simple-feel';
@@ -51,7 +51,7 @@ function SimplePicture({ clip, onMore }: { clip: Clip; onMore: () => void }) {
   const [said, setSaid] = useSaid();
   const file = useRef<HTMLInputElement>(null);
   const making = useMaking(clip.id), makingAll = useFeelMoves();
-  const [asked, setAsked] = useState<'move' | 'weather' | 'people'>('move');  // Which part of the panel says how the making goes.
+  const [asked, setAsked] = useState<'move' | 'weather' | 'people' | 'light'>('move');  // Which part of the panel says how the making goes.
   const latest = useRef(timeline);
   latest.current = timeline;
 
@@ -96,9 +96,10 @@ function SimplePicture({ clip, onMore }: { clip: Clip; onMore: () => void }) {
   };
   const fly = () => { pause(); setProblem(null); setSaid(null); orderFlights(timeline, new Map(reachable.map((each) => [beforeIt(timeline, each)!.id, true])), !all); };
 
-  const people = (who: People, gold: boolean) => {
-    const choice = peopleChoice(clip, who, gold);
-    setAsked('people'); setProblem(null);
+  const people = (who: People, gold: boolean) => remake('people', peopleChoice(clip, who, gold));
+  const lit = (id: LightId, hue: LightHue) => remake('light', lightChoice(clip, id, hue));
+  const remake = (part: 'people' | 'light', choice: LivingChoice | null) => {
+    setAsked(part); setProblem(null);
     if (choice) { pause(); order(clip, source, choice); return; }
     dropLiving(clip.id); apply(stopMoving(timeline, clip.id, newId), ez('Changed.'));
   };
@@ -121,12 +122,12 @@ function SimplePicture({ clip, onMore }: { clip: Clip; onMore: () => void }) {
 
   const moving = making && 'progress' in making ? making : null;
   const outside = weatherIn(clip), everywhere = makingAll?.why === 'weather' ? makingAll : null, busy = all && Boolean(makingAll && 'done' in makingAll);
-  const { people: who, gold } = peopleOf(clip.living);
+  const { people: who, gold } = peopleOf(clip.living), { light, hue } = lightOf(clip.living);
   const flights = useFlights(), flying = flights && 'done' in flights ? flights : null;
   const arrival = flownInto(timeline, clip.id) ? 'fly' : arrivalOf(clip), colour = colourOf(clip), now = moveOf(clip);
   const stay = stayOf(timeline, clip.id, facts);
 
-  const progress = <>{moving && <p className="ez-making" role="status"><LoaderCircle className="spin" size={14}/>{ez(asked === 'weather' ? 'Laying it in the picture… {percent}%' : asked === 'people' ? 'Turning them to dust… {percent}%' : 'Making the camera move… {percent}%', { percent: Math.round(moving.progress) })}</p>}
+  const progress = <>{moving && <p className="ez-making" role="status"><LoaderCircle className="spin" size={14}/>{ez(asked === 'weather' ? 'Laying it in the picture… {percent}%' : asked === 'people' ? 'Turning them to dust… {percent}%' : asked === 'light' ? 'Lighting it… {percent}%' : 'Making the camera move… {percent}%', { percent: Math.round(moving.progress) })}</p>}
     {making && 'error' in making && <p className="ez-problem" role="alert">{t(making.error)}</p>}</>;
 
   return <div className="ez-words-panel">
@@ -148,6 +149,12 @@ function SimplePicture({ clip, onMore }: { clip: Clip; onMore: () => void }) {
       {who !== 'stay' && <Switch label="Gold dust" on={gold} onChange={(on) => people(who, on)}/>}
       {who !== 'stay' && !moving && <p className="ez-note">{ez(who === 'away' ? 'They blow away near the end, and the empty scene stays.' : 'They gather out of the dust at the start.')}</p>}
       {asked === 'people' && progress}
+    </Part>}
+    {isPicture && <Part title="Light around them">
+      <Seg label="Light around them" options={LIGHTS.map(({ id, label }): [LightId, string] => [id, label])} value={light} onPick={(id) => { if (id !== light || making) lit(id, hue); }}/>
+      {light !== 'none' && <div className="ez-much"><Seg label="Its colour" options={LIGHT_HUES.map(({ id, label }): [LightHue, string] => [id, label])} value={hue} onPick={(id) => { if (id !== hue || making) lit(light, id); }}/></div>}
+      {light !== 'none' && !moving && <p className="ez-note">{ez(light === 'ribbons' ? 'Light flies round them, behind and in front.' : 'Light burns along their outline.')}</p>}
+      {asked === 'light' && progress}
     </Part>}
     <div className="ez-scope"><Seg label="Change" options={[['one', 'Only this one'], ['all', 'All pictures']]} value={scope} onPick={setScope}/></div>
     {(isPicture || all) && <Part title="Weather">

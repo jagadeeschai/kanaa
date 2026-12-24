@@ -7,7 +7,7 @@ import { LoaderCircle, Sparkles } from 'lucide-react';
 import { getPhoto, requestJson, waitForJob } from '../api/client';
 import { t } from '../i18n';
 import { findClip, type Clip } from '../timeline/model';
-import { LIVING_MOVES, LIVING_SECONDS, LIVING_WEATHER, PEOPLE, peopleOf, WEATHER_AMOUNT, withPeople, livingChoice, livingSeconds, livingSource, removeLiving, setLiving, type LivingChoice } from '../timeline/living';
+import { LIVING_MOVES, LIVING_SECONDS, LIVING_WEATHER, LIGHTS, LIGHT_HUES, lightOf, withLight, PEOPLE, peopleOf, WEATHER_AMOUNT, withPeople, livingChoice, livingSeconds, livingSource, removeLiving, setLiving, type LivingChoice } from '../timeline/living';
 import { flownInto, pairFrom } from '../timeline/flights';
 import { startMoving } from '../timeline/simple-pictures';
 import { markMine } from '../timeline/simple-feel';
@@ -89,9 +89,10 @@ export function LivingGroup({ clip, fps }: { clip: Clip; fps: number }) {
   const set = (changes: Partial<LivingChoice>) => setChoice({ ...choice, ...changes });
   const withWeather = (weather: LivingChoice['weather']) => { const { weather: _w, weather_amount: _a, ...rest } = choice; setChoice(weather === 'none' ? rest : { ...rest, weather, weather_amount: choice.weather_amount ?? WEATHER_AMOUNT }); };
   const { people, gold } = peopleOf(choice);
+  const { light, hue } = lightOf(choice);
   const about = LIVING_MOVES.find((move) => move.id === choice.move)!.about;
   const zooming = Object.values(clip.transform.keyframes ?? {}).some((keys) => keys && keys.length > 1);
-  return <Group title="Living picture" tab="motion" startOpen changed={on} keywords="living picture photo 3d parallax depth camera move orbit push dolly pan still alive ken burns dust mist weather rain snow petals flowers leaves fireflies disintegrate vanish disappear ash particles thanos snap gold fly through next scene flight tunnel transition" tip="The camera really moves through this photo: near things pass, far things stay." help="living-pictures">
+  return <Group title="Living picture" tab="motion" startOpen changed={on} keywords="living picture photo 3d parallax depth camera move orbit push dolly pan still alive ken burns dust mist weather rain snow petals flowers leaves fireflies disintegrate vanish disappear ash particles thanos snap gold fly through next scene flight tunnel transition light trails ribbons glow aura energy swirl magic outline neon" tip="The camera really moves through this photo: near things pass, far things stay." help="living-pictures">
     <div className="ed-chips" role="group" aria-label={t('Camera move')}>{LIVING_MOVES.map((move) => <button key={move.id} className={choice.move === move.id ? 'on' : ''} aria-pressed={choice.move === move.id} title={t(move.about)} disabled={Boolean(busy)} onClick={() => set({ move: move.id })}>{t(move.label)}</button>)}</div>
     <Hint>{t(about)}</Hint>
     {choice.move !== 'still' && <ValueSlider label={t('Camera travel')} value={choice.strength} min={0.3} max={1.6} step={0.05} defaultValue={1} unit="%" factor={100} onChange={(strength) => { if (!busy) set({ strength }); }}/>}
@@ -102,6 +103,9 @@ export function LivingGroup({ clip, fps }: { clip: Clip; fps: number }) {
     <InfoHead info={t('They turn to dust on the wind near the end of the shot, or gather out of it at the start. The scene behind them is already filled in.')}>{t('The people in it')}</InfoHead>
     <div className="ed-chips" role="group" aria-label={t('The people in it')}>{PEOPLE.map(({ id, label }) => <button key={id} className={people === id ? 'on' : ''} aria-pressed={people === id} disabled={Boolean(busy)} onClick={() => setChoice(withPeople(choice, id, gold))}>{t(label)}</button>)}</div>
     {people !== 'stay' && <label className="ed-check"><input type="checkbox" checked={gold} disabled={Boolean(busy)} onChange={(event) => setChoice(withPeople(choice, people, event.target.checked))}/> {t('Gold dust')}</label>}
+    <InfoHead info={t('Ribbons of light fly round them, behind and in front. Energy burns along their outline. With several people it goes to the largest, and whoever is close beside them.')}>{t('Light around them')}</InfoHead>
+    <div className="ed-chips" role="group" aria-label={t('Light around them')}>{LIGHTS.map(({ id, label }) => <button key={id} className={light === id ? 'on' : ''} aria-pressed={light === id} disabled={Boolean(busy)} onClick={() => setChoice(withLight(choice, id, hue))}>{t(label)}</button>)}</div>
+    {light !== 'none' && <div className="ed-chips" role="group" aria-label={t('Its colour')}>{LIGHT_HUES.map(({ id, label }) => <button key={id} className={hue === id ? 'on' : ''} aria-pressed={hue === id} disabled={Boolean(busy)} onClick={() => setChoice(withLight(choice, light, id))}>{t(label)}</button>)}</div>}
     {pair && <><InfoHead info={t('At the end the camera flies on past the people, and the distance opens onto the next picture. If that picture changes later, the flight is made again.')}>{t('At the end')}</InfoHead>
       <label className="ed-check"><input type="checkbox" checked={flies} disabled={Boolean(busy || flying)} onChange={(event) => orderFlights(timeline, new Map([[clip.id, event.target.checked]]), true)}/> {t('Fly on into the next picture')}</label>
       {flying && !flying.quiet && <p className="ed-tip" role="status"><LoaderCircle className="spin" size={13}/> {t('Making the flight…')} {Math.round((100 * flying.done + flying.part) / Math.max(1, flying.total))}% <button className="ed-link" onClick={stopFlights}>{t('Stop')}</button></p>}

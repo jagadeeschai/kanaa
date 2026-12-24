@@ -276,6 +276,40 @@ class Gpu(unittest.TestCase):
         self.assertGreater(covers[0], 0.02)
         self.assertLess(covers[-1], 0.001, 'words behind them come clear as they go')
 
+    def test_light_flies_behind_the_person_and_in_front_of_them(self):
+        plain = self.shot('still')
+        with patch.dict(FACTS, box=living.people_box(self.folder, main=True)), patch.object(living, 'MOVES', {'still': living.MOVES['still']}):
+            cameras = living.frames(living.MOVES['still'], 90, 30, FACTS, energy='ribbons-gold')
+            target = self.folder / 'ribbons.mp4'
+            living.render(self.folder, cameras, 30, target)
+        raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', str(target), '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], capture_output=True, check=True).stdout
+        lit = np.frombuffer(raw, np.uint8).reshape(-1, 180, 320, 3).astype(np.int32) - plain[0]
+        self.assertLess(np.abs(lit[0]).max(), 25, 'it starts from nothing, so a cut into it is clean')
+        beside, over, face = lit[30:, 62:150, 125:148], lit[30:, 95:138, 152:168], lit[30:, 60:80, 152:168]
+        self.assertGreater((beside[..., 0] > 25).mean(), 0.01)
+        self.assertGreater(beside[..., 0].sum(), 1.5 * beside[..., 2].sum(), 'gold is gold')
+        self.assertGreater((over[..., 1] > 25).mean(), 0.003, 'it crosses in front of them')
+        self.assertLess((face[..., 1] > 25).mean(), 0.002, 'and never over a face')
+
+    def test_energy_burns_round_the_person_and_goes_when_they_do(self):
+        with patch.object(living, 'DUST_REST', 0.1), patch.dict(FACTS, box=living.people_box(self.folder)):
+            plain, lit = self.shot('still'), self.shot('still', energy='energy-blue')
+            gone = self.shot('still', to_dust='away', energy='energy-blue')
+        changed = (lit - plain)[-1]
+        self.assertGreater(changed[90:110, 143:149, 2].mean(), 20)
+        self.assertGreater(changed[90:110, 143:149, 2].mean(), changed[90:110, 143:149, 0].mean())
+        self.assertLess(np.abs(changed[90:110, 10:50]).max(), 8, 'far from them nothing changes')
+        self.assertLess(np.abs(gone[-1][65:135, 140:180] - 90).max(), 14, 'no shape of light is left where they stood')
+
+    def test_the_light_goes_to_the_largest_group(self):
+        import cv2
+        with tempfile.TemporaryDirectory() as folder:
+            people = np.zeros((800, 1600, 4), np.uint8)
+            people[200:700, 200:400] = people[250:700, 420:560] = people[100:200, 1400:1450] = 255
+            cv2.imwrite(str(Path(folder) / 'front.png'), people)
+            self.assertEqual(living.people_box(Path(folder)), (200, 100, 1450, 700))
+            self.assertEqual(living.people_box(Path(folder), main=True), (200, 200, 560, 700), 'two close together are one')
+
     def test_a_picture_with_nobody_in_it_says_so(self):
         import cv2
         with tempfile.TemporaryDirectory() as folder:
@@ -348,6 +382,12 @@ class Recipe(unittest.TestCase):
             dry, video = video, living.target_path(photo, 5.38, 30, 'push-in', 1.3, 0.0, 0.0, 'rain', 0.6)
             self.assertIsNone(found(link('push-in')))
             self.assertEqual(found(link('push-in'), rainy)['move'], 'push-in')
+            lit = link('push-in')
+            lit['layers'][0]['items'][0]['living'].update(energy='ribbons-rose')
+            video = living.target_path(photo, 5.38, 30, 'push-in', 1.3, 0.0, 0.0, energy='ribbons-rose')
+            self.assertIsNone(found(link('push-in')))
+            self.assertEqual(found(lit)['move'], 'push-in')
+            self.assertEqual(dry, living.target_path(photo, 5.38, 30, 'push-in', 1.3, 0.0, 0.0, energy='none'), 'videos from before keep their names')
             video = dry
             older = living.target_path(photo, 5.38, 30, 'push-in', 1.3, 0.0, 0.0, version=2)  # Made before the layers got better.
             self.assertNotEqual(older, video)

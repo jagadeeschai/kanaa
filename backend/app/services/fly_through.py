@@ -85,7 +85,7 @@ def resolved(asked: str) -> dict:
 def named(fly: dict) -> list:
     """What it adds to the made video's name."""
     from app.services.asset_service import content_key
-    return ['fly', content_key(fly['picture']), list(fly['choice']), fly['length'], fly['at'], fly['begin'], fly['lasts'], fly['speed'], list(fly['place']), list(fly['view'])]
+    return ['fly', content_key(fly['picture']), list(fly['choice'][:8]) + [light for light in fly['choice'][8:] if light != 'none'], fly['length'], fly['at'], fly['begin'], fly['lasts'], fly['speed'], list(fly['place']), list(fly['view'])]
 
 
 def records(here: bytes, onward: bytes, size: int, fly: dict, fps: float, facts: dict, folder: Path) -> bytes:

@@ -10,6 +10,7 @@
 // whether it is its last. Writes one RGBA frame each on stdout: alpha is what covers such words, moved.
 import Foundation
 import Metal
+import MetalPerformanceShaders
 
 func fail(_ words: String) -> Never { FileHandle.standardError.write((words + "\n").data(using: .utf8)!); exit(2) }
 let arguments = CommandLine.arguments
@@ -39,7 +40,8 @@ struct Frame {
     float dusted;         // The people turned to dust: 0 whole, 1 gone.
     float gold;           // 1: they go as gold dust, not in their own colours.
     float2 from, to;      // The box the people fill, in the picture's own pixels.
-    float2 spare;
+    float energy;         // 0 none, 1 ribbons of light round the people, 2 energy along their outline.
+    float hue;            // Its colour: 0 gold, 1 blue, 2 rose, 3 fire.
 };
 // Flying on into the next picture (fly_through.py). `on` 0: an ordinary frame.
 struct Flight {
@@ -259,6 +261,93 @@ static float4 dust(texture2d<float> front, texture2d<float> grains, float2 q, ui
     float a = over.a + whole.a * (1.0 - over.a);
     return a > 0.001 || over.r > 0.0 ? float4((over.rgb + whole.rgb * whole.a * (1.0 - over.a)) / max(a, 0.02), max(a, min(0.02, over.r))) : float4(0.0);
 }
+// Ribbons of light circling the people: each a long exposure of a light that flies round them, behind and in front.
+constant uint STRANDS = 5, STEPS = 160, SPARKS = 260;
+struct Path { float2 at; float z; };  // In the picture's pixels; z is 1 nearest the camera, -1 farthest behind.
+static Path flown(float u, uint strand, constant Frame &c, float2 size) {
+    float3 own = hash3(float2(float(strand) * 3.7 + 1.0, c.seed));
+    float2 box = c.to - c.from;
+    float turn = u * (strand % 2 == 0 ? 1.0 : -1.0) + own.x * 6.28, z = sin(turn);
+    float wide = min(0.5 * box.x * (1.12 + 0.22 * own.y) + 0.07 * box.y, 0.44 * size.x) * (1.0 + 0.12 * sin(u * 0.61 + own.z * 6.28));
+    // Up and down them as it goes round, tipped a little this way and that. In front it stays below their faces.
+    float height = c.from.y + box.y * (0.69 + 0.24 * sin(u * 0.33 + own.y * 6.28 + float(strand) * 1.26));
+    float2 at = float2(0.5 * (c.from.x + c.to.x) + wide * cos(turn), height + wide * (0.30 * z + 0.16 * sin(own.z * 40.0) * cos(turn) + 0.035 * sin(u * 2.7 + own.x * 9.0)));
+    float highest = c.from.y + 0.40 * box.y + 0.10 * wide * z, over = highest - at.y;
+    if (z > -0.3 && over > 0.0) at.y += over * smoothstep(-0.3, 0.2, z) * 0.85;
+    return { at, z };
+}
+static float2 shown(float2 q, float near, constant Frame &c) {  // Where the camera sees it: as found() goes back.
+    float w = weight(near, c), swing = w - (c.pivot > 0.0 ? weight(c.pivot, c) : 0.0);
+    return ((q - c.centre) * (1.0 + c.zoom * w) + c.shift * swing) * c.base + c.centre;
+}
+static float headed(float seconds, uint strand, constant Frame &c) { return seconds * (2.5 + 1.1 * hash(float2(float(strand) * 5.1, c.seed + 2.0))); }
+struct Light { float4 place [[position]]; float across; float along; float z; float power; float seed; };
+vertex Light ribbonPoint(uint id [[vertex_id]], uint strand [[instance_id]], constant Frame &c [[buffer(0)]], constant float2 &size [[buffer(1)]]) {
+    float unit = max(size.x, size.y) / 1920.0, along = float(id / 2) / float(STEPS - 1), side = id % 2 == 0 ? -1.0 : 1.0;
+    float length_ = min(3.9, headed(max(0.0, c.seconds - 0.25), strand, c));
+    float u = headed(c.seconds, strand, c) - length_ * (1.0 - along);
+    Path here = flown(u, strand, c, size), next = flown(u + 0.02, strand, c, size);
+    float near = clamp(c.who + 0.16 * here.z, 0.0, 1.2), nextNear = clamp(c.who + 0.16 * next.z, 0.0, 1.2);
+    float2 p = shown(here.at, near, c), q = shown(next.at, nextNear, c), way = normalize(q - p + float2(1e-4, 0.0));
+    float tall = clamp((c.to.y - c.from.y) / (900.0 * unit), 0.45, 1.3);
+    float wide = (strand < 3 ? 78.0 : 40.0) * unit * tall * (1.0 + 0.35 * here.z) * (0.30 + 0.70 * pow(along, 0.7)) * (1.0 - 0.62 * smoothstep(0.80, 1.0, along));
+    p += float2(-way.y, way.x) * wide * side;
+    Light out; out.place = float4(p.x / size.x * 2.0 - 1.0, 1.0 - p.y / size.y * 2.0, 0.0, 1.0);
+    out.across = side; out.along = along; out.z = here.z; out.seed = u;
+    out.power = (strand < 3 ? 1.0 : 0.6) * pow(along, 1.7) * (0.72 + 0.28 * here.z) * smoothstep(0.2, 1.1, c.seconds);
+    return out;
+}
+static float4 placed(float core, float halo, float z) { float front = smoothstep(-0.10, 0.10, z); return float4(core * front, halo * front, core * (1.0 - front), halo * (1.0 - front)); }
+fragment float4 ribbonDrawn(Light in [[stage_in]]) {
+    // Fine threads that weave about each other, bound at the head, loosening along the tail.
+    float loose_ = 0.06 + 0.34 * pow(1.0 - in.along, 0.8), core = 0.0;
+    for (int k = 0; k < 4; k++) {
+        float at = loose_ * sin(in.seed * (1.7 + 0.6 * float(k)) + float(k) * 1.9), thin = 0.018 + 0.012 * float(k == 0);
+        float d = (in.across - at) / thin;
+        core += exp(-d * d) * (k == 0 ? 1.0 : 0.45);
+    }
+    // The silk between them, lined like brushed light.
+    float inside_ = 1.0 - smoothstep(loose_ * 0.75, loose_ * 1.15 + 0.02, abs(in.across));
+    core += inside_ * (0.05 + 0.20 * pow(noise(float2(in.across * 34.0 + 0.6 * sin(in.seed * 1.7), in.seed * 1.2)), 2.0)) * (0.4 + 0.6 * in.along);
+    float v = in.across, edge = 1.0 - v * v, halo = edge * edge * exp(-v * v * 5.0);
+    float tip = (1.0 - smoothstep(0.93, 1.0, in.along + 0.05 * abs(in.across))) * (1.0 + 0.9 * smoothstep(0.75, 0.95, in.along));
+    return placed(core * in.power * tip, halo * in.power * tip * 0.55, in.z);
+}
+struct Spark { float4 place [[position]]; float size [[point_size]]; float z; float power; float wide; };
+vertex Spark sparkPoint(uint id [[vertex_id]], uint strand [[instance_id]], constant Frame &c [[buffer(0)]], constant float2 &size [[buffer(1)]]) {
+    float unit = max(size.x, size.y) / 1920.0;
+    float3 own = hash3(float2(float(id), float(strand) * 7.3 + c.seed));
+    float life = 0.7 + 1.5 * own.x, turn = c.seconds / life + own.y, age = fract(turn), born = c.seconds - age * life;
+    float3 again = hash3(float2(float(id) * 1.3 + floor(turn) * 17.0, float(strand) + 4.0));
+    Spark out; out.place = float4(-9.0, -9.0, 0.0, 1.0); out.size = 1.0; out.z = 0.0; out.power = 0.0; out.wide = 1.0;
+    if (born < 0.3 || again.x > 0.7) return out;
+    Path from = flown(headed(born, strand, c), strand, c, size), ahead = flown(headed(born, strand, c) + 0.05, strand, c, size);
+    float2 went = (ahead.at - from.at) * 3.2 * (1.0 - exp(-2.2 * age)) * again.y + (hash3(float2(id, strand) + 1.7).xy - 0.5) * 95.0 * unit * age + float2(0.0, 55.0 * unit * age * age * life);
+    float2 p = shown(from.at + went, clamp(c.who + 0.16 * from.z, 0.0, 1.2), c);
+    out.z = from.z; out.power = pow(1.0 - age, 1.6) * (0.5 + 0.5 * sin(c.seconds * (9.0 + 14.0 * again.z) + own.z * 6.28)) * (0.75 + 0.25 * from.z);
+    out.size = (5.0 + 9.0 * pow(own.z, 3.0)) * unit * (1.0 + 0.3 * from.z) + 1.0; out.wide = out.size;
+    out.place = float4(p.x / size.x * 2.0 - 1.0, 1.0 - p.y / size.y * 2.0, 0.0, 1.0);
+    return out;
+}
+fragment float4 sparkDrawn(Spark in [[stage_in]], float2 where [[point_coord]]) {
+    float d = length(where - 0.5) * 2.0;
+    return placed(exp(-d * d * 14.0) * in.power * 1.3, pow(max(0.0, 1.0 - d), 2.0) * in.power * 0.5, in.z);
+}
+static float3 hued(float hue) { return hue < 0.5 ? float3(1.0, 0.54, 0.13) : hue < 1.5 ? float3(0.22, 0.58, 1.0) : hue < 2.5 ? float3(1.0, 0.30, 0.58) : float3(1.0, 0.27, 0.03); }
+static float3 lights(float core, float halo, float3 tint) {  // Bright light loses its colour at its heart.
+    return 1.0 - exp(-(tint * halo * 1.5 + mix(tint, float3(1.0), 0.55) * core * 1.9));
+}
+static float3 over_(float3 colour, float3 light) { return 1.0 - (1.0 - colour) * (1.0 - clamp(light, 0.0, 1.0)); }
+// Energy along the outline, `away` pixels (of a 1920 frame) from the people: tongues of light streaming up, and fine arcs.
+static float2 burning(float2 q, float away, constant Frame &c) {
+    float2 on = q / 74.0;
+    float2 bent = on + 0.55 * eddy(on * 0.8 + float2(0.0, c.seconds * 0.8));
+    float tongue = cloud(bent * float2(1.35, 0.62) + float2(c.seed, c.seconds * 1.25)), reach = 7.0 + 62.0 * smoothstep(0.36, 0.78, tongue);
+    float halo = 0.75 * exp(-away / reach) + 0.22 * exp(-away / 60.0);
+    float line = 1.0 - abs(2.0 * noise(bent * 1.9 + float2(c.seed * 3.0, c.seconds * 1.7)) - 1.0);
+    float core = exp(-away / 3.2) * (0.35 + 0.9 * tongue) + pow(line, 22.0) * exp(-away / 26.0) * 0.9;
+    return float2(core, halo);
+}
 // A layer that is passing the lens: out of focus by `radius` of the frame's pixels, from 24 places on a sunflower's spiral.
 static float4 passing(texture2d<float> t, float2 q, float radius, float turn) {
     float4 sum = 0.0;
@@ -275,7 +364,8 @@ static float seen(float near, float depth) { return 1.0 - smoothstep(near - 0.02
 kernel void draw(texture2d<float> back [[texture(0)]], texture2d<float> middle [[texture(1)]], texture2d<float> front [[texture(2)]],
                  texture2d<float> backNear [[texture(3)]], texture2d<float> middleNear [[texture(4)]], texture2d<float> frontNear [[texture(5)]],
                  texture2d<float, access::write> out [[texture(6)]], texture2d<float> grains [[texture(7)]],
-                 texture2d<float> next [[texture(8)]], constant Frame &c [[buffer(0)]], constant Flight &fly [[buffer(1)]], uint2 id [[thread_position_in_grid]]) {
+                 texture2d<float> next [[texture(8)]], texture2d<float> trails [[texture(9)]],
+                 texture2d<float> outside [[texture(10)]], texture2d<float> inside [[texture(11)]], constant Frame &c [[buffer(0)]], constant Flight &fly [[buffer(1)]], uint2 id [[thread_position_in_grid]]) {
     float2 p = float2(id) + 0.5, size = float2(out.get_width(), out.get_height());
     float backDepth, middleDepth, frontDepth;
     bool flying = fly.on > 0.5;
@@ -309,7 +399,22 @@ kernel void draw(texture2d<float> back [[texture(0)]], texture2d<float> middle [
         float thick = c.mist * bank * low * (1.0 - smoothstep(0.15, 0.75, backDepth)) * 0.6;
         colour = mix(colour, mix(float3(c.light), float3(dot(colour, float3(0.2126, 0.7152, 0.0722))), 0.25), thick);
     }
-    colour = mix(mix(colour, things.rgb, things.a), people.rgb, people.a);
+    float lit_ = c.energy > 0.5 ? (flying ? fly.people : 1.0) : 0.0;
+    float3 tint = hued(c.hue);
+    float4 trail = c.energy > 0.5 && c.energy < 1.5 ? trails.read(id) * lit_ : float4(0.0);
+    if (c.energy > 1.5) {
+        float there = lit_ * (1.0 - smoothstep(0.0, 0.6, c.dusted)) * smoothstep(0.0, 1.2, c.seconds);
+        // Round them, never where they stood: nothing is left of it once they have blown away.
+        float2 e = burning(f / unit, outside.sample(smooth, f).r / unit, c) * there * exp(-inside.sample(smooth, f).r / unit / 3.0);
+        trail = float4(0.0, 0.0, e);
+        float deep = inside.sample(smooth, f).r / unit, rim = (0.55 * exp(-deep / 10.0) + 1.5 * exp(-deep / 2.2)) * there * (1.0 - smoothstep(1.0, 4.0, outside.sample(smooth, f).r / unit));  // Not on anyone further off.
+        people.rgb = over_(people.rgb, tint * rim * (0.35 + 0.5 * dot(people.rgb, float3(0.3, 0.59, 0.11))) * (0.6 + 0.8 * cloud(f / unit / 60.0 + float2(0.0, c.seconds))));
+    }
+    colour = mix(colour, things.rgb, things.a);
+    colour *= 1.0 - 0.5 * min(1.0, trail.w);  // The light keeps its own colour over a bright sky or green leaves.
+    if (c.energy > 0.5) colour = over_(colour, lights(trail.z, trail.w, tint) * (1.0 - things.a * smoothstep(c.who - 0.05, c.who + 0.08, middleDepth)));
+    colour = mix(colour, people.rgb, people.a);
+    if (c.energy > 0.5) colour = over_(colour, lights(trail.x, trail.y, tint));
     float shown = 1.0 - (1.0 - scene) * (1.0 - things.a) * (1.0 - people.a);
     if (flying && shown > 0.0 && shown < 1.0) {  // What is left of this scene alone, so nothing it has let go of shows round its edges.
         float3 left = sharp(back, b).rgb * scene;
@@ -378,7 +483,7 @@ kernel void given(texture2d<float> sum [[texture(0)]], texture2d<float, access::
 """
 
 guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { fail("No GPU found.") }
-let pipeline: MTLComputePipelineState, gatherPipeline: MTLComputePipelineState, givenPipeline: MTLComputePipelineState, grainPipeline: MTLRenderPipelineState
+let pipeline: MTLComputePipelineState, gatherPipeline: MTLComputePipelineState, givenPipeline: MTLComputePipelineState, grainPipeline: MTLRenderPipelineState, ribbonPipeline: MTLRenderPipelineState, sparkPipeline: MTLRenderPipelineState
 do {
     let library = try device.makeLibrary(source: source, options: nil)
     pipeline = try device.makeComputePipelineState(function: library.makeFunction(name: "draw")!)
@@ -392,6 +497,16 @@ do {
     into.sourceRGBBlendFactor = .one; into.sourceAlphaBlendFactor = .one
     into.destinationRGBBlendFactor = .oneMinusSourceAlpha; into.destinationAlphaBlendFactor = .oneMinusSourceAlpha
     grainPipeline = try device.makeRenderPipelineState(descriptor: points)
+    func added(_ vertex: String, _ fragment: String, _ kind: MTLPrimitiveTopologyClass) throws -> MTLRenderPipelineState {  // Light on light adds up.
+        let d = MTLRenderPipelineDescriptor()
+        d.vertexFunction = library.makeFunction(name: vertex); d.fragmentFunction = library.makeFunction(name: fragment); d.inputPrimitiveTopology = kind
+        let into = d.colorAttachments[0]!
+        into.pixelFormat = .rgba16Float; into.isBlendingEnabled = true
+        into.sourceRGBBlendFactor = .one; into.sourceAlphaBlendFactor = .one; into.destinationRGBBlendFactor = .one; into.destinationAlphaBlendFactor = .one
+        return try device.makeRenderPipelineState(descriptor: d)
+    }
+    ribbonPipeline = try added("ribbonPoint", "ribbonDrawn", .triangle)
+    sparkPipeline = try added("sparkPoint", "sparkDrawn", .point)
 }
 catch { fail("Could not set up the GPU: \(error)") }
 
@@ -402,7 +517,9 @@ func texture(_ format: MTLPixelFormat, _ usage: MTLTextureUsage, _ storage: MTLS
     return t
 }
 /// One picture's layers, and the textures its frames are drawn into.
-struct Picture { let width: Int, height: Int, grainCount: Int, layers: [MTLTexture], out: MTLTexture, grains: MTLTexture }
+struct Picture { let width: Int, height: Int, grainCount: Int, layers: [MTLTexture], out: MTLTexture, grains: MTLTexture, trails: MTLTexture, edges: Edges }
+/// How far each pixel is from the people, outside them and inside, found the first time their outline burns.
+final class Edges { var outside: MTLTexture?, inside: MTLTexture? }
 func opened(_ folder: URL, _ width: Int, _ height: Int, _ out: MTLTexture) -> Picture {
     func load(_ name: String, _ format: MTLPixelFormat) -> MTLTexture {
         guard let data = try? Data(contentsOf: folder.appendingPathComponent(name)), data.count == width * height * 4 else { fail("\(name) is missing or the wrong size.") }
@@ -413,7 +530,8 @@ func opened(_ folder: URL, _ width: Int, _ height: Int, _ out: MTLTexture) -> Pi
     let names = ["back", "middle", "front"], grain = max(2.0, 2.3 * Float(max(width, height)) / 1920.0)  // grainSize in the shader.
     return Picture(width: width, height: height, grainCount: Int((Float(width) / grain).rounded(.up)) * Int((Float(height) / grain).rounded(.up)),
                    layers: names.map { load($0 + ".rgba", .rgba8Unorm) } + names.map { load($0 + ".f32", .r32Float) }, out: out,
-                   grains: texture(.rgba16Float, [.shaderRead, .renderTarget], .private, width, height))
+                   grains: texture(.rgba16Float, [.shaderRead, .renderTarget], .private, width, height),
+                   trails: texture(.rgba16Float, [.shaderRead, .renderTarget], .private, width, height), edges: Edges())
 }
 func compute(_ pipeline: MTLComputePipelineState, _ textures: [MTLTexture], _ width: Int, _ height: Int, _ buffer: MTLCommandBuffer, _ numbers: (MTLComputeCommandEncoder) -> Void = { _ in }) {
     guard let encoder = buffer.makeComputeCommandEncoder() else { fail("The GPU stopped.") }
@@ -422,6 +540,23 @@ func compute(_ pipeline: MTLComputePipelineState, _ textures: [MTLTexture], _ wi
     numbers(encoder)
     encoder.dispatchThreads(MTLSize(width: width, height: height, depth: 1), threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
     encoder.endEncoding()
+}
+func measure(_ picture: Picture, _ box: [Float], _ buffer: MTLCommandBuffer) {
+    let w = picture.width, h = picture.height, whole = MTLRegionMake2D(0, 0, w, h)
+    var people = [UInt8](repeating: 0, count: w * h * 4), marks = [Float](repeating: 0, count: w * h)
+    picture.layers[2].getBytes(&people, bytesPerRow: w * 4, from: whole, mipmapLevel: 0)
+    func away(from kept: (UInt8) -> Bool) -> MTLTexture {
+        for y in 0..<h { for x in 0..<w {  // Only those in the box count as people.
+            let within = Float(x) >= box[0] && Float(y) >= box[1] && Float(x) < box[2] && Float(y) < box[3]
+            marks[y * w + x] = kept(within ? people[(y * w + x) * 4 + 3] : 0) ? 1 : 0
+        } }
+        let from = texture(.r32Float, .shaderRead, .shared, w, h), to = texture(.r32Float, [.shaderRead, .shaderWrite], .private, w, h)
+        from.replace(region: whole, mipmapLevel: 0, withBytes: marks, bytesPerRow: w * 4)
+        MPSImageEuclideanDistanceTransform(device: device).encode(commandBuffer: buffer, sourceTexture: from, destinationTexture: to)
+        return to
+    }
+    picture.edges.outside = away { $0 > 127 }
+    picture.edges.inside = away { $0 <= 127 }
 }
 /// One frame of a picture, `v` its Frame and `flight` its Flight, over `next` when it is flying.
 func draw(_ picture: Picture, _ v: [Float], _ flight: [Float], over next: MTLTexture, _ buffer: MTLCommandBuffer) {
@@ -440,8 +575,25 @@ func draw(_ picture: Picture, _ v: [Float], _ flight: [Float], over next: MTLTex
         }
         drawing.endEncoding()
     }
-    compute(pipeline, picture.layers + [picture.out, picture.grains, next], picture.width, picture.height, buffer) { $0.setBytes(v, length: 112, index: 0); $0.setBytes(flight, length: 64, index: 1) }
+    if v[26] > 0.5 && v[26] < 1.5 {
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = picture.trails
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        pass.colorAttachments[0].storeAction = .store
+        guard let drawing = buffer.makeRenderCommandEncoder(descriptor: pass) else { fail("The GPU stopped.") }
+        drawing.setVertexBytes(v, length: 112, index: 0)
+        drawing.setVertexBytes([Float(picture.width), Float(picture.height)], length: 8, index: 1)
+        drawing.setRenderPipelineState(ribbonPipeline)
+        drawing.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 320, instanceCount: 5)  // STEPS x 2, STRANDS.
+        drawing.setRenderPipelineState(sparkPipeline)
+        drawing.drawPrimitives(type: .point, vertexStart: 0, vertexCount: 260, instanceCount: 5)  // SPARKS.
+        drawing.endEncoding()
+    }
+    if v[26] > 1.5 && picture.edges.outside == nil { measure(picture, Array(v[22..<26]), buffer) }
+    compute(pipeline, picture.layers + [picture.out, picture.grains, next, picture.trails, picture.edges.outside ?? nothing, picture.edges.inside ?? nothing], picture.width, picture.height, buffer) { $0.setBytes(v, length: 112, index: 0); $0.setBytes(flight, length: 64, index: 1) }
 }
+let nothing = texture(.rgba8Unorm, .shaderRead, .shared, 1, 1)
 let out = texture(.rgba8Unorm, [.shaderRead, .shaderWrite])
 let first = opened(folder, width, height, out)
 var second: Picture?, sum: MTLTexture?
@@ -450,7 +602,7 @@ if arguments.count == 7 {
     second = opened(URL(fileURLWithPath: arguments[6]), w, h, texture(.rgba16Float, [.shaderRead, .shaderWrite], .private, w, h))
     sum = texture(.rgba32Float, [.shaderRead, .shaderWrite], .private)
 }
-let nothing = texture(.rgba8Unorm, .shaderRead, .shared, 1, 1), still = [Float](repeating: 0, count: 16)
+let still = [Float](repeating: 0, count: 16)
 let input = FileHandle.standardInput, output = FileHandle.standardOutput
 var pixels = Data(count: width * height * 4)
 let record = second == nil ? 112 : 304
