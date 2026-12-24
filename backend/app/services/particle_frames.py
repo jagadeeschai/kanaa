@@ -11,16 +11,18 @@ between stay the title's own picture.
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from functools import lru_cache
 from typing import Callable
 
+import cv2
 import numpy as np
 from PIL import Image
 
 GRID = (150.0, 90.0)
-ENTERS = {'particle-form': 1, 'magic-form': 2, 'write-on': 3}  # 1: particles; 2: magic, which travels less; 3: written left to right.
-EXITS = {'particle-form': 1, 'magic-vanish': 2}
+ENTERS = {'particle-form': 1, 'magic-form': 2, 'write-on': 3, 'dust': 4}  # 1: particles; 2: magic, which travels less; 3: written left to right; 4: gold dust on the wind.
+EXITS = {'particle-form': 1, 'magic-vanish': 2, 'dust': 4}
 MAGIC = np.array([[.35, .85, 1.], [.85, .35, 1.], [1., .68, .18]], dtype=np.float32)
 PEN = np.array([1., .82, .38], dtype=np.float32)  # The bright edge a write-on leaves just behind its front.
 
@@ -65,9 +67,93 @@ def write_on_frame(rgba: np.ndarray, progress: float) -> np.ndarray:
     return (out * 255 + 0.5).astype(np.uint8)
 
 
+DUST_SHEETS, DUST_GRAIN = 10, 2.6  # Grains take one of ten winds, so neighbours part. Sizes are for a frame 1920 long.
+DUST_GOLD = np.array([1., .80, .46], dtype=np.float32)
+
+
+def _grain_hash(x: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """dustHash in playback.ts and gpu_render.swift: no sin(), so nearly every grain is the same in all three."""
+    a, b = x * np.float32(.1031), y * np.float32(.1031)
+    a, b = a - np.floor(a), b - np.floor(b)
+    d = a * (b + np.float32(33.33)) + b * (a + np.float32(33.33)) + a * (a + np.float32(33.33))
+    v = (a + b + 2 * d) * (a + d)
+    return v - np.floor(v)
+
+
+def dust_frame(rgba: np.ndarray, progress: float) -> np.ndarray:
+    """The title blown away as gold dust, or gathering out of it: `progress` 1 is at rest. Ten winds are followed back
+    from each pixel to the letter it came from; a grain belongs to one of them. The far side comes loose first."""
+    height, width = rgba.shape[:2]
+    if progress >= 0.999:
+        return rgba
+    unit = np.float32(1920 / max(width, height))
+    ink = np.argwhere(rgba[..., 3] > 0)
+    out = np.zeros_like(rgba)
+    if not len(ink):
+        return out
+    # Only where a grain can be: from the letters, on the wind to the right and up.
+    (top, left), (bottom, right) = ink.min(0), ink.max(0)
+    top, left = max(0, int(top - 420 / unit)), max(0, int(left - 60 / unit))
+    bottom, right = min(height, int(bottom + 60 / unit) + 1), min(width, int(right + 520 / unit) + 1)
+    x = ((np.arange(left, right, dtype=np.float32) + .5) * unit)[None, :]
+    y = ((height - np.arange(top, bottom, dtype=np.float32) - .5) * unit)[:, None]
+    wide, gone = width * unit, np.float32(1 - progress)
+    side = 2 * max(2, round(36 / unit)) + 1
+    near = cv2.dilate(rgba[..., 3], np.ones((side, side), np.uint8)) > 0  # The letters, and room round them.
+
+    def followed(x, y, sheet, b, reach_by):
+        """Back along one wind: where the grain now at x, y came from, and how long it has been loose (0..1)."""
+        qx, qy, age = x, y, None
+        for _ in range(4):
+            order = .62 * (1 - _smoothstep(.08, .92, qx / wide)) + .38 * (.5 + .25 * np.sin(qx * .031 + qy * .047 + 1.7) + .25 * np.sin(qx * .071 - qy * .039 + b * 6.28))
+            age = np.clip((gone - order * .55) / .45, 0, 1)
+            reach = reach_by * 260 * age ** 1.5
+            back_x = reach + age * (38 * np.sin(qy * .024 + sheet * 2.4 + age * 2) + 12 * np.sin(qy * .11 + sheet * 4.1))
+            back_y = reach * (.28 + .5 * b) + age * (38 * np.cos(qx * .021 + sheet * 1.7) + 12 * np.cos(qx * .093 + sheet * 3.3))
+            qx, qy = x - back_x, y - back_y
+        return qx, qy, age
+
+    def picked_at(picture, qx, qy):
+        columns, rows = np.floor(qx / unit).astype(np.int32), np.floor(height - qy / unit).astype(np.int32)
+        inside = (columns >= 0) & (columns < width) & (rows >= 0) & (rows < height)
+        return picture[np.clip(rows, 0, height - 1), np.clip(columns, 0, width - 1)], inside
+
+    def one_wind(sheet):
+        a, b = (sheet * .618 + .17) % 1, (sheet * .414 + .53) % 1
+        reach_by = .35 + 1.1 * a * a + .2 * b
+        # First a pixel in every four each way: only the blocks this wind brings letters to are worked out in full.
+        qx, qy, age = followed(*np.broadcast_arrays(x[:, ::4], y[::4]), sheet, b, reach_by)
+        there, inside = picked_at(near, qx, qy)
+        rows, columns = np.nonzero(np.repeat(np.repeat(there & inside & (age < 1), 4, 0), 4, 1)[:y.shape[0], :x.shape[1]])
+        qx, qy, age = followed(x[0, columns], y[rows, 0], sheet, b, reach_by)
+        cell_x, cell_y = np.floor(qx / DUST_GRAIN), np.floor(qy / DUST_GRAIN)
+        mine = np.floor(_grain_hash(cell_x + 7, cell_y + 7) * DUST_SHEETS) == sheet
+        rows, columns, qx, qy, age, cell_x, cell_y = (value[mine] for value in (rows, columns, qx, qy, age, cell_x, cell_y))
+        picked, inside = picked_at(rgba, qx, qy)
+        picked = picked.astype(np.float32) / 255
+        own = _grain_hash(cell_x + 31, cell_y + 53)
+        size = DUST_GRAIN * (.80 + (.30 + .35 * own - .80) * _smoothstep(0, .45, age))
+        off = np.hypot(qx - (cell_x + .5) * DUST_GRAIN, qy - (cell_y + .5) * DUST_GRAIN)
+        cover = np.where(age <= 0, 1, (1 - _smoothstep(size - .5, size + .5, off)) * (1 - _smoothstep(.45 + .45 * own, 1, age))) * inside
+        gold = (.55 * _smoothstep(0, .4, age))[:, None]
+        colour = np.minimum(1, picked[:, :3] * (1 - gold) + DUST_GOLD * (.75 + .5 * own)[:, None] * gold)
+        alpha = (picked[:, 3] * cover)[:, None]
+        return rows, columns, np.hstack([colour * alpha, alpha])
+
+    total = np.zeros((y.shape[0], x.shape[1], 4), np.float32)  # Colour already times its cover.
+    with ThreadPoolExecutor(4) as workers:
+        for rows, columns, laid in workers.map(one_wind, range(DUST_SHEETS)):
+            total[rows, columns] += laid * (1 - total[rows, columns, 3:4])
+    alpha = total[..., 3:4]
+    out[top:bottom, left:right] = (np.clip(np.dstack([total[..., :3] / np.maximum(alpha, 1e-6), alpha]), 0, 1) * 255 + .5).astype(np.uint8)
+    return out
+
+
 def particle_frame(rgba: np.ndarray, progress: float, mode: int) -> np.ndarray:
     """The title picture `rgba` (H x W x 4, uint8, straight alpha) part of the way (`progress`, 1 at rest) into its
-    particles. mode 1 is particle-form, 2 is magic, 3 is write-on."""
+    particles. mode 1 is particle-form, 2 is magic, 3 is write-on, 4 is dust."""
+    if mode == 4:
+        return dust_frame(rgba, progress)
     if mode == 3:
         return write_on_frame(rgba, progress)
     height, width = rgba.shape[:2]

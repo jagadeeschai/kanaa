@@ -343,7 +343,7 @@ uniform float splashAmount, splashTolerance, splashSoftness; uniform vec3 splash
 uniform float dreamyAmount, dreamySoftness, dreamyWarmth;
 // Colour wheels (colourWheels.ts): lift, gamma, gain per channel. useWheels 0 leaves the picture as it is.
 uniform int useWheels; uniform vec3 wheelLift, wheelGamma, wheelGain;
-uniform int titleParticle; uniform float titleParticleProgress;
+uniform int titleParticle; uniform float titleParticleProgress; uniform vec2 dustFrame;
 // Mirrored in timeline_service.py: mirror_filters, zoom_blur_filters, tilt_shift_filters, tone_grade_filters (ZOOM_TAPS, TILT_SIGMA).
 uniform int mirrorMode; uniform float mirrorSegments, mirrorTurn, picAspect;
 uniform float zoomReach; uniform vec2 zoomCenter;
@@ -366,6 +366,34 @@ vec4 pick(vec2 at){
     else c.b -= max(c.b - (c.r + c.g) * .5, 0.) * keySpill;
   }
   c.rgb*=c.a; return c;
+}
+// Letters blown away as gold dust, or gathering out of it. Mirrors dust_frame in particle_frames.py and dustKernel in
+// gpu_render.swift: ten winds followed back from each pixel, each grain belonging to one. R is the frame, 1920 on its long side.
+float dustHash(vec2 p) { vec2 k = fract(p*.1031); float d = k.x*(k.y+33.33)+k.y*(k.x+33.33)+k.x*(k.x+33.33); return fract((k.x+k.y+2.*d)*(k.x+d)); }
+vec4 dusted(vec2 uv, vec2 R, float progress){
+    float SOFT = max(.5, .5 * fwidth(uv.x * R.x));
+    vec2 P = uv * R;
+    vec4 total = vec4(0.);
+    float gone = 1. - progress;
+    for (int i = 0; i < 10; i++) {
+        float f = float(i), a = fract(f*.618+.17), b = fract(f*.414+.53), age = 0.;
+        vec2 q = P;
+        for (int n = 0; n < 4; n++) {
+            float order = .62*(1.-smoothstep(.08,.92,q.x/R.x)) + .38*(.5+.25*sin(q.x*.031+q.y*.047+1.7)+.25*sin(q.x*.071-q.y*.039+b*6.28));
+            age = clamp((gone-order*.55)/.45, 0., 1.);
+            float reach = (.35+1.1*a*a+.2*b)*260.*pow(age,1.5);
+            q = P - reach*vec2(1.,.28+.5*b) - age*(vec2(sin(q.y*.024+f*2.4+age*2.),cos(q.x*.021+f*1.7))*38. + vec2(sin(q.y*.11+f*4.1),cos(q.x*.093+f*3.3))*12.);
+        }
+        vec2 cell = floor(q/2.6);
+        if (floor(dustHash(cell+7.)*10.) == f && q.x >= 0. && q.y >= 0. && q.x < R.x && q.y < R.y) {
+            vec4 c = pick(q/R);
+            float own = dustHash(cell+vec2(31.,53.)), size = 2.6*mix(.80,.30+.35*own,smoothstep(0.,.45,age));
+            float cover = age <= 0. ? 1. : (1.-smoothstep(size-SOFT,size+SOFT,length(q-(cell+.5)*2.6)))*(1.-smoothstep(.45+.45*own,1.,age));
+            vec3 lit = min(vec3(c.a), mix(c.rgb, vec3(1.,.80,.46)*(.75+.5*own)*c.a, .55*smoothstep(0.,.4,age)));
+            total += vec4(lit, c.a)*cover*(1.-total.a);
+        }
+    }
+    return total;
 }
 // The clip's alpha blurred by about sigma (source share): the centre and two rings, Gaussian weights.
 float blurredAlpha(vec2 at, vec2 sigma){
@@ -444,14 +472,14 @@ void main(){
     s.x += (burst - .5) * .055 * signalJitter * signalAmount * step(signalMode == 1 ? .62 : .35, burst);
   }
   float particleHue = 0.;
-  if (titleParticle > 0 && titleParticleProgress < .999) {
+  if (titleParticle > 0 && titleParticle < 4 && titleParticleProgress < .999) {
     vec2 grid = vec2(150., 90.); vec2 cell = floor(s * grid);
     float rx = filmHash(cell + 13.); float ry = filmHash(cell.yx + 71.);
     float travel = pow(1. - titleParticleProgress, 1.7);
     s += (vec2(rx, ry) - .5) * travel * (titleParticle == 2 ? .20 : .34);
     particleHue = filmHash(cell + 109.);
   }
-  vec4 c = pick(s);
+  vec4 c = titleParticle == 4 && titleParticleProgress < .999 ? dusted(s, dustFrame, titleParticleProgress) : pick(s);
   if (zoomReach > 0.) {
     // The picture averaged with itself scaled up about the centre, in eight even steps.
     vec4 sum = c;
@@ -658,7 +686,7 @@ export class PlaybackEngine {
     const position = gl.getAttribLocation(program, 'p');
     gl.enableVertexAttribArray(position);
     gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
-    for (const name of ['crossMode', 'crossFlip', 'crossShift', 'box', 'opacity', 'brightness', 'contrast', 'saturation', 'gamma', 'fade', 'rotation', 'flip', 'tint', 'blur', 'blurAspect', 'turn', 'frame', 'blendMode', 'backdrop', 'keyType', 'keyColor', 'keySimilarity', 'keySoftness', 'keySpill', 'hideMode', 'hideShape', 'hideAmount', 'pixelGrid', 'fill', 'useShape', 'shapeTex', 'viewport', 'oldFilm', 'oldGrain', 'oldScratches', 'oldDust', 'oldWeave', 'oldSeed', 'signalMode', 'signalAmount', 'signalSplit', 'signalJitter', 'signalScanlines', 'signalNoise', 'lensMode', 'lensAmount', 'lensCount', 'lensRefraction', 'lensSoftness', 'splashAmount', 'splashTolerance', 'splashSoftness', 'splashColor', 'dreamyAmount', 'dreamySoftness', 'dreamyWarmth', 'titleParticle', 'titleParticleProgress', 'mirrorMode', 'mirrorSegments', 'mirrorTurn', 'picAspect', 'zoomReach', 'zoomCenter', 'tiltBlur', 'tiltFocus', 'tiltBand', 'tiltSat', 'tiltSigma', 'toneMode', 'toneBalance', 'toneAmount', 'toneShadow', 'toneHigh', 'useWheels', 'wheelLift', 'wheelGamma', 'wheelGain', 'chokeSigma', 'wrapSigma', 'wrapAmount', 'wrapBlur', 'matchGain', 'cropBox']) this.uniforms[name] = gl.getUniformLocation(program, name);
+    for (const name of ['crossMode', 'crossFlip', 'crossShift', 'box', 'opacity', 'brightness', 'contrast', 'saturation', 'gamma', 'fade', 'rotation', 'flip', 'tint', 'blur', 'blurAspect', 'turn', 'frame', 'blendMode', 'backdrop', 'keyType', 'keyColor', 'keySimilarity', 'keySoftness', 'keySpill', 'hideMode', 'hideShape', 'hideAmount', 'pixelGrid', 'fill', 'useShape', 'shapeTex', 'viewport', 'oldFilm', 'oldGrain', 'oldScratches', 'oldDust', 'oldWeave', 'oldSeed', 'signalMode', 'signalAmount', 'signalSplit', 'signalJitter', 'signalScanlines', 'signalNoise', 'lensMode', 'lensAmount', 'lensCount', 'lensRefraction', 'lensSoftness', 'splashAmount', 'splashTolerance', 'splashSoftness', 'splashColor', 'dreamyAmount', 'dreamySoftness', 'dreamyWarmth', 'titleParticle', 'titleParticleProgress', 'dustFrame', 'mirrorMode', 'mirrorSegments', 'mirrorTurn', 'picAspect', 'zoomReach', 'zoomCenter', 'tiltBlur', 'tiltFocus', 'tiltBand', 'tiltSat', 'tiltSigma', 'toneMode', 'toneBalance', 'toneAmount', 'toneShadow', 'toneHigh', 'useWheels', 'wheelLift', 'wheelGamma', 'wheelGain', 'chokeSigma', 'wrapSigma', 'wrapAmount', 'wrapBlur', 'matchGain', 'cropBox']) this.uniforms[name] = gl.getUniformLocation(program, name);
     this.main = program;
     const finishing = gl.createProgram()!;
     gl.attachShader(finishing, shader(gl.VERTEX_SHADER, FINISH_VERTEX));
@@ -1273,11 +1301,12 @@ export class PlaybackEngine {
     const { width, height } = this.timeline!.format;
     // The title's own move first, then its animation moves that whole frame, as the export's pose() does.
     const transform = item.transform ?? REST_TRANSFORM;
-    const enterMagic = item.enter && (item.enter.preset === 'particle-form' || item.enter.preset === 'magic-form' || item.enter.preset === 'write-on') && local < item.enter.duration;
-    const exitMagic = item.exit && (item.exit.preset === 'particle-form' || item.exit.preset === 'magic-vanish') && local > item.length - item.exit.duration;
+    const enterMagic = item.enter && (item.enter.preset === 'particle-form' || item.enter.preset === 'magic-form' || item.enter.preset === 'write-on' || item.enter.preset === 'dust') && local < item.enter.duration;
+    const exitMagic = item.exit && (item.exit.preset === 'particle-form' || item.exit.preset === 'magic-vanish' || item.exit.preset === 'dust') && local > item.length - item.exit.duration;
     const magic = enterMagic ? item.enter! : exitMagic ? item.exit! : null;
     const magicProgress = enterMagic ? Math.min(1, local / magic!.duration) : exitMagic ? Math.min(1, (item.length - local) / magic!.duration) : 1;
-    gl.uniform1i(uniforms.titleParticle, magic ? (magic.preset === 'particle-form' ? 1 : magic.preset === 'write-on' ? 3 : 2) : 0);
+    gl.uniform1i(uniforms.titleParticle, magic ? (magic.preset === 'particle-form' ? 1 : magic.preset === 'write-on' ? 3 : magic.preset === 'dust' ? 4 : 2) : 0);
+    gl.uniform2f(uniforms.dustFrame, width * 1920 / Math.max(width, height), height * 1920 / Math.max(width, height));
     gl.uniform1f(uniforms.titleParticleProgress, magicProgress);
     const size = valueAt(transform, 'scale', at) * look.scale;
     const ty=item.graphic?.kind==='source' ? .5+Math.round((valueAt(transform,'y',at)-.5)*height)/height:valueAt(transform,'y',at);

@@ -42,6 +42,19 @@ class ParticleFrames(unittest.TestCase):
         self.assertLess(on_place(0.2), on_place(0.6))
         self.assertLess(on_place(0.6), on_place(0.95))
 
+    def test_dust_blows_the_letters_away_on_the_wind(self):
+        picture = title_picture()
+        self.assertTrue(np.array_equal(particle_frames.particle_frame(picture, 1.0, 4), picture))
+        ink = lambda progress: particle_frames.particle_frame(picture, progress, 4)[..., 3] / 255
+        half = ink(0.5)
+        self.assertGreater(half[:, 305:].sum(), 30)  # Carried to the right of the letters,
+        self.assertGreater(half[:120].sum(), 2 * half[150:].sum())  # and upwards.
+        self.assertGreater(ink(0.8)[120:150, 180:300].mean(), half[120:150, 180:300].mean())
+        self.assertLess(ink(0.02).sum(), 5)
+        item = Text.model_validate({'id': 't', 'start': 0, 'length': 3, 'text': 'x', 'enter': {'preset': 'dust', 'duration': 0.5}, 'exit': {'preset': 'dust', 'duration': 1}})
+        shown = particle_frames.moments(item, 30, 90)
+        self.assertEqual((shown[0], shown[89][0]), ((4, 0.0), 4))
+
     def test_frames_follow_the_preview_timing(self):
         item = Text.model_validate({'id': 't', 'start': 0, 'length': 3, 'text': 'x', 'enter': {'preset': 'particle-form', 'duration': 0.5},
                                     'exit': {'preset': 'magic-vanish', 'duration': 0.4}})

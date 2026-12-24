@@ -38,6 +38,44 @@ class LyricParticles(Rendered):
         self.assertGreater(sorted(values)[len(values) // 2], 35)
 
 
+    def test_dust_has_the_same_grains_as_the_fallback(self):
+        # Against the fallback's own picture, not its export: an encoder smears grains this fine and hides the drawing.
+        import cv2
+        import numpy as np
+        from PIL import Image
+        from app.services import particle_frames
+        from app.services.media_probe import MediaFacts
+        from app.services.timeline_schema import Timeline
+        from app.services.timeline_service import render_text_image
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            Image.new('RGB', (1280, 720), (0, 60, 120)).save(folder / 'flat.png')
+            facts = lambda _: MediaFacts(path=folder / 'flat.png', media_type='image', width=1280, height=720)
+            work = Timeline.model_validate({'format': {'width': 1280, 'height': 720, 'fps': 30}, 'layers': [
+                {'id': 'm', 'kind': 'video', 'items': [{'id': 'c', 'media_id': 1, 'start': 0, 'in': 0, 'out': 2.2}]},
+                {'id': 'w', 'kind': 'text', 'items': [{'id': 't', 'start': 0, 'length': 2.2, 'text': 'கற்கண்டு போல பாடல்', 'size': 48, 'style': 'shadow',
+                                                       'enter': {'preset': 'dust', 'duration': 1}, 'exit': {'preset': 'dust', 'duration': 1}}]}]})
+            self.assertEqual(gpu_render.unsupported(work, facts), [])
+            gpu_render.plan(work, facts, folder / 'x.mp4', 8_000_000, folder=folder)
+            self.assertFalse(list(folder.glob('*particle*')))
+            gpu_render.render(work, facts, folder / 'gpu.mp4', bitrate=300_000_000, tool=self.tool)
+            title = work.layers[1].items[0]
+            render_text_image(title, work.format, folder / 'title.png')
+            words = np.asarray(Image.open(folder / 'title.png').convert('RGBA'))
+            film = cv2.VideoCapture(str(folder / 'gpu.mp4'))
+            drawn = [film.read()[1][..., ::-1] for _ in range(66)]
+        shown = particle_frames.moments(title, 30, 66)
+        luma = np.array([.2126, .7152, .0722])
+        alike = {}
+        for k in (12, 18, 24, 33, 45, 54):
+            mode, progress = shown.get(k, (4, 1.0))
+            made = particle_frames.particle_frame(words, progress, mode) / 255
+            expected = np.array([0, 60, 120]) * (1 - made[..., 3:]) + made[..., :3] * 255 * made[..., 3:]
+            alike[k] = float(np.corrcoef((expected @ luma).ravel(), (drawn[k] @ luma).ravel())[0, 1])
+        print('\ndust, GPU against the fallback:', {k: round(value, 3) for k, value in alike.items()})
+        self.assertGreater(alike[33], .995)
+        self.assertGreater(min(alike.values()), .8)  # Rounding sends a few grains another way; scattered differently it is near 0.
+
     def test_letters_forming_never_smear_across_the_frame(self):
         # Seen in a lyric video: blocks and streaks to the frame's edge just before the words settled. The match above
         # allows for cells scattered differently, so it let them through.

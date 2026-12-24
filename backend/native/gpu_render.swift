@@ -38,7 +38,7 @@ struct Item: Decodable {
     let strokes: Strokes?  // Arrows, circles, boxes, callouts, spotlights, outlines and icons as shapes per state (stroke_graphics.plan).
     let bars: MusicBars?
     let cinemaBars: [Int]?  // An adjustment span's cinema bars: each bar's height in pixels per frame.
-    let particles: [[Double]]?  // Per frame [mode, progress]: 1 particle-form, 2 magic, 3 write-on (particle_frames).
+    let particles: [[Double]]?  // Per frame [mode, progress]: 1 particle-form, 2 magic, 3 write-on, 4 dust (particle_frames).
     let titleSurface: TitleSurface?
     let colour: Colour?
     let wheels: Wheels?
@@ -887,6 +887,37 @@ kernel vec4 particles(sampler s, vec2 size, float progress, float mode) {
     vec3 tint=hue<.33 ? vec3(.35,.85,1.) : hue<.66 ? vec3(.85,.35,1.) : vec3(1.,.68,.18);
     float a=smoothstep(hue*.72,min(1.,hue*.72+.24),progress);
     return clamp(vec4(c.rgb*(tint*(1.-progress)+progress)*a,c.a*a),0.,1.);
+}
+""")
+
+// particle_frames.dust_frame on the GPU, and dusted in playback.ts: the letters blown away as gold dust, or gathering out
+// of it. Ten winds are followed back from each pixel to the letter it came from; each grain belongs to one of them.
+let dustKernel = CIKernel(source: """
+float dustHash(vec2 p) { vec2 k = fract(p*.1031); float d = k.x*(k.y+33.33)+k.y*(k.x+33.33)+k.x*(k.x+33.33); return fract((k.x+k.y+2.*d)*(k.x+d)); }
+kernel vec4 dusted(sampler s, vec2 size, float progress) {
+    vec2 uv = destCoord()/size, R = size*1920./max(size.x,size.y);
+    vec2 P = uv * R;
+    vec4 total = vec4(0.);
+    float gone = 1. - progress;
+    for (int i = 0; i < 10; i++) {
+        float f = float(i), a = fract(f*.618+.17), b = fract(f*.414+.53), age = 0.;
+        vec2 q = P;
+        for (int n = 0; n < 4; n++) {
+            float order = .62*(1.-smoothstep(.08,.92,q.x/R.x)) + .38*(.5+.25*sin(q.x*.031+q.y*.047+1.7)+.25*sin(q.x*.071-q.y*.039+b*6.28));
+            age = clamp((gone-order*.55)/.45, 0., 1.);
+            float reach = (.35+1.1*a*a+.2*b)*260.*pow(age,1.5);
+            q = P - reach*vec2(1.,.28+.5*b) - age*(vec2(sin(q.y*.024+f*2.4+age*2.),cos(q.x*.021+f*1.7))*38. + vec2(sin(q.y*.11+f*4.1),cos(q.x*.093+f*3.3))*12.);
+        }
+        vec2 cell = floor(q/2.6);
+        if (floor(dustHash(cell+7.)*10.) == f && q.x >= 0. && q.y >= 0. && q.x < R.x && q.y < R.y) {
+            vec4 c = sample(s,samplerTransform(s,floor(q/R*size)+.5));
+            float own = dustHash(cell+vec2(31.,53.)), size = 2.6*mix(.80,.30+.35*own,smoothstep(0.,.45,age));
+            float cover = age <= 0. ? 1. : (1.-smoothstep(size-.5,size+.5,length(q-(cell+.5)*2.6)))*(1.-smoothstep(.45+.45*own,1.,age));
+            vec3 lit = min(vec3(c.a), mix(c.rgb, vec3(1.,.80,.46)*(.75+.5*own)*c.a, .55*smoothstep(0.,.4,age)));
+            total += vec4(lit, c.a)*cover*(1.-total.a);
+        }
+    }
+    return total;
 }
 """)
 
@@ -2241,6 +2272,10 @@ func posed(_ index: Int, _ k: Int) -> CIImage? {
         if moment[0] == 3 {
             guard let written = penKernel?.apply(extent: shown.extent, arguments: [shown, size, moment[1]]) else { fail("GPU write-on failed") }
             shown = written
+        } else if moment[0] == 4 {
+            let words = shown.insertingIntermediate(cache: true)
+            guard let blown = dustKernel?.apply(extent: shown.extent, roiCallback: { _, _ in words.extent }, arguments: [words, size, moment[1]]) else { fail("GPU dust failed") }
+            shown = blown
         } else {
             // The words are finished as a picture first: folded into this kernel, Core Image reads each letter mask past its
             // own edge, and the edge smears down and across the frame as streaks.

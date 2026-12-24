@@ -496,7 +496,7 @@ def build_server(api: KanaaApi) -> MCPServer:
         """How a clip or title comes in and goes out: {"preset": name, "duration": seconds 0.1-3}. Presets: fade,
         slide-up, slide-down, slide-left, slide-right, zoom, pop, blur, bounce; for titles also reveal, soft-edge, line,
         chromatic, prism, echo, pop-letters, gravity, split, expand, blur-sideways, blast, magic-form, magic-vanish, fly-through, rapid-zoom,
-        particle-form, rise-behind, push-through, ground-rise. clear=true removes both."""
+        particle-form, dust (letters gather out of gold dust, or blow away as it), rise-behind, push-through, ground-rise. clear=true removes both."""
         before = timeline_of(project_id)
         after = copy.deepcopy(before)
         _, item = find(after, item_id)

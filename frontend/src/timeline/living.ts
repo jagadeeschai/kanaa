@@ -27,7 +27,7 @@ export const weatherOf = (link: Partial<LivingLink> | null | undefined): Pick<Li
 export const extrasOf = (link: Partial<LivingLink> | null | undefined): Pick<LivingLink, 'weather' | 'weather_amount' | 'to_dust'> => ({ ...weatherOf(link), ...(link?.to_dust && link.to_dust !== 'none' ? { to_dust: link.to_dust } : {}) });
 
 export type People = 'stay' | 'away' | 'form';
-export const PEOPLE: { id: People; label: string }[] = [{ id: 'stay', label: 'Stay' }, { id: 'away', label: 'Blow away' }, { id: 'form', label: 'Form from dust' }];
+export const PEOPLE: { id: People; label: string }[] = [{ id: 'stay', label: 'Stay' }, { id: 'away', label: 'Blow away' }, { id: 'form', label: 'Appear' }];
 export const peopleOf = (choice: Partial<LivingLink> | null | undefined): { people: People; gold: boolean } => { const value = choice?.to_dust ?? 'none'; return { people: value.startsWith('away') ? 'away' : value.startsWith('form') ? 'form' : 'stay', gold: value.endsWith('gold') }; };
 export function withPeople(choice: LivingChoice, people: People, gold: boolean): LivingChoice { const { to_dust: _, ...rest } = choice; return people === 'stay' ? rest : { ...rest, to_dust: (gold ? `${people}-gold` : people) as ToDust }; }
 export const livingSource = (clip: Clip) => clip.living?.original_media_id ?? clip.media_id;
