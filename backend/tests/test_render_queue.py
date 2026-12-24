@@ -40,6 +40,10 @@ class RenderQueueTests(unittest.TestCase):
         database.init_db()
 
     def tearDown(self):
+        # A job is done in memory a moment before that is written to the database: the folder goes after the write.
+        deadline = time.monotonic() + 10
+        while any(render_queue._running.values()) and time.monotonic() < deadline:
+            time.sleep(0.01)
         for item in self.patches:
             item.stop()
         self.folder.cleanup()
