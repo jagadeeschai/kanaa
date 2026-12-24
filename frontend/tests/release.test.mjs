@@ -42,6 +42,12 @@ test('words in both languages, each line once, and captions for lyrics that do n
   assert.equal(postWords('Song', film([line(1, 2, 'Hello')])).en.title, 'Song | Lyric Video');
 });
 
+test('credits said at both ends are written once', () => {
+  const block = 'கற்கண்டு\n\nLYRICS\nபாரதிதாசன்\n\nMUSIC\nSuno';
+  const said = [{ id: 'signature-song', layout: 'credits', start: 0, length: 5, text: block }, { id: 'credit-song-end', layout: 'credits', start: 100, length: 5, text: `${block}\n\n℗ 2026` }];
+  assert.equal(postWords('கற்கண்டு', film([], said)).credits, `${block}\n\n℗ 2026`);
+});
+
 test('the AI is given names and lyrics only', () => {
   assert.deepEqual(Object.keys(postSummary('வா', song())).sort(), ['captions', 'format', 'music', 'titles']);
 });

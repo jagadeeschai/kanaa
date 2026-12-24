@@ -43,9 +43,9 @@ export function lyricCaptions(timeline: Timeline, lines = sung(timeline)): Capti
   return tracks;
 }
 
-export function credits(timeline: Timeline): string {
+export function credits(timeline: Timeline, between = '\n'): string {
   return texts(timeline).filter((item) => item.layout === 'credits' || item.id === 'credit-end-names' || item.id.startsWith('credit-roll-') || (!item.layout && (!item.karaoke && /(lyrics|music|singer|vocals|directed|edit|வரிகள்|இசை|பாடியவர்)/i.test(item.text))))
-    .map((item) => item.text.trim()).filter((text, index, all) => text && all.indexOf(text) === index).join('\n');
+    .map((item) => item.text.trim()).filter((text, index, all) => text && all.indexOf(text) === index).join(between);
 }
 
 export function youtubeDetails(projectName: string, timeline: Timeline, seconds: number): Details {

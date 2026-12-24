@@ -1,5 +1,5 @@
 /** What a release pack is made of (backend release_service.py makes it): the Shorts' stretches and the words to post. */
-import { credits, lyricCaptions, type CaptionTrack } from '../publish/youtube-details.ts';
+import { credits as layersCredits, lyricCaptions, type CaptionTrack } from '../publish/youtube-details.ts';
 import { duration, type Timeline } from './model.ts';
 import { chorusSections, lyricLines, sectionStarts, SHORT_LEAD, SHORT_LEAST, SHORT_TAIL, shortRange } from './song-sections.ts';
 
@@ -45,6 +45,12 @@ export function songName(projectName: string, timeline: Timeline): string {
   return (said || projectName.split(/\s+[–—]\s+/)[0].trim() || projectName).slice(0, 100);
 }
 
+/** The credits once: a video often says them at both its beginning and its end. */
+function creditText(timeline: Timeline): string {
+  const parts = layersCredits(timeline, '\n\n').split(/\n\s*\n/).map((part) => part.trim());
+  return parts.filter((part, n) => part && parts.indexOf(part) === n).join('\n\n');
+}
+
 /** Words to post in Tamil and in English, from the project alone. */
 export function postWords(song: string, timeline: Timeline): ReleaseWords {
   const flat = (text: string) => text.replace(/\s+/g, ' ').trim(), bare = (text: string) => flat(text.replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' '));
@@ -55,11 +61,11 @@ export function postWords(song: string, timeline: Timeline): ReleaseWords {
   return {
     ta: { title: `${song} | ${tamil ? 'தமிழ் பாடல் வரிகள்' : 'பாடல் வரிகள்'}`, description: [`“${song}” பாடல், வரிகளுடன்.`, own.join('\n')].filter(Boolean).join('\n\n'), hashtags: [tag, ...(tamil ? ['#தமிழ்பாடல்', '#தமிழ்'] : []), '#பாடல்வரிகள்'] },
     en: { title: `${song} | ${tamil ? 'Tamil Lyric Video' : 'Lyric Video'}`, description: [`“${song}”, a ${tamil ? 'Tamil song' : 'song'} with its lyrics.`, (english.length ? english : own).join('\n')].filter(Boolean).join('\n\n'), hashtags: [tag, ...(tamil ? ['#TamilSong', '#TamilLyrics'] : []), '#LyricVideo'] },
-    credits: credits(timeline), captions: lyricCaptions(timeline, lyricLines(timeline)).map(({ language, srt }) => ({ language, srt })),
+    credits: creditText(timeline), captions: lyricCaptions(timeline, lyricLines(timeline)).map(({ language, srt }) => ({ language, srt })),
   };
 }
 
 /** All the AI is given when it is asked to write the words: names and lyrics, never media. */
 export function postSummary(song: string, timeline: Timeline) {
-  return { format: 'lyric video', music: song, titles: credits(timeline).split('\n').filter(Boolean), captions: lyricLines(timeline).map((line) => line.text.replace(/\n/g, ' ')) };
+  return { format: 'lyric video', music: song, titles: creditText(timeline).split('\n').filter(Boolean), captions: lyricLines(timeline).map((line) => line.text.replace(/\n/g, ' ')) };
 }
