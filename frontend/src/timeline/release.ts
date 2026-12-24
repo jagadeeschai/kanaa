@@ -26,7 +26,7 @@ export function shortStretches(timeline: Timeline): Stretch[] {
     const start = Math.max(0, first - SHORT_LEAD);
     // It stops before a stretch already chosen, never in the middle of a line.
     const wall = Math.min(total, start + LONG, ...chosen.map((each) => each.range[0]).filter((at) => at > start));
-    const last = lines.filter((line) => line.start >= first - 1e-6 && line.start + line.length <= wall + 1e-6).at(-1);
+    const last = lines.filter((line) => line.start >= first - 1e-6 && line.start + line.length <= wall + 1e-6).pop();
     if (last) add([round(start), round(Math.min(wall, last.start + last.length + SHORT_TAIL))]);
   };
   const starts = sectionStarts(timeline);
