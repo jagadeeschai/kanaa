@@ -238,7 +238,7 @@ export function SongVideoHost({ onOpen }: { onOpen: (project: Project) => void }
     {step === 'making' && making?.state === 'on' && <>
       <progress max={100} value={making.progress} aria-label={t(title)}/>
       <p role="status">{making.phase ? phaseText(making.phase) : t('Starting…')}</p>
-      <p className="tall-small">{t('Often 10 minutes or more. You can close this and keep working; Kanaa tells you when it is ready.')}</p>
+      <p className="tall-small">{t('Usually 5 to 15 minutes. You can close this and keep working; Kanaa tells you when it is ready.')}</p>
       <button className="secondary" onClick={() => { void cancelRenderJob(making.id); }}>{t('Stop')}</button></>}
     {step === 'making' && making?.state === 'done' && <>
       <p>{t('“{name}” is in Projects. Look through it, change what you like, then export it.', { name: making.name })}</p>{check}{said}

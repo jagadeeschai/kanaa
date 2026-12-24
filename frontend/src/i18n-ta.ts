@@ -1684,7 +1684,7 @@ export const TAMIL: Record<string, string> = {
   'Make 1 picture and my video': '1 படமும் என் வீடியோவும் உருவாக்கு',
   'Make {count} pictures and my video': '{count} படங்களும் என் வீடியோவும் உருவாக்கு',
   'Making the pictures': 'படங்கள் உருவாகின்றன',
-  'Often 10 minutes or more. You can close this and keep working; Kanaa tells you when it is ready.': 'பெரும்பாலும் 10 நிமிடங்கள் அல்லது அதற்கு மேல். இதை மூடிவிட்டு வேலையைத் தொடரலாம்; தயாரானதும் கனா சொல்லும்.',
+  'Usually 5 to 15 minutes. You can close this and keep working; Kanaa tells you when it is ready.': 'பொதுவாக 5 முதல் 15 நிமிடங்கள். இதை மூடிவிட்டு வேலையைத் தொடரலாம்; தயாரானதும் கனா சொல்லும்.',
   '“{name}” is in Projects. Look through it, change what you like, then export it.': '“{name}” திட்டங்களில் உள்ளது. பாருங்கள், விரும்பியதை மாற்றுங்கள், பிறகு ஏற்றுமதி செய்யுங்கள்.',
   'Stopped.': 'நிறுத்தப்பட்டது.',
   'The pictures already made are kept, so trying again makes only the rest.': 'ஏற்கெனவே உருவான படங்கள் பத்திரமாக உள்ளன; மீண்டும் முயன்றால் மீதி மட்டுமே உருவாகும்.',
