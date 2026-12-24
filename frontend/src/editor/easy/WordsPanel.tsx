@@ -15,6 +15,8 @@ import { ENGLISH_FONTS, TAMIL_FONTS } from '../../timeline/templates';
 import { markMine } from '../../timeline/simple-feel';
 import { t } from '../../i18n';
 import { photoThumbUrl } from '../../api/client';
+import { linesToCheck } from '../../timeline/check-lines';
+import { openCheckLines, toCheck } from '../CheckLines';
 import { openLyricTiming } from '../LyricTimingDialog';
 import { ez } from './easy-words';
 import { Part, Said, Seg, Switch, useSaid } from './parts';
@@ -71,6 +73,7 @@ function SimpleWords({ onMore }: { onMore: () => void }) {
   const font = (tamil ? text.tamil_font : text.font) ?? fonts[0].family;
   const entrance = entranceOf(text), letters = lettersOf(text);
   const behind = isBehindPerson(timeline, text);
+  const doubtful = linesToCheck(timeline).length;
 
   return <div className="ez-words-panel">
     <textarea className="ez-line-text" aria-label={ez(isLyric ? 'Lyric' : 'Title')} lang="ta" value={draft} maxLength={500} rows={2}
@@ -91,6 +94,7 @@ function SimpleWords({ onMore }: { onMore: () => void }) {
       const next = setBehindPerson(timeline, text.id, on, newId);
       if (next === timeline) setSaid(ez('There is no room to do that here.')); else apply(next, false, on ? ez('Finding the person. This can take a minute.') : ez('Changed.'));
     }}/>
+    {isLyric && doubtful > 0 && <button className="ez-row" onClick={openCheckLines}>{toCheck(doubtful)}<ChevronRight size={16} strokeWidth={1.6}/></button>}
     {isLyric && <button className="ez-row" onClick={openLyricTiming}>{t('Fix my lyric timing')}<ChevronRight size={16} strokeWidth={1.6}/></button>}
     <button className="ez-row" onClick={onMore}>{ez('More choices')}<ChevronRight size={16} strokeWidth={1.6}/></button>
     <Said said={said} onUndo={() => { undo?.(); setSaid(null); }}/>

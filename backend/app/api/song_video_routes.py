@@ -20,6 +20,7 @@ class Cue(BaseModel):
     text: str = Field(min_length=1, max_length=500)
     start: float = Field(ge=0, le=3600)
     end: float = Field(ge=0, le=3600)
+    review: bool = False  # Kanaa was not sure of its time, so the video asks the person to check it.
 
     @model_validator(mode='after')
     def forwards(self):

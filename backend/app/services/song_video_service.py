@@ -147,6 +147,6 @@ def make(api: Any, helpers: Any, *, name: str, song_asset_id: str, seconds: floa
     from kanaa_mcp.lyric_builder import build_lyric_video
     say('Building your lyric video', 2)
     result = build_lyric_video(api, *helpers, **build, name=name, song_asset_id=song_asset_id, song_seconds=seconds, canvas=canvas,
-                               cues=[{key: cue[key] for key in ('text', 'start', 'end')} for cue in cues], scenes=[{'media_id': int(scene['media_id']), 'start': scene['start']} for scene in scenes],
+                               cues=[{key: cue[key] for key in ('text', 'start', 'end', 'review') if key in cue} for cue in cues], scenes=[{'media_id': int(scene['media_id']), 'start': scene['start']} for scene in scenes],
                                progress=lambda phase, percent: say(phase, 2 + 97 * percent // 100))
     return {'project_id': result['project_id'], 'living': result.get('living')}

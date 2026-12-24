@@ -15,7 +15,7 @@ class CreditReplacement(unittest.TestCase):
         media = Mock(return_value={'width': 640, 'height': 360})
         result = build_lyric_video(api, media, Mock(), Mock(), Mock(), Mock(), Mock(),
                                   name='Song', song_asset_id='a'*32, song_seconds=30,
-                                  cues=[{'text': 'First lyric', 'start': 1, 'end': 6}, {'text': 'Second lyric', 'start': 12, 'end': 18}],
+                                  cues=[{'text': 'First lyric', 'start': 1, 'end': 6}, {'text': 'Second lyric', 'start': 12, 'end': 18, 'review': True}],
                                   scenes=[{'media_id': 1, 'start': 0}], lyric_motion='plain',
                                   lights=False, shots=False, night_sky=False, lamp_glow=False,
                                   song_details=song_details, song_by=song_by, music='Composer')
@@ -31,6 +31,7 @@ class CreditReplacement(unittest.TestCase):
         self.assertFalse(any(item['id'].startswith(('opening-', 'closing-')) for item in text))
         self.assertTrue(any(item['id'] == 'credit-end-names' for item in text))
         self.assertEqual(result['project_id'], 42)
+        self.assertEqual(['ask:timing' in (item.get('own') or []) for item in lyrics], [False, True])  # The person is asked about the one Kanaa was not sure of.
 
     def test_the_plain_credit_cards_still_keep_the_lyrics_when_film_credits_are_off(self):
         recipe, _ = self.build(song_details=False)

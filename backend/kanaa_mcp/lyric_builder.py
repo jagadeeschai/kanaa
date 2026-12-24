@@ -300,6 +300,9 @@ def build_lyric_video(api, media, list_media, timeline_of, save, look_up, intro_
         progress('Setting the credits', 96)
         timeline = film_credits.dress(api, timeline, name, [{'label': label, 'name': who, 'picture': faces.get(key)} for key, label, who in credited],
                                       '  ·  '.join(part for part in (rights, handle) if part), rolling=credit_ending == 'rolling', drawings=credit_drawings)['timeline']
+    doubtful = {f'lyric-line-{n}' for n, cue in enumerate(cues, 1) if cue.get('review')}  # timeline/check-lines.ts asks the person about these.
+    for line in (item for layer in timeline['layers'] if layer['kind'] == 'text' for item in layer['items'] if item['id'] in doubtful):
+        line['own'] = [*(line.get('own') or []), 'ask:timing']
     validate(timeline)
     if project_id is None:
         project_id = api.post('/projects', {'name': name, 'kind': 'edit', 'media_ids': [int(scenes[0]['media_id'])]})['id']

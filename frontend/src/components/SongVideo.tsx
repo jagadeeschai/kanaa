@@ -202,7 +202,7 @@ export function SongVideoHost({ onOpen }: { onOpen: (project: Project) => void }
   const steps: Step[] = ['song', 'feel', 'pictures'], place = step === 'look' ? 2 : steps.indexOf(step);
   const belief = heard && trust(heard);
   const check = belief === 'poor' ? <p className="tall-small">{t('This song was hard to follow, so many lines are placed by guess. Lyrics with times (LRC) come out much better.')}</p>
-    : belief === 'check' ? <p className="tall-small">{heard!.unsure === 1 ? t('1 line was not clear. Check its timing when you review.') : t('{count} lines were not clear. Check their timing when you review.', { count: heard!.unsure })}</p> : null;
+    : belief === 'check' ? <p className="tall-small">{heard!.unsure === 1 ? t('1 line was not clear. Open the video and Kanaa asks you about it.') : t('{count} lines were not clear. Open the video and Kanaa asks you about each.', { count: heard!.unsure })}</p> : null;
   const price = settings?.local ? 'Made on this Mac' : 'Paid, on your own account';
   const said = problem && <p role="alert" className="tall-problem">{t(problem)}</p>;
   return <Dialog title={t(title)} onClose={close} className={`tall-version song-video ${step === 'look' && drawing?.state !== 'on' ? 'wide' : ''}`}>

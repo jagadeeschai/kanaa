@@ -26,7 +26,7 @@ async function toPictures() {
   await toFeel();
   fireEvent.click(screen.getByLabelText(/Calm/));
   click('Next');
-  await screen.findByText('1 line was not clear. Check its timing when you review.', undefined, { timeout: 3000 });
+  await screen.findByText('1 line was not clear. Open the video and Kanaa asks you about it.', undefined, { timeout: 3000 });
 }
 
 describe('Song to video', () => {
@@ -117,7 +117,7 @@ describe('Song to video', () => {
     expect((await screen.findByRole('button', { name: /Moonlight/, pressed: true }))).toBeTruthy();
     expect(asked['/api/song-styles']).toEqual({ name: 'Moonlight', project_id: 257 });
     click('Next');
-    await screen.findByText('1 line was not clear. Check its timing when you review.', undefined, { timeout: 3000 });
+    await screen.findByText('1 line was not clear. Open the video and Kanaa asks you about it.', undefined, { timeout: 3000 });
     fireEvent.click(await screen.findByRole('button', { name: 'photo 12' }));
     click('Make my video');
     await waitFor(() => expect(asked['/api/song-video/make']?.like).toEqual({ style_id: 's2' }));

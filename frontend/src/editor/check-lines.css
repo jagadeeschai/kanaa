@@ -1,0 +1,15 @@
+/* The lyrics to check, one at a time: the line over its own picture, and one large button to press as it begins. */
+.ed-check-chip{padding:4px 6px 4px 12px;gap:2px}.ed-check-chip button{display:flex;align-items:center;gap:7px;padding:4px 6px;border:0;border-radius:999px;background:none;color:inherit;font:inherit}.ed-check-chip button:hover{background:var(--well)}
+.ed-card.ed-check-lines{width:min(520px,calc(100vw - 24px));display:flex;flex-direction:column;gap:14px}.ed-check-lines>*{margin:0;flex:none}
+.ed-check-lines header{display:flex;align-items:baseline;gap:10px}.ed-check-lines header h2{margin:0;font-size:16px}.ed-check-lines header small{color:var(--muted);font-size:13px}.ed-check-lines header button{margin-left:auto;align-self:center}
+.ed-check-stage{position:relative;display:grid;place-content:center;justify-items:center;gap:12px;min-height:200px;padding:22px 20px;overflow:hidden;border-radius:12px;background:#0c0a12 center/cover;text-align:center;color:#fff;isolation:isolate}
+.ed-check-stage:before{content:"";position:absolute;inset:0;z-index:-1;background:#08060dc4}
+.ed-check-stage p{margin:0;font-size:13.5px;line-height:21px;color:#ffffff9e}.ed-check-stage b{font-size:22px;line-height:34px;font-weight:600;color:#ffffff52;transition:color .12s}.ed-check-stage b.sung{color:#fff}
+.ed-check-stage i{position:absolute;left:0;bottom:0;height:3px;background:var(--accent)}
+.ed-check-lines .ed-tip{min-height:40px;font-size:13.5px;line-height:20px}
+.ed-check-tap{display:flex;align-items:center;justify-content:center;gap:10px;min-height:60px;border:0;border-radius:12px;background:var(--well);box-shadow:inset 0 0 0 1px var(--hairline);color:var(--text);font-size:16px;font-weight:600;touch-action:manipulation}.ed-check-tap:hover{box-shadow:inset 0 0 0 1px var(--accent)}.ed-check-tap:active{background:var(--accent);color:#fff}
+.ed-check-tap kbd{padding:2px 7px;border-radius:6px;background:#8883;font:500 11.5px/16px inherit;color:inherit;opacity:.75}
+.ed-check-nav{display:flex;gap:10px;justify-content:flex-end}.ed-check-nav button{display:flex;align-items:center;justify-content:center;gap:7px;min-height:40px;padding:0 16px}.ed-check-nav .primary{flex:1}
+.ed-check-done{display:flex;align-items:center;gap:9px;font-size:15px}
+@media (max-width:520px),(pointer:coarse){.ed-check-tap kbd{display:none}}
+@media (prefers-reduced-motion:reduce){.ed-check-stage b{transition:none}}

@@ -8,6 +8,8 @@ import { TEMPLATES,type Template } from "../../timeline/templates";
 import type { Photo } from "../../types/photo";
 import { type Command } from "../CommandPalette";
 import { openLivingAll } from "../LivingAllDialog";
+import { linesToCheck } from "../../timeline/check-lines";
+import { openCheckLines } from "../CheckLines";
 import { openLyricTiming } from "../LyricTimingDialog";
 import { SONG_LAYER_IDS } from "../../timeline/songSafe";
 import { type MenuItem } from "../ContextMenu";
@@ -150,6 +152,7 @@ export function createInspectorScopeActions(getInput: () => Input) {
     add('full', 'Full screen preview', 'View', () => toggleFullScreen(), 'F');
     if (!busy) add('living-all', 'Bring all photos to life…', 'Video', openLivingAll, undefined, 'living pictures camera move 3d parallax every photo');
     if (!busy) add('lyric-timing', 'Fix my lyric timing…', 'Text', openLyricTiming, undefined, 'lyrics sync late early sung karaoke listen song');
+    if (!busy && timeline && linesToCheck(timeline).length) add('check-lines', 'Check the lyrics…', 'Text', openCheckLines, undefined, 'lyrics timing unsure tap sung review');
     add('guide', 'Guide and shortcuts', 'Help', () => setShowingHelp(true), '?');
     add('project', 'Project settings', 'Settings', () => { setLayerSettings(null); setSelectedId(null); updateLayout({ inspectorOpen: true }); }, undefined, 'format shape frame rate loudness brand');
     add('lite', layout.simple ? 'Show all tools' : 'Back to the easy editor', 'Settings', () => updateLayout({ simple: !layout.simple }));

@@ -120,6 +120,57 @@ class Searching(unittest.TestCase):
         self.assertLess(abs(places[1]['start'] - 40), 0.2)
 
 
+class Choruses(unittest.TestCase):
+    """The same words, sung more than once, with the same time between their lines."""
+    texts = ['நிலவே வா', 'நில்லாமல் வா', 'என் நெஞ்சிலே', 'வேறு வரி', 'நிலவே வா!', 'நில்லாமல் வா...', 'என் நெஞ்சிலே']
+
+    def test_the_same_lines_again_are_found_whatever_their_marks(self):
+        self.assertEqual(timing.repeats(self.texts), [(0, 4, 3)])
+        self.assertEqual(timing.repeats(['a b', 'c', 'a b']), [])  # One line alone says nothing of how far apart they are.
+        self.assertEqual(timing.repeats(['நிலவே', 'வா', 'நிலவு', 'வா']), [])
+
+    def test_a_line_is_placed_by_the_other_time_its_chorus_is_sung(self):
+        again = timing.repeats(self.texts)
+        self.assertAlmostEqual(timing.from_chorus({0: 10, 1: 14, 2: 19, 4: 60, 5: 64.2}, {6}, again)[6], 69.1)
+        self.assertAlmostEqual(timing.from_chorus({0: 10, 2: 19, 4: 60, 5: 64, 6: 69}, {1}, again)[1], 14)
+        # One other line is not enough, and neither are two that disagree.
+        self.assertEqual(timing.from_chorus({0: 10, 1: 14, 4: 60}, {5}, again), {})
+        self.assertEqual(timing.from_chorus({0: 10, 1: 14, 2: 19, 4: 60, 5: 65}, {6}, again), {})
+
+    def settle(self, truth, lines, by_ear, wander=None, clear=0.9):
+        listener = FakeListener(truth, wander)
+        listener.words = lambda text: [[int(text.split()[0]), 0], [int(text.split()[0]), 1]]
+        find = listener.find
+        listener.find = lambda *asked: [(times, clear) for times, _ in find(*asked)]
+        with patch.object(timing, 'repeats', return_value=[(0, 4, 3)]):
+            return timing.again(listener, voice(100, truth), [f'{n} twelve letters' for n in range(len(truth))], lines, [{'start': line['start'], 'end': line['end']} for line in lines], by_ear, lambda part: None)[0]
+
+    truth = [(5, 8), (12, 15), (20, 23), (30, 33), (50, 53), (57, 60), (65, 68)]
+
+    def lines(self, unsure, at):
+        return [{'start': at if n == unsure else a, 'end': (at if n == unsure else a) + 3, 'words': [0.0], 'clear': 0.6, 'sure': n != unsure, 'same': n != unsure} for n, (a, _) in enumerate(self.truth)]
+
+    def test_a_line_that_was_lost_is_heard_again_where_the_chorus_puts_it(self):
+        for by_ear in (True, False):
+            found = self.settle(self.truth, self.lines(6, 88), by_ear)
+            self.assertTrue(found[6]['sure'])
+            self.assertAlmostEqual(found[6]['start'], 65, delta=0.06)
+
+    def test_the_chorus_alone_is_trusted_when_the_words_are_not_clear(self):
+        found = self.settle(self.truth, self.lines(6, 88), True, {6: 0.4}, 0.3)
+        self.assertTrue(found[6]['sure'])
+        self.assertAlmostEqual(found[6]['start'], 65, delta=0.06)
+
+    def test_a_line_with_no_chorus_stays_unsure_when_it_is_heard_in_different_places(self):
+        found = self.settle(self.truth, self.lines(3, 40), True, {3: 0.4})
+        self.assertFalse(found[3]['sure'])
+
+    def test_two_lines_cannot_begin_almost_together(self):
+        def one(start, clear):
+            return {'start': start, 'clear': clear, 'sure': True}
+        self.assertEqual([line['sure'] for line in timing.in_order([one(1, 0.9), one(4.4, 0.6), one(4.6, 0.8), one(9, 0.9), one(9.2, 0.7)])], [True, False, True, True, False])
+
+
 class Asking(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
