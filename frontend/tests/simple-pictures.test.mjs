@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { arrivalOf, changePicture, moveOf, setArrival, setColour, setStay, setWeather, startMoving, stayOf, stopMoving, weatherIn, weatherPictures } from '../src/timeline/simple-pictures.ts';
+import { arrivalOf, changePicture, moveOf, peopleChoice, setArrival, setColour, setStay, setWeather, startMoving, stayOf, stopMoving, weatherIn, weatherPictures } from '../src/timeline/simple-pictures.ts';
 import { clipLength } from '../src/timeline/model.ts';
 
 let n = 0;
@@ -129,4 +129,16 @@ test('mist is weather too, one kind at a time', () => {
   const petals = setWeather(misty, ['b'], 'petals', 'little', newId).moves[0].choice;
   assert.deepEqual([petals.mist, petals.weather, petals.weather_amount], [0, 'petals', 0.3]);
   assert.deepEqual(weatherPictures(song([clip('v', 60, 0, 5), clip('a', 1, 5, 5), living('b', 51, 10, 6, 2)]), (id) => id < 50).map((item) => item.id), ['a', 'b']);
+});
+
+test('people blow away with the weather and the camera left as they were', () => {
+  const before = song([clip('a', 1, 0, 5), living('b', 51, 5, 6, 2)]);
+  const [plain, moving] = main(before);
+  assert.deepEqual([peopleChoice(plain, 'away', true).move, peopleChoice(plain, 'away', true).to_dust], ['still', 'away-gold']);
+  assert.equal(peopleChoice(plain, 'stay', false), null);
+  const wet = startMoving(before, 'b', 2, { id: 70, seconds: 7.2 }, { ...peopleChoice(moving, 'form', false), weather: 'rain', weather_amount: 0.6 }, newId);
+  const clear = setWeather(wet, ['b'], 'none', 'some', newId).moves[0].choice;
+  assert.deepEqual([clear.to_dust, clear.weather, clear.move], ['form', undefined, 'push-in']);
+  const stay = peopleChoice(main(wet)[1], 'stay', false);
+  assert.deepEqual([stay.to_dust, stay.weather], [undefined, 'rain']);
 });

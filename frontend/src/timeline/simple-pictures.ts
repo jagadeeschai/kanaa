@@ -6,7 +6,7 @@
  */
 import type { LookName, TransitionKind } from './animation.ts';
 import { shiftKeys } from './keyframes.ts';
-import { livingChoice, livingSource, NO_LOOKS, removeLiving, weatherOf, type LivingChoice } from './living.ts';
+import { livingChoice, livingSource, NO_LOOKS, removeLiving, extrasOf, weatherOf, withPeople, type LivingChoice, type People } from './living.ts';
 import { HANDLE } from './living-all.ts';
 import { clipLength, fillScale, findClip, fittedSize, mainLayer, markOwn, MAX_PHOTO_SECONDS, updateClip, type Clip, type LivingMove, type LivingWeather, type SourceFacts, type Timeline, type VideoLayer } from './model.ts';
 import { isSongVideo, replaceClips, type ReplaceResult } from './songSafe.ts';
@@ -114,7 +114,7 @@ export function moveOf(clip: Clip): Move | null {
 }
 const CALM = 0.8;
 /** Something moves in it besides the camera, so holding the camera still takes a made video too, not the plain photo. */
-export const hasAir = (clip: Clip) => Boolean(clip.living && (clip.living.dust > 0 || clip.living.mist > 0 || weatherOf(clip.living).weather));
+export const hasAir = (clip: Clip) => Boolean(clip.living && (clip.living.dust > 0 || clip.living.mist > 0 || Object.keys(extrasOf(clip.living)).length));
 export const moveChoice = (clip: Clip, move: Move): LivingChoice => ({ ...(clip.living ? livingChoice(clip) : { strength: CALM, dust: 0, mist: 0 }), move: MOVES.find((item) => item.id === move)!.moves[0] });
 
 // ---- Weather ---------------------------------------------------------------
@@ -131,13 +131,18 @@ export function weatherIn(clip: Clip): { id: WeatherId | 'none'; much: HowMuch }
   const much = (Object.keys(AMOUNTS) as HowMuch[]).reduce((best, key) => (Math.abs(AMOUNTS[key] - amount) < Math.abs(AMOUNTS[best] - amount) ? key : best), 'some');
   return { id, much };
 }
+/** The picture's camera and everything in it now, as a choice to add to. A zoom of its own gives way to a real camera move much like it. */
+const asItIs = (clip: Clip): LivingChoice => (clip.living ? livingChoice(clip) : { move: moveOf(clip) === null ? 'push-in' : 'still', strength: CALM, dust: 0, mist: 0 });
+/** The people staying, blowing away or forming out of dust. Null: it only has to be put back as the plain photo. */
+export function peopleChoice(clip: Clip, people: People, gold: boolean): LivingChoice | null {
+  const choice = withPeople(asItIs(clip), people, gold);
+  return people === 'stay' && choice.move === 'still' && !choice.dust && !choice.mist && !choice.weather ? null : choice;
+}
 /** What to make for this picture to have the weather, its camera as it is: one that stands still goes on standing still.
  *  Null: it only has to be put back as the plain photo. */
 export function weatherChoice(clip: Clip, id: WeatherId | 'none', much: HowMuch): LivingChoice | null {
-  const zoomed = moveOf(clip) === null;  // A zoom of its own gives way to a real camera move much like it.
-  const base = clip.living ? livingChoice(clip) : { move: zoomed ? 'push-in' as const : 'still' as const, strength: CALM, dust: 0, mist: 0 };
-  const { weather: _w, weather_amount: _a, ...clear } = base;
-  if (id === 'none') return clear.move === 'still' && !clear.dust ? null : { ...clear, mist: 0 };
+  const { weather: _w, weather_amount: _a, ...clear } = asItIs(clip);
+  if (id === 'none') return clear.move === 'still' && !clear.dust && !clear.to_dust ? null : { ...clear, mist: 0 };
   return id === 'mist' ? { ...clear, mist: AMOUNTS[much] } : { ...clear, mist: 0, weather: id, weather_amount: AMOUNTS[much] };
 }
 /** The weather for `ids`: those only to be put back are, in the timeline; the rest are to be made. Any that have it already are left. */

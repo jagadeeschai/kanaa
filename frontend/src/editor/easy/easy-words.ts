@@ -19,6 +19,8 @@ const TAMIL: Record<string, string> = {
   'Where on the picture': 'படத்தில் எங்கே', Top: 'மேலே', Middle: 'நடுவில்', Bottom: 'கீழே', 'Light up as sung': 'பாடும்போது ஒளிரட்டும்', 'Behind the person': 'நபருக்குப் பின்னால்', 'Only this lyric': 'இந்த வரி மட்டும்',
   'Change picture': 'படத்தை மாற்று', 'From this Mac': 'இந்த Mac-இலிருந்து', 'Your other pictures': 'உங்கள் மற்ற படங்கள்', 'All pictures': 'எல்லாப் படங்களும்', 'How it moves': 'எப்படி நகர வேண்டும்',
   Still: 'அசையாமல்', 'Move closer': 'அருகே செல்', 'Move back': 'பின்னே செல்', 'Drift past': 'பக்கமாக நகர்', 'Move around': 'சுற்றி வா', 'Lift up': 'மேலே எழு',
+  'The people in it': 'படத்தில் இருப்பவர்கள்', Stay: 'இருக்கட்டும்', 'Blow away': 'தூசியாகப் பறக்கட்டும்', 'Form from dust': 'தூசியிலிருந்து தோன்றட்டும்', 'Gold dust': 'பொன் துகள்கள்',
+  'They blow away near the end, and the empty scene stays.': 'முடிவில் அவர்கள் தூசியாகப் பறந்துவிடுவார்கள்; வெறும் காட்சி மட்டும் இருக்கும்.', 'They gather out of the dust at the start.': 'தொடக்கத்தில் அவர்கள் தூசியிலிருந்து உருவாகிறார்கள்.', 'Turning them to dust… {percent}%': 'தூசியாக மாறுகிறது… {percent}%',
   Weather: 'வானிலை', Clear: 'தெளிவாக', Rain: 'மழை', Mist: 'மூடுபனி', Snow: 'பனிப்பொழிவு', 'Falling petals': 'பூ மழை', 'Falling leaves': 'உதிரும் இலைகள்', Fireflies: 'மின்மினிகள்', 'How much': 'எவ்வளவு', 'A little': 'கொஞ்சம்', Some: 'அளவாக', 'A lot': 'நிறைய',
   'Laying it in the picture… {percent}%': 'படத்தில் சேர்கிறது… {percent}%', 'Laying it in the pictures: {done} of {total}': 'படங்களில் சேர்கிறது: {total}-இல் {done}',
   'How it arrives': 'எப்படி வர வேண்டும்', 'How they arrive': 'எப்படி வர வேண்டும்', Straight: 'நேராக', Melt: 'கரைந்து', 'Soft blur': 'மங்கலாக', 'Through black': 'இருள் வழியே', 'Sweep of light': 'ஒளிக்கீற்று',

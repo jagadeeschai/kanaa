@@ -4,7 +4,7 @@
  * noted on the item (`own`), and once a video has a feel, the few items that no longer match it were set by hand.
  */
 import type { TransitionKind } from './animation.ts';
-import { livingSource, weatherOf, type LivingChoice } from './living.ts';
+import { livingSource, extrasOf, type LivingChoice } from './living.ts';
 import { clipLength, mainLayer, textLayers, updateClip, type Clip, type LivingMove, type TextItem, type Timeline } from './model.ts';
 import { arrivingPictures, movingSeconds, startMoving } from './simple-pictures.ts';
 import { allLyrics, entranceOf, setEntrance, type Entrance } from './simple-words.ts';
@@ -71,7 +71,7 @@ export function feelMoves(timeline: Timeline, id: FeelId, isPicture: (mediaId: n
     if (!(clip.living || isPicture(picture)) || clip.enabled === false || clip.popout || clip.freeze != null || clip.freeze3d || clip.cutout || clipLength(clip) < 1) return [];
     const move = feel.moves[turn++ % feel.moves.length];
     if (isMine(clip, 'mine:living') || (clip.living && feel.moves.includes(clip.living.move) && Math.abs(clip.living.strength - feel.strength) < 1e-6)) return [];
-    return [{ clipId: clip.id, picture, choice: { move, strength: feel.strength, dust: clip.living?.dust ?? 0, mist: clip.living?.mist ?? 0, ...weatherOf(clip.living) } }];
+    return [{ clipId: clip.id, picture, choice: { move, strength: feel.strength, dust: clip.living?.dust ?? 0, mist: clip.living?.mist ?? 0, ...extrasOf(clip.living) } }];
   });
 }
 /** The picture that opens the film has nothing to arrive from, but its camera moves like the others. */

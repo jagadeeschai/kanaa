@@ -1287,7 +1287,7 @@ def time_freeze_3d(identifier: int, body: dict):
 def living_picture(identifier: int, body: dict):
     """A living picture: the camera moving through a still picture (living_picture_service.py), as a silent video.
     `seconds`, `fps`, `move`, `strength` (0.3 to 1.6), `dust` and `mist` (0 to 1), `weather` (living.WEATHERS)
-    and `weather_amount` (0 to 1). Ready at once when made before.
+    and `weather_amount` (0 to 1), `to_dust` (living.TO_DUST). Ready at once when made before.
     `clean_only`: refused when someone in the picture could not be cut out whole."""
     from app.db.database import get_connection
     from app.services import living_picture_service as living
@@ -1304,16 +1304,17 @@ def living_picture(identifier: int, body: dict):
         strength, dust, mist = float(body.get('strength', 1)), float(body.get('dust', 0)), float(body.get('mist', 0))
         weather = str(body.get('weather') or 'none')
         amount = float(body.get('weather_amount') or 0) if weather != 'none' else 0.0
+        to_dust = str(body.get('to_dust') or 'none')
     except (KeyError, ValueError, TypeError) as exc:
         raise HTTPException(400, 'Choose a camera move and how long it lasts.') from exc
     if not (living.SECONDS[0] <= seconds <= living.SECONDS[1] and fps in living.FPS and move in living.MOVES
             and living.STRENGTH[0] <= strength <= living.STRENGTH[1] and 0 <= dust <= 1 and 0 <= mist <= 1
-            and weather in living.WEATHERS and 0 <= amount <= 1):
+            and weather in living.WEATHERS and 0 <= amount <= 1 and to_dust in living.TO_DUST):
         raise HTTPException(400, 'Choose a camera move, and a length from 1 to 60 seconds.')
     picture = Path(item['absolute_path'])
     if not picture.is_file():
         raise HTTPException(404, 'This picture is missing.')
-    target = living.target_path(picture, seconds, fps, move, strength, dust, mist, weather, amount)
+    target = living.target_path(picture, seconds, fps, move, strength, dust, mist, weather, amount, to_dust)
 
     def known():
         with get_connection() as conn:
@@ -1325,7 +1326,7 @@ def living_picture(identifier: int, body: dict):
     holder: dict = {}
 
     def run(should_cancel):
-        made = living.make(picture, seconds, fps, move, strength, dust, mist, lambda value: update_job(holder['id'], progress=value), should_cancel, clean_only, weather, amount)
+        made = living.make(picture, seconds, fps, move, strength, dust, mist, lambda value: update_job(holder['id'], progress=value), should_cancel, clean_only, weather, amount, to_dust)
         return {'progress': 100, 'output_photo_id': known() or index_media(made, made_name(identifier, 'living picture'), folder=item['folder'])['id']}
     job_id = enqueue_render('living', f"Living picture: {item['filename']}", run, reserve=lambda job: holder.update(id=job), total=100)
     return {'status': 'preparing', 'job_id': job_id}

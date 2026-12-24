@@ -1,10 +1,10 @@
 // Living pictures on the GPU (living_picture_service.py): a camera moves through a still picture split into three layers:
 // the scene, what stands in it (trees, pillars) and people, each filled in behind the one before. Each has its own nearness for every pixel, so near things move more than far ones and what they uncover
-// is real picture, not a stretched edge. Mist, dust and weather lie in the depth between: behind near things, over far ones.
+// is real picture, not a stretched edge, and people can blow away as dust and leave the scene whole. Mist, dust and weather lie in the depth between: behind near things, over far ones.
 // Usage: living_render WIDTH HEIGHT FOLDER
 // FOLDER holds back, middle and front, each as .rgba (8-bit; alpha is the layer's edge, or in back,
 // which has none, how far each thing counts as in front of words laid in the scene) and .f32 (nearness 0..1).
-// Each frame is 20 float32s on stdin (see Frame). Writes one RGBA frame each on stdout: alpha is what covers such words, moved.
+// Each frame is 28 float32s on stdin (see Frame). Writes one RGBA frame each on stdout: alpha is what covers such words, moved.
 import Foundation
 import Metal
 
@@ -33,6 +33,10 @@ struct Frame {
     float amount;         // 0..1
     float who;            // How near the people are: weather falls both behind and in front of them.
     float level;          // How bright the scene is, 0..1: petals at dusk are not lit like petals at noon.
+    float dusted;         // The people turned to dust: 0 whole, 1 gone.
+    float gold;           // 1: they go as gold dust, not in their own colours.
+    float2 from, to;      // The box the people fill, in the picture's own pixels.
+    float2 spare;
 };
 constexpr sampler smooth(filter::linear, address::clamp_to_edge, coord::pixel);
 constexpr sampler nearness(filter::linear, address::clamp_to_edge, coord::pixel);
@@ -182,20 +186,77 @@ static float fireflies(float2 p, float near, float cell, float radius, constant 
     }
     return total;
 }
+// People turned to dust. They are cut into grains a few pixels wide. A grain is part of the person until the wind, coming
+// across them from one side, works it loose; then it is a point of its own (grainPoint), with its own speed and eddies.
+static float grainSize(float2 size) { return max(2.0, 2.3 * max(size.x, size.y) / 1920.0); }
+static float loose(float2 cell, float grain, constant Frame &c) {  // How long since this grain came loose, 0..1; 0 or less: it has not.
+    float2 at = (cell + 0.5) * grain, share = clamp((at - c.from) / max(float2(1.0), c.to - c.from), 0.0, 1.0);
+    float order = 0.58 * (1.0 - share.x) + 0.10 * share.y + 0.16 * smoothstep(0.25, 0.75, cloud(at / (45.0 * grain) + c.seed)) + 0.13 * hash(cell + 0.71);
+    return (c.dusted - order * 0.57) / 0.44;
+}
+static float2 eddy(float2 p) {  // The way round a hill of noise, never into it.
+    float e = 0.3, a = noise(p);
+    return float2(noise(p + float2(0, e)) - a, a - noise(p + float2(e, 0))) / e;
+}
+struct Grain { float4 place [[position]]; float size [[point_size]]; float4 colour; float glow; float wide; /* The size again: a fragment cannot read point_size. */ };
+vertex Grain grainPoint(uint id [[vertex_id]], texture2d<float> front [[texture(0)]], texture2d<float> near [[texture(1)]], constant Frame &c [[buffer(0)]]) {
+    float2 size = float2(front.get_width(), front.get_height());
+    float grain = grainSize(size), unit = max(size.x, size.y) / 1920.0;
+    uint across = uint(ceil(size.x / grain));
+    float2 cell = float2(id % across, id / across), at = (cell + 0.5) * grain;
+    Grain out; out.place = float4(-9.0, -9.0, 0.0, 1.0); out.size = 1.0; out.colour = 0.0; out.glow = 0.0; out.wide = 1.0;
+    float age = loose(cell, grain, c);
+    if (age <= 0.0 || age >= 1.0 || any(at < c.from - grain) || any(at > c.to + grain)) return out;
+    float4 one = front.sample(smooth, at);
+    if (one.a < 0.05) return out;
+    float3 own = hash3(cell * 1.17 + 3.3), also = hash3(cell * 2.31 + 9.1);
+    // Off with a tug, then away on the wind, up a little; the eddies carry neighbours together, so it streams.
+    float reach = (0.35 + 0.9 * own.x * own.x + 0.25 * own.y) * 780.0 * pow(age, 1.55);
+    float2 went = reach * normalize(float2(1.0, -0.30 - 0.40 * own.z));
+    float2 on = (at + went * unit * 0.6) / unit;
+    went += eddy(on / 210.0 + float2(-c.seconds * 0.35, c.seed)) * 135.0 * age + eddy(on / 62.0 + float2(-c.seconds * 0.7, c.seed * 2.0)) * 34.0 * age;
+    went += (also.xy - 0.5) * 46.0 * age;
+    float2 q = at + went * unit;
+    float w = weight(near.sample(nearness, at).r, c), swing = w - (c.pivot > 0.0 ? weight(c.pivot, c) : 0.0);
+    float2 p = ((q - c.centre) * (1.0 + c.zoom * w) + c.shift * swing) * c.base + c.centre;  // As found() goes back.
+    float big = 1.0 + 1.1 * pow(also.z, 6.0);  // A few larger flakes among them.
+    float across_ = grain * c.base * mix(1.35, (0.55 + 0.55 * own.y) * big, smoothstep(0.0, 0.45, age));
+    float3 dim = one.rgb, lit = mix(dim, float3(c.light) * (0.30 + 0.75 * dot(dim, float3(0.30, 0.59, 0.11))) + 0.10, 0.4 * smoothstep(0.1, 0.8, age));
+    float glint = pow(0.5 + 0.5 * sin(c.seconds * (5.0 + 8.0 * own.z) + also.x * 40.0), 8.0);
+    float turned = c.gold * smoothstep(0.0, 0.22, age);
+    lit = mix(lit, mix(float3(0.80, 0.47, 0.15), float3(1.0, 0.88, 0.60), 0.25 * own.x + 0.75 * glint), turned);
+    out.glow = turned * (0.10 + 0.55 * glint);
+    out.size = across_ * (out.glow > 0.02 ? 4.0 : 1.0) + 1.0; out.wide = out.size;
+    out.colour = float4(lit, one.a * (1.0 - smoothstep(0.50 + 0.42 * also.y, 1.0, age)));
+    out.place = float4(p.x / size.x * 2.0 - 1.0, 1.0 - p.y / size.y * 2.0, 0.0, 1.0);
+    return out;
+}
+fragment float4 grainDrawn(Grain in [[stage_in]], float2 where [[point_coord]]) {
+    float d = length(where - 0.5) * in.wide, r = (in.wide - 1.0) * (in.glow > 0.02 ? 0.125 : 0.5);
+    float cover = (1.0 - smoothstep(r - 0.6, r + 0.5, d)) * in.colour.a;
+    float halo = in.glow > 0.02 ? in.glow * pow(max(0.0, 1.0 - d / (in.wide * 0.5)), 2.5) * in.colour.a : 0.0;
+    return float4(in.colour.rgb * cover + float3(1.0, 0.66, 0.28) * halo * 0.6, cover);  // The halo is light, so it covers nothing.
+}
+// The people as they are now: what has not come loose, under the grains that have.
+static float4 dust(texture2d<float> front, texture2d<float> grains, float2 q, uint2 id, constant Frame &c, float2 size) {
+    float grain = grainSize(size);
+    float4 whole = c.dusted >= 1.0 || loose(floor(q / grain), grain, c) > 0.0 ? float4(0.0) : sharp(front, q), over = grains.read(id);
+    float a = over.a + whole.a * (1.0 - over.a);
+    return a > 0.001 || over.r > 0.0 ? float4((over.rgb + whole.rgb * whole.a * (1.0 - over.a)) / max(a, 0.02), max(a, min(0.02, over.r))) : float4(0.0);
+}
 // How much of something `near` is seen past what is at `depth`.
 static float seen(float near, float depth) { return 1.0 - smoothstep(near - 0.02, near + 0.08, depth); }
 
 kernel void draw(texture2d<float> back [[texture(0)]], texture2d<float> middle [[texture(1)]], texture2d<float> front [[texture(2)]],
                  texture2d<float> backNear [[texture(3)]], texture2d<float> middleNear [[texture(4)]], texture2d<float> frontNear [[texture(5)]],
-                 texture2d<float, access::write> out [[texture(6)]], constant Frame &c [[buffer(0)]], uint2 id [[thread_position_in_grid]]) {
+                 texture2d<float, access::write> out [[texture(6)]], texture2d<float> grains [[texture(7)]], constant Frame &c [[buffer(0)]], uint2 id [[thread_position_in_grid]]) {
     float2 p = float2(id) + 0.5, size = float2(out.get_width(), out.get_height());
     float backDepth, middleDepth, frontDepth;
     float2 b = found(backNear, p, c, backDepth), m = found(middleNear, p, c, middleDepth), f = found(frontNear, p, c, frontDepth);
     float3 colour = sharp(back, b).rgb;
-    float4 things = sharp(middle, m), people = sharp(front, f);
-    float cover = 1.0 - (1.0 - things.a) * (1.0 - people.a);
-    float depth = mix(mix(backDepth, middleDepth, things.a), frontDepth, people.a);
     float unit = max(size.x, size.y) / 1920.0;
+    float4 things = sharp(middle, m), people = c.dusted <= 0.0 ? sharp(front, f) : dust(front, grains, f, id, c, size);
+    float depth = mix(mix(backDepth, middleDepth, things.a), frontDepth, people.a);
     if (c.mist > 0.0) {  // Thicker the farther away, drifting slowly, and never over what stands in front.
         float2 at = b / (520.0 * unit) + float2(c.seconds * 0.05, 0.0);
         float bank = smoothstep(0.32, 0.72, cloud(at * float2(1.0, 2.4) + c.seed));
@@ -251,13 +312,24 @@ kernel void draw(texture2d<float> back [[texture(0)]], texture2d<float> middle [
 """
 
 guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { fail("No GPU found.") }
-let pipeline: MTLComputePipelineState
-do { pipeline = try device.makeComputePipelineState(function: device.makeLibrary(source: source, options: nil).makeFunction(name: "draw")!) }
+let pipeline: MTLComputePipelineState, grainPipeline: MTLRenderPipelineState
+do {
+    let library = try device.makeLibrary(source: source, options: nil)
+    pipeline = try device.makeComputePipelineState(function: library.makeFunction(name: "draw")!)
+    let points = MTLRenderPipelineDescriptor()
+    points.vertexFunction = library.makeFunction(name: "grainPoint"); points.fragmentFunction = library.makeFunction(name: "grainDrawn")
+    points.inputPrimitiveTopology = .point
+    let into = points.colorAttachments[0]!
+    into.pixelFormat = .rgba16Float; into.isBlendingEnabled = true  // One over another; a colour comes already times its cover.
+    into.sourceRGBBlendFactor = .one; into.sourceAlphaBlendFactor = .one
+    into.destinationRGBBlendFactor = .oneMinusSourceAlpha; into.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+    grainPipeline = try device.makeRenderPipelineState(descriptor: points)
+}
 catch { fail("Could not set up the GPU: \(error)") }
 
-func texture(_ format: MTLPixelFormat, _ usage: MTLTextureUsage) -> MTLTexture {
+func texture(_ format: MTLPixelFormat, _ usage: MTLTextureUsage, _ storage: MTLStorageMode = .shared) -> MTLTexture {
     let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: width, height: height, mipmapped: false)
-    d.usage = usage; d.storageMode = .shared
+    d.usage = usage; d.storageMode = storage
     guard let t = device.makeTexture(descriptor: d) else { fail("The picture is too big for the GPU.") }
     return t
 }
@@ -270,18 +342,37 @@ func load(_ name: String, _ format: MTLPixelFormat) -> MTLTexture {
 let names = ["back", "middle", "front"]
 let textures = names.map { load($0 + ".rgba", .rgba8Unorm) } + names.map { load($0 + ".f32", .r32Float) }
 let out = texture(.rgba8Unorm, [.shaderWrite])
+let grains = texture(.rgba16Float, [.shaderRead, .renderTarget], .private)
+let grain = max(2.0, 2.3 * Float(max(width, height)) / 1920.0)  // grainSize in the shader.
+let grainCount = Int((Float(width) / grain).rounded(.up)) * Int((Float(height) / grain).rounded(.up))
 let input = FileHandle.standardInput, output = FileHandle.standardOutput
 var pixels = Data(count: width * height * 4)
 
-while let head = try? input.read(upToCount: 80), head.count == 80 {
+while let head = try? input.read(upToCount: 112), head.count == 112 {
     autoreleasepool {
-        var v = [Float](repeating: 0, count: 20)
+        var v = [Float](repeating: 0, count: 28)
         _ = v.withUnsafeMutableBytes { head.copyBytes(to: $0) }
-        guard let buffer = queue.makeCommandBuffer(), let encoder = buffer.makeComputeCommandEncoder() else { fail("The GPU stopped.") }
+        guard let buffer = queue.makeCommandBuffer() else { fail("The GPU stopped.") }
+        if v[20] > 0 {  // Someone is turning to dust: the loose grains first, the picture under them after.
+            let pass = MTLRenderPassDescriptor()
+            pass.colorAttachments[0].texture = grains
+            pass.colorAttachments[0].loadAction = .clear
+            pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+            pass.colorAttachments[0].storeAction = .store
+            guard let drawing = buffer.makeRenderCommandEncoder(descriptor: pass) else { fail("The GPU stopped.") }
+            if v[20] < 1 {
+                drawing.setRenderPipelineState(grainPipeline)
+                drawing.setVertexTexture(textures[2], index: 0); drawing.setVertexTexture(textures[5], index: 1)
+                drawing.setVertexBytes(&v, length: 112, index: 0)
+                drawing.drawPrimitives(type: .point, vertexStart: 0, vertexCount: grainCount)
+            }
+            drawing.endEncoding()
+        }
+        guard let encoder = buffer.makeComputeCommandEncoder() else { fail("The GPU stopped.") }
         encoder.setComputePipelineState(pipeline)
         for (k, t) in textures.enumerated() { encoder.setTexture(t, index: k) }
-        encoder.setTexture(out, index: 6)
-        encoder.setBytes(&v, length: 80, index: 0)
+        encoder.setTexture(out, index: 6); encoder.setTexture(grains, index: 7)
+        encoder.setBytes(&v, length: 112, index: 0)
         encoder.dispatchThreads(MTLSize(width: width, height: height, depth: 1), threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
         encoder.endEncoding(); buffer.commit(); buffer.waitUntilCompleted()
         if buffer.error != nil { fail("The GPU stopped: \(buffer.error!)") }

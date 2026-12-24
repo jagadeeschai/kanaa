@@ -1,6 +1,6 @@
 /** Living pictures on the timeline: a photo clip plays a made video of the camera moving through it
  *  (living_picture_service.py). Changing the move swaps the video; Remove puts the photo back; ⌘Z undoes either. */
-import { clipLength, findClip, updateClip, type Clip, type LivingLink, type LivingMove, type LivingWeather, type Timeline } from './model.ts';
+import { clipLength, findClip, updateClip, type Clip, type LivingLink, type LivingMove, type LivingWeather, type ToDust, type Timeline } from './model.ts';
 
 export const LIVING_MOVES: { id: LivingMove; label: string; about: string }[] = [
   { id: 'orbit-right', label: 'Orbit right', about: 'The people stay put while the scene swings behind them.' },
@@ -20,9 +20,16 @@ export type LivingChoice = Omit<LivingLink, 'original_media_id'>;
 export const LIVING_START: LivingChoice = { move: 'orbit-right', strength: 1, dust: 0, mist: 0 };
 export const LIVING_SECONDS: [number, number] = [1, 60];
 
-export const livingChoice = (clip: Clip): LivingChoice => (clip.living ? { move: clip.living.move, strength: clip.living.strength, dust: clip.living.dust, mist: clip.living.mist, ...weatherOf(clip.living) } : LIVING_START);
+export const livingChoice = (clip: Clip): LivingChoice => (clip.living ? { move: clip.living.move, strength: clip.living.strength, dust: clip.living.dust, mist: clip.living.mist, ...extrasOf(clip.living) } : LIVING_START);
 /** The weather as it is asked for; nothing at all when there is none, so a picture without any is the same as before there was weather. */
 export const weatherOf = (link: Partial<LivingLink> | null | undefined): Pick<LivingLink, 'weather' | 'weather_amount'> => (link?.weather && link.weather !== 'none' && (link.weather_amount ?? 0) > 0 ? { weather: link.weather, weather_amount: link.weather_amount } : {});
+/** Weather and dust: all that lies in the picture besides its camera, dust in the air and mist. */
+export const extrasOf = (link: Partial<LivingLink> | null | undefined): Pick<LivingLink, 'weather' | 'weather_amount' | 'to_dust'> => ({ ...weatherOf(link), ...(link?.to_dust && link.to_dust !== 'none' ? { to_dust: link.to_dust } : {}) });
+
+export type People = 'stay' | 'away' | 'form';
+export const PEOPLE: { id: People; label: string }[] = [{ id: 'stay', label: 'Stay' }, { id: 'away', label: 'Blow away' }, { id: 'form', label: 'Form from dust' }];
+export const peopleOf = (choice: Partial<LivingLink> | null | undefined): { people: People; gold: boolean } => { const value = choice?.to_dust ?? 'none'; return { people: value.startsWith('away') ? 'away' : value.startsWith('form') ? 'form' : 'stay', gold: value.endsWith('gold') }; };
+export function withPeople(choice: LivingChoice, people: People, gold: boolean): LivingChoice { const { to_dust: _, ...rest } = choice; return people === 'stay' ? rest : { ...rest, to_dust: (gold ? `${people}-gold` : people) as ToDust }; }
 export const livingSource = (clip: Clip) => clip.living?.original_media_id ?? clip.media_id;
 export const livingSeconds = (clip: Clip) => Math.round(Math.min(LIVING_SECONDS[1], Math.max(LIVING_SECONDS[0], clipLength(clip))) * 100) / 100;
 

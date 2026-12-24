@@ -15,7 +15,7 @@ FACTS = {'width': 320, 'height': 180, 'pivot': 0.6, 'centre': [0.5, 0.4], 'light
 
 
 def camera(raw: bytes) -> np.ndarray:
-    return np.frombuffer(raw, '<f4').reshape(-1, 20)
+    return np.frombuffer(raw, '<f4').reshape(-1, 28)
 
 
 class Camera(unittest.TestCase):
@@ -258,6 +258,31 @@ class Gpu(unittest.TestCase):
     def test_no_weather_draws_exactly_what_was_drawn_before(self):
         self.assertEqual(np.abs(self.shot('push-in') - self.shot('push-in', weather='rain', amount=0.0)).max(), 0)
 
+    def test_the_person_blows_away_and_the_scene_is_left_whole(self):
+        import cv2
+        red = lambda frame: (frame[..., 0] > frame[..., 1] + 40)  # noqa: E731
+        with patch.object(living, 'DUST_REST', 0.1), patch.dict(FACTS, box=living.people_box(self.folder)):
+            mask = self.folder / 'gone.mp4'
+            away, form = self.shot('still', mask, to_dust='away'), self.shot('still', to_dust='form')
+        self.assertGreater(red(away[0]).sum(), 1200)
+        self.assertGreater(red(away[10])[:, 175:].sum(), 20, 'grains are carried on the wind')
+        self.assertLess(np.abs(away[-1][65:135, 152:168] - 90).max(), 12, 'and nothing of them is left')
+        self.assertLess(red(form[0]).sum(), 5)
+        self.assertGreater(red(form[-1]).sum(), 1200)
+        film = cv2.VideoCapture(str(mask))
+        covers = []
+        while (read := film.read())[0]:
+            covers.append(float((read[1][..., 0] > 127).mean()))
+        self.assertGreater(covers[0], 0.02)
+        self.assertLess(covers[-1], 0.001, 'words behind them come clear as they go')
+
+    def test_a_picture_with_nobody_in_it_says_so(self):
+        import cv2
+        with tempfile.TemporaryDirectory() as folder:
+            cv2.imwrite(str(Path(folder) / 'front.png'), np.zeros((180, 320, 4), np.uint8))
+            with self.assertRaisesRegex(ValueError, 'no person'):
+                living.people_box(Path(folder))
+
     def test_a_cancelled_move_leaves_nothing_behind(self):
         target = self.folder / 'cancelled.mp4'
         with self.assertRaises(living.JobCancelled):
@@ -316,7 +341,7 @@ class Recipe(unittest.TestCase):
                 conn.__enter__.return_value.execute.return_value = [(json.dumps(recipe),) for recipe in recipes]
                 with mock.patch('app.db.database.get_connection', return_value=conn), mock.patch('app.services.media_service.get_media', return_value={'absolute_path': str(photo)}):
                     return living.recipe_of(video, 5.3667, 30)
-            self.assertEqual(found(link('rise'), link('push-in')), {'picture': photo, 'move': 'push-in', 'strength': 1.3, 'version': living.LAYERS})
+            self.assertEqual(found(link('rise'), link('push-in')), {'picture': photo, 'move': 'push-in', 'strength': 1.3, 'to_dust': 'none', 'version': living.LAYERS})
             rainy = link('push-in')
             rainy['layers'][0]['items'][0]['living'].update(weather='rain', weather_amount=0.6)
             self.assertIsNone(found(rainy), 'the same move in the rain is another video')

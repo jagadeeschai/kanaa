@@ -194,6 +194,7 @@ class LivingLink(Strict):
     mist: float = Field(default=0, ge=0, le=1)
     weather: Literal['none', 'rain', 'snow', 'petals', 'leaves', 'fireflies'] = 'none'  # Behind and in front of the people.
     weather_amount: float = Field(default=0, ge=0, le=1)
+    to_dust: Literal['none', 'away', 'away-gold', 'form', 'form-gold'] = 'none'  # The people turn to dust, or form out of it.
 
 
 class SkyLink(Strict):

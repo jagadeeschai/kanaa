@@ -683,7 +683,7 @@ def make(api, timeline: dict, say: Callable[[str, int], None] = lambda phase, pe
         if living.version_of(Path(video['absolute_path']), Path(photo['absolute_path']), seconds, old['fps'], choice) in (None, living.LAYERS):
             return None
         try:
-            made = api.post(f"/photos/{photo['id']}/living", {'seconds': round(max(seconds, clip['out']), 2), 'fps': old['fps'], 'clean_only': True, **dict(zip(('move', 'strength', 'dust', 'mist', 'weather', 'weather_amount'), choice))})
+            made = api.post(f"/photos/{photo['id']}/living", {'seconds': round(max(seconds, clip['out']), 2), 'fps': old['fps'], 'clean_only': True, **dict(zip(('move', 'strength', 'dust', 'mist', 'weather', 'weather_amount', 'to_dust'), choice))})
             return finished(made, 'output_photo_id'), True
         except Exception as problem:  # noqa: BLE001
             return (int(photo['id']), False) if living.ROUGH in str(problem) else None  # Anything else: the one it has is still good.
