@@ -107,6 +107,17 @@ class SeveralSongs(unittest.TestCase):
         self.assertEqual((self.listen.call_count, len(self.built)), (heard, 3), 'it carries on from where it was')
         self.ask('/try-again', status=400)
 
+    def test_a_video_the_person_ran_again_themselves_is_not_made_twice(self):
+        self.refused = {'one'}
+        self.ask(songs=[self.song('one', photos=[self.photo()])], ai=False)
+        self.settled('finished')
+        self.refused = set()
+        job = batches._read()['songs'][0]['job_id']
+        self.assertEqual(self.client.post(f'/api/jobs/{job}/retry').status_code, 200)
+        one_song.Jobs.done(self, job)
+        self.ask('/try-again')
+        self.assertEqual((self.settled('finished')['songs'][0]['project_id'], len(self.built)), (101, 1))
+
     def test_a_picture_that_fails_costs_only_the_rest(self):
         self.key()
         first, second = self.drawing(fail=(2,))

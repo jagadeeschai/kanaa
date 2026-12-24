@@ -220,6 +220,7 @@ def try_again(pictures_to_make: int, base: str) -> None:
             raise ValueError('There is nothing left to do here.')
         for song in left:
             _collect(song)
+        left = [song for song in left if song['state'] != 'done']
         _agreed(left, pictures_to_make)
         for song in left:
             song.update(state='waiting', note=None)
@@ -283,8 +284,11 @@ def _guard(song: dict[str, Any], batch: dict[str, Any]) -> None:
 
 
 def _collect(song: dict[str, Any]) -> None:
-    """The pictures its last job made, one that landed after a stop included."""
-    made = (get_job(song['job_id']) or {}).get('pictures') if song['job_id'] and song['step'] == 'pictures' else None
+    """What its last job made: pictures, one that landed after a stop included, or the video, when the person ran that job again themselves."""
+    job = (get_job(song['job_id']) or {}) if song['job_id'] else {}
+    if song['step'] == 'make' and job.get('status') == 'done':
+        song.update(state='done', step=None, note=None, job_id=None, project_id=job['project_id'])
+    made = job.get('pictures') if song['step'] == 'pictures' else None
     for n, media in (made or {}).items():
         if song['pictures'][int(n)] is None:
             song['pictures'][int(n)] = media
