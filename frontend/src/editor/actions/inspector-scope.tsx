@@ -8,6 +8,7 @@ import { TEMPLATES,type Template } from "../../timeline/templates";
 import type { Photo } from "../../types/photo";
 import { type Command } from "../CommandPalette";
 import { openLivingAll } from "../LivingAllDialog";
+import { openGallery } from "../gallery";
 import { linesToCheck } from "../../timeline/check-lines";
 import { openCheckLines } from "../CheckLines";
 import { openLyricTiming } from "../LyricTimingDialog";
@@ -151,6 +152,7 @@ export function createInspectorScopeActions(getInput: () => Input) {
     add('redo', 'Redo', 'Edit', () => dispatch({ type: 'redo' }), '⇧⌘Z');
     add('full', 'Full screen preview', 'View', () => toggleFullScreen(), 'F');
     if (!busy) add('living-all', 'Bring all photos to life…', 'Video', openLivingAll, undefined, 'living pictures camera move 3d parallax every photo');
+    if (!busy) add('gallery', 'Memory gallery…', 'Video', () => openGallery(), undefined, 'photos slideshow hanging lamps wedding birthday memories fly album');
     if (!busy) add('lyric-timing', 'Fix my lyric timing…', 'Text', openLyricTiming, undefined, 'lyrics sync late early sung karaoke listen song');
     if (!busy && timeline && linesToCheck(timeline).length) add('check-lines', 'Check the lyrics…', 'Text', openCheckLines, undefined, 'lyrics timing unsure tap sung review');
     add('guide', 'Guide and shortcuts', 'Help', () => setShowingHelp(true), '?');

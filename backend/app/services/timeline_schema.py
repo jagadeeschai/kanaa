@@ -228,6 +228,13 @@ class SequenceLink(Strict):
     style: Literal['gold', 'moon', 'ember'] = 'gold'
 
 
+class GalleryLink(Strict):
+    """A clip that is a memory gallery (memory_gallery_service.py): its photos in order and its words, so it can be made again."""
+    photos: List[int] = Field(min_length=3, max_length=20)
+    words: str = Field(default='', max_length=80)
+    style: Literal['lamps', 'moon', 'rose'] = 'lamps'
+
+
 class SkyLink(Strict):
     """A clip under a new sky (Sky swap): a made copy of its part; what it was, so Remove puts it back."""
     original_media_id: int
@@ -517,6 +524,7 @@ class Clip(Strict):
     lens: Optional[LensLink] = None  # Shown through the Cinematic lens (a made copy).
     freeze3d: Optional[Freeze3DLink] = None  # A time freeze in 3D (a made video of the camera moving around it).
     title_sequence: Optional[SequenceLink] = None  # The names in the air over the opening (a made video).
+    gallery: Optional[GalleryLink] = None  # Photos hanging in the night air, a camera flying past them (a made video).
     living: Optional[LivingLink] = None  # A living picture (a made video of the camera moving through a still).
     atmosphere: Optional[AtmosphereLink] = None
     halation: Optional[HalationLink] = None  # Film halation (a made copy).

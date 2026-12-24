@@ -67,6 +67,8 @@ export function soundCues(timeline: Timeline, madeLength: (mediaId: number) => n
     }
   }
 
+  for (const clip of main) if (clip.gallery) add('night', clip.id, clip.start, Math.ceil(clipLength(clip)), 0, 1, clipLength(clip));  // Out over the water.
+
   /** Neighbouring shots with the same thing in them are one sound, from the first to the last. */
   const steady = (kindOf: (clip: Clip) => [SoundKind, number] | null, together: (a: Clip, b: Clip) => boolean) => {
     let run: { kind: SoundKind; loud: number; clips: Clip[] } | null = null;

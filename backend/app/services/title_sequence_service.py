@@ -166,17 +166,23 @@ def target_path(title: str, roles: list[dict], seconds: float, fps: float, width
 def make(target: Path, scenes: list[Path], title: str, roles: list[dict], seconds: float, fps: float, width: int, height: int, style: str = 'gold',
          on_progress: Callable[[int], None] = lambda _: None, should_cancel: Callable[[], bool] = lambda: False) -> Path:
     """The whole sequence, coming out into `scenes`: the video's own last out_frames before that moment, at the video's size."""
-    from app.services.cutout_service import helper
-    from app.services.lens_service import hardware_encoder
     if target.is_file():
         return target
     spec = {**plan(title, roles, seconds, fps, width, height, style), 'scenes': [str(scene) for scene in scenes], 'view': [0, 0, 1, 1]}
+    return film(SOURCE, spec, target, fps, 'the title sequence', on_progress, should_cancel)
+
+
+def film(source: Path, spec: dict, target: Path, fps: float, what: str, on_progress: Callable[[int], None], should_cancel: Callable[[], bool]) -> Path:
+    """Runs a Swift helper that draws `spec`'s frames, and writes them as a video. The memory gallery is made with it too."""
+    from app.services.cutout_service import helper
+    from app.services.lens_service import hardware_encoder
+    width, height = spec['width'], spec['height']
     ffmpeg, temporary, size, total = shutil.which('ffmpeg'), target.with_suffix('.tmp.mp4'), width * height * 4, len(spec['frames'])
     target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryFile() as problems:
         words = Path(folder) / 'spec.json'
         words.write_text(json.dumps(spec, ensure_ascii=False))
-        draw = subprocess.Popen([str(helper(SOURCE)), str(words)], stdout=subprocess.PIPE, stderr=problems)
+        draw = subprocess.Popen([str(helper(source)), str(words)], stdout=subprocess.PIPE, stderr=problems)
         write = subprocess.Popen([ffmpeg, '-nostdin', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', f'{width}x{height}', '-r', f'{fps}', '-i', '-',
                                   '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', *hardware_encoder(ffmpeg, height), '-pix_fmt', 'yuv420p', '-colorspace', 'bt709',
                                   '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv', '-movflags', '+faststart', str(temporary)], stdin=subprocess.PIPE, stderr=problems)
@@ -195,8 +201,8 @@ def make(target: Path, scenes: list[Path], title: str, roles: list[dict], second
                 pass  # The encoder stopped; what it said is reported below.
             if draw.wait() or write.wait() or done < total or not temporary.is_file():
                 problems.seek(0)
-                logger.error('Could not draw the title sequence: %s', problems.read()[-1500:])
-                raise RuntimeError('Could not make the title sequence. See the server log for details.')
+                logger.error('Could not draw %s: %s', what, problems.read()[-1500:])
+                raise RuntimeError(f'Could not make {what}. See the server log for details.')
             temporary.replace(target)
         finally:
             for process in (draw, write):

@@ -284,6 +284,35 @@ class Route(unittest.TestCase):
         self.assertEqual((result['project_id'], result['progress'], notes), (9, 100, [{'phase': 'Placing the words', 'progress': 78}]))
         self.assertEqual(lane_of('tall_version'), 'build')
 
+    def test_a_memory_gallery_is_hung_again_for_the_tall_frame(self):
+        link, asked = {'photos': [3, 1, 2], 'words': 'நாம்', 'style': 'moon'}, []
+
+        class Kanaa:
+            fails = False
+
+            def get(self, path):
+                return {'id': 9, 'duration': 18.6, 'width': 1920, 'height': 1080, 'absolute_path': '/m/gallery-1.mp4', 'media_type': 'video'}
+
+            def post(self, path, body):
+                asked.append((path, body))
+                if self.fails:
+                    raise RuntimeError('No.')
+                return {'job_id': 'j'}
+
+            def wait(self, job, timeout=0):
+                return {'result': {'media_id': 77}}
+
+        wide = film(main=[clip('a', 9, 0, 18.6, gallery=link)])
+        upright = {**copy.deepcopy(wide), 'format': {'width': 1080, 'height': 1920, 'fps': 30}}
+        upright['layers'][0]['items'][0]['transform']['scale'] = 3.2
+        for fails, media, scale in ((False, 77, 1), (True, 9, 3.2)):
+            Kanaa.fails = fails
+            with patch.object(tall, 'turn', return_value=(copy.deepcopy(upright), {})), self.assertLogs('kanaa_mcp.tall_version') if fails else patch.object(tall, 'WIDTH', tall.WIDTH):
+                made, _ = tall.make(Kanaa(), wide)
+            own = made['layers'][0]['items'][0]
+            self.assertEqual((own['media_id'], own['transform']['scale'], own['gallery']), (media, scale, link))
+        self.assertEqual(asked[0], ('/memory-gallery', {**link, 'format': upright['format'], 'seconds': 18.6}))
+
     def test_a_stopped_one_makes_nothing_more_and_a_tall_video_is_refused(self):
         from fastapi import HTTPException
         from app.services.job_service import JobCancelled

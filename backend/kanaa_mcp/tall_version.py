@@ -765,6 +765,14 @@ def make(api, timeline: dict, say: Callable[[str, int], None] = lambda phase, pe
         timeline = {**timeline, 'layers': [layer for layer in ({**layer, 'items': [item for item in layer['items'] if not item.get('title_sequence')]} if layer['kind'] == 'video' else layer for layer in timeline['layers'])
                                            if layer['items'] or layer['id'] != 'credits-sequence']}
     tall, done = turn(timeline, size_of=size_of, people_in=clear_words.finder(api), remake=remake, intro=intro, effect=effect, drawn=drawn, card=cards.__contains__, credits=credits, refly=refly, say=say)
+    # A memory gallery was framed for a wide video too: the same photos again, hung for a tall one.
+    for clip in [item for layer in tall['layers'] if layer['kind'] == 'video' for item in layer['items'] if item.get('gallery')]:
+        say('Making the memory gallery tall', 94)
+        try:
+            made = api.post('/memory-gallery', {**clip['gallery'], 'format': tall['format'], 'seconds': round(float(media(clip['media_id'])['duration']), 2)})
+            clip.update({'media_id': made['media_id'] if made.get('media_id') else finished(made, 'media_id'), 'transform': {'x': .5, 'y': .5, 'scale': 1, 'opacity': 1, 'rotation': 0}, 'crop': None})
+        except Exception:  # noqa: BLE001 - the wide one still shows, cut to the tall frame.
+            logger.exception('A memory gallery could not be made tall')
     if sequence:
         link = sequence['title_sequence']
         say('Making the title sequence tall', 95)

@@ -2166,6 +2166,44 @@ def start_depth_motion(identifier: int, body: dict):
     return {'status': 'preparing', 'job_id': job_id}
 
 
+@router.post('/memory-gallery')
+def start_memory_gallery(body: dict):
+    """A memory gallery (memory_gallery_service.py) of the photos `photos` (media ids, in order), `seconds` long, at the
+    size and rate of `format`. `words` and `style` (lamps, moon or rose). Ready at once when made before, else a job whose
+    result has the video's `media_id`."""
+    from app.services import memory_gallery_service as gallery
+    from app.services.timeline_schema import GalleryLink
+    holder: dict = {}
+    try:
+        link, size, seconds = GalleryLink.model_validate({key: body[key] for key in ('photos', 'words', 'style') if key in body}), Format.model_validate(body['format']), float(body['seconds'])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(400, 'Choose 3 to 20 photos.') from exc
+    if not gallery.LEAST_EACH - 1e-3 <= gallery.each_for(len(link.photos), bool(link.words.strip()), seconds) <= gallery.MOST_EACH + 1e-3:
+        raise HTTPException(400, 'This gallery is too short or too long for its photos.')
+    photos = []
+    for media_id in link.photos:
+        item = get_media(media_id)
+        if item['media_type'] != 'image' or not Path(item['absolute_path']).is_file():
+            raise HTTPException(400, 'A gallery is made of photos, and one of these is missing or is not a photo.')
+        photos.append({'path': item['absolute_path'], 'width': item['width'], 'height': item['height']})
+    target = gallery.target_path([content_key(Path(photo['path'])) for photo in photos], link.words, seconds, size.fps, size.width, size.height, link.style)
+
+    def known():
+        with get_connection() as conn:
+            row = conn.execute('SELECT id FROM photos WHERE absolute_path = ?', (str(target.resolve()),)).fetchone()
+        return row[0] if row else None
+    if target.is_file() and known():
+        return {'status': 'ready', 'media_id': known()}
+    name = f'{link.words.strip()} (memory gallery)' if link.words.strip() else 'Memory gallery'
+
+    def run(should_cancel):
+        made = gallery.make(target, photos, link.words, seconds, size.fps, size.width, size.height, link.style, lambda progress: update_job(holder['id'], progress=progress), should_cancel)
+        return {'progress': 100, 'media_id': known() or index_media(made, f'{name}.mp4')['id']}
+
+    job_id = enqueue_render('memory_gallery', name, run, reserve=lambda job: holder.update(id=job), total=100)
+    return {'status': 'preparing', 'job_id': job_id}
+
+
 @router.post('/title-sequence')
 def start_title_sequence(body: dict):
     """A movie title sequence (title_sequence_service.py): the camera flies past the makers' names to the title, and out

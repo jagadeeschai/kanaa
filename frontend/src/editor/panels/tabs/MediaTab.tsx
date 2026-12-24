@@ -1,6 +1,6 @@
-import { InfoLine } from '../../layout';
+import { InfoLine, SimpleContext } from '../../layout';
 import { Check,Clapperboard,Layers,Minus,Plus,Search,WandSparkles,X } from "lucide-react";
-import { useRef, useState } from "react";
+import { useContext, useRef, useState } from "react";
 import { MediaPeek, PEEK_DELAY, type Peek } from "../../MediaPeek";
 import { insertClip } from "../../../timeline/model";
 import { MEDIA_SORTS, sortMedia, type MediaSort } from "../../../timeline/mediaOrder";
@@ -14,6 +14,7 @@ import { dropClip } from "../../../timeline/drop";
 import { newClip,timecode } from "../../../timeline/model";
 import { useEditorPanel } from "../../state/EditorContext";
 import TravelMapPanel from "../../TravelMapPanel";
+import { GalleryCard } from "../../gallery";
 import type { EditorLeftRailBindings } from '../EditorLeftRail';
 import { SubTabs, useSubTab } from './SubTabs';
 
@@ -23,6 +24,7 @@ export function MediaTabSection1() {
   const mediaTabs = [{ id: 'library' as const, label: 'Library' }, { id: 'video' as const, label: 'In this video' }, { id: 'create' as const, label: 'Create' }];
   const [part, choose] = useSubTab('media', mediaTabs);
   const tabs = mediaTabs;
+  const simple = useContext(SimpleContext);
   const { leftTab, timeline, setCreatingAIImage, setMedia, folders, projectName, media, folder, setFolder, inVideo, otherMedia, draggableAs, addMedia, openMediaMenu, usedIds, addOverlayMedia, change, newId, setSelectedId } = useEditorPanel<EditorLeftRailBindings>('left');
   const [sort, setSort] = useState<MediaSort>(() => { try { return (localStorage.getItem('kanaa.mediaSort') as MediaSort) || 'newest'; } catch { return 'newest'; } });
   const [unusedOnly, setUnusedOnly] = useState(false);
@@ -60,6 +62,7 @@ export function MediaTabSection1() {
   const found = { inVideo: unusedOnly ? [] : shown(inVideo), otherMedia: shown(otherMedia) };
   return (<>{leftTab === 'media' && <>
           <SubTabs label="Media tools" tabs={tabs} part={part} onChoose={choose}/>
+          {(simple || part === 'create') && <GalleryCard/>}
           {part === 'create' && <>
           <div className="ed-media-row ed-media-create">
             <ImportArea slim onImported={(items) => { setMedia((current) => [...items, ...current]); }}/>

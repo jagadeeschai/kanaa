@@ -10,6 +10,7 @@ import type { Photo } from '../../types/photo';
 import { useEditor, useEditorPanel } from '../state/EditorContext';
 import { SimpleContext, useShort } from '../layout';
 import { Inspector, type InspectorBindings } from '../inspectors/ClipInspector';
+import { GalleryNote } from '../gallery';
 import { dropLiving, orderLiving, useMaking } from '../living';
 import { clipLength, mainLayer, type Clip, type LightHue, type SourceFacts, type Timeline } from '../../timeline/model';
 import { LIGHT_HUES, lightOf, LIGHTS, livingSource, PEOPLE, peopleOf, type LightId, type LivingChoice, type People } from '../../timeline/living';
@@ -35,8 +36,9 @@ export function PicturesPanel() {
   const { clip } = useEditorPanel<InspectorBindings>('clip');
   const [more, setMore] = useState(false);
   useEffect(() => { setMore(false); }, [clip.id]);
-  if (!simple || !isOnMain(timeline, clip.id)) return <Inspector/>;
+  if (!simple || !isOnMain(timeline, clip.id)) return <><GalleryNote clip={clip}/><Inspector/></>;
   if (more) return <><button className="ez-more-back" onClick={() => setMore(false)}><ArrowLeft size={16} strokeWidth={1.6}/>{ez('Simple choices')}</button><Inspector/></>;
+  if (clip.gallery) return <div className="ez-words-panel"><GalleryNote clip={clip}/><button className="ez-row" onClick={() => setMore(true)}>{ez('More choices')}<ChevronRight size={16} strokeWidth={1.6}/></button></div>;
   return <SimplePicture key={clip.id} clip={clip} onMore={() => setMore(true)}/>;
 }
 
