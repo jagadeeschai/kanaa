@@ -97,6 +97,19 @@ def current_batch(identifier, batch_id=None):
     return batch
 
 
+def scene_prompt(number, count, brief, beat, style, canvas):
+    """One picture of a video: the same people, place and light in every scene, and what this one shows."""
+    return (f'Create scene {number} of {count} for one visually continuous music video. '
+            f'English visual brief and continuity bible: {brief}. '
+            'Continuity is mandatory: keep the same recurring people with the same facial features, age, hair, skin tone, and wardrobe; '
+            'keep the same location design, time of day, weather, color palette, lighting direction, lens language, and image treatment in every scene. '
+            'Do not introduce a new main character or redesign a recurring subject unless the visual brief explicitly asks for it. '
+            f'This scene is {beat}. '
+            f'Visual style shared across the entire video: {STYLES[style]} '
+            'Keep the lower fifth calm and uncluttered for lyric overlays. No words, captions, logos, or watermarks. '
+            f'Use a visually complete {canvas} composition with centered focal subjects and generous crop-safe margins. Follow the continuity bible exactly.')
+
+
 def plan_scenes(identifier, plan, direction=None):
     """`direction`, from the lyric director, gives an English continuity bible and, per scene, its lyric lines and what it shows."""
     with generation_lock:
@@ -128,15 +141,7 @@ def _plan_scenes(identifier, plan, direction=None):
                        'Follow the requested subject and composition precisely, with a clear focal hierarchy. '
                        f'Visual style: {STYLES[plan.style]} No words, captions, logos, or watermarks. '
                        f'Use a visually complete {plan.canvas} composition with crop-safe margins.') if plan.purpose != 'scenes' else
-                      (f'Create scene {index + 1} of {count} for one visually continuous music video. '
-                      f'English visual brief and continuity bible: {brief}. '
-                      'Continuity is mandatory: keep the same recurring people with the same facial features, age, hair, skin tone, and wardrobe; '
-                      'keep the same location design, time of day, weather, color palette, lighting direction, lens language, and image treatment in every scene. '
-                      'Do not introduce a new main character or redesign a recurring subject unless the visual brief explicitly asks for it. '
-                      f'This scene is {beat}. '
-                      f'Visual style shared across the entire video: {STYLES[plan.style]} '
-                      'Keep the lower fifth calm and uncluttered for lyric overlays. No words, captions, logos, or watermarks. '
-                      f'Use a visually complete {plan.canvas} composition with centered focal subjects and generous crop-safe margins. Follow the continuity bible exactly.'))
+                      scene_prompt(index + 1, count, brief, beat, plan.style, plan.canvas))
             conn.execute('INSERT INTO image_scenes(batch_id,position,lyric,prompt,start,end) VALUES(?,?,?,?,?,?)',
                          (batch_id, index, excerpt, prompt, plan.cues[first].start if timed else None, plan.cues[end - 1].end if timed else None))
         conn.commit()

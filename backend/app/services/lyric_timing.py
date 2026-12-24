@@ -31,6 +31,8 @@ FAR = 1.5  # A line moved further than this is for the person's ear.
 CLEAR = 0.7  # A move of more than SMALL needs the line's own words recognised this well.
 SMALL = 0.4
 LONGEST_SHIFT, SHIFT_GAIN = 15.0, 0.12
+ROUNDS, HELD = 2, 0.55  # Finding lines from a rough guess: how often, and how clearly a line is heard to be held in place.
+FASTEST, SLOWEST = 0.03, 0.25  # Seconds a letter is sung in.
 
 
 def loudness(samples: np.ndarray) -> np.ndarray:
@@ -151,35 +153,105 @@ class Listener:
         return found
 
 
-def listen(listener: Any, samples: np.ndarray, lines: list[dict[str, Any]], on_progress: Callable[..., None] = lambda **values: None) -> dict[str, Any]:
-    """lines: text, start and end, in the song's seconds, in order. Each comes back with start, end, words and sure."""
+def _once(listener: Any, samples: np.ndarray, at: list[dict[str, Any]], spoken: list, heard: np.ndarray, level: np.ndarray, most: float, on_part: Callable[[float], None]) -> list[dict[str, Any]]:
+    """Every line listened for once, near where `at` has it, in stretches of up to `most` seconds."""
+    found: list[dict[str, Any]] = []
+    n = 0
+    while n < len(at):
+        stop = n + 1
+        while stop < len(at) and at[stop]['end'] - at[n]['start'] <= most:
+            stop += 1
+        # The line before and the one after are listened for too, so no line is the first or last thing heard.
+        before = n - 1 if n and at[n]['start'] - at[n - 1]['start'] < 6 else n
+        after = stop + 1 if stop < len(at) and at[stop]['end'] - at[before]['start'] < 26 else stop
+        begin = at[before]['start'] - PAD
+        pieces = listener.find(samples, begin, min(at[after - 1]['end'] + PAD, begin + 30), spoken[before:after])[n - before:stop - before]
+        for line, (times, clear) in zip(spoken[n:stop], pieces):
+            counts = np.cumsum([0, *(len(word) for word in line)])
+            start = settle(times, listener.first_letter(sum(line, [])), heard, level)
+            words = [round(max(0.0, float(times[min(count, len(times) - 1)]) - start), 3) for count in counts[:-1]]
+            found.append({'start': round(start, 3), 'end': round(max(float(times[-1]), start + 0.1), 3), 'words': [0.0, *np.maximum.accumulate(words[1:]).tolist()] if len(words) > 1 else [0.0], 'clear': round(clear, 3)})
+        n = stop
+        on_part(n / len(at))
+    return found
+
+
+def listen(listener: Any, samples: np.ndarray, lines: list[dict[str, Any]], on_progress: Callable[..., None] = lambda **values: None, shift: float | None = None) -> dict[str, Any]:
+    """lines: text, start and end, in the song's seconds, in order. Each comes back with start, end, words and sure.
+    shift: how far off they all are together, when that is known already."""
     level = loudness(samples)
     heard = singing(level)
-    shift = whole_shift(np.array([line['start'] for line in lines]), heard, [(line['start'], line['end']) for line in lines])
+    if shift is None:
+        shift = whole_shift(np.array([line['start'] for line in lines]), heard, [(line['start'], line['end']) for line in lines])
     spoken = [listener.words(line['text']) for line in lines]
     passes = []
     for turn, (most, by) in enumerate(PASSES):
         at = [{'start': line['start'] + shift + by, 'end': line['end'] + shift + by} for line in lines]
-        found: list[dict[str, Any]] = []
-        n = 0
-        while n < len(at):
-            stop = n + 1
-            while stop < len(at) and at[stop]['end'] - at[n]['start'] <= most:
-                stop += 1
-            # The line before and the one after are listened for too, so no line is the first or last thing heard.
-            before = n - 1 if n and at[n]['start'] - at[n - 1]['start'] < 6 else n
-            after = stop + 1 if stop < len(at) and at[stop]['end'] - at[before]['start'] < 26 else stop
-            begin = at[before]['start'] - PAD
-            pieces = listener.find(samples, begin, min(at[after - 1]['end'] + PAD, begin + 30), spoken[before:after])[n - before:stop - before]
-            for line, (times, clear) in zip(spoken[n:stop], pieces):
-                counts = np.cumsum([0, *(len(word) for word in line)])
-                start = settle(times, listener.first_letter(sum(line, [])), heard, level)
-                words = [round(max(0.0, float(times[min(count, len(times) - 1)]) - start), 3) for count in counts[:-1]]
-                found.append({'start': round(start, 3), 'end': round(max(float(times[-1]), start + 0.1), 3), 'words': [0.0, *np.maximum.accumulate(words[1:]).tolist()] if len(words) > 1 else [0.0], 'clear': round(clear, 3)})
-            n = stop
-            on_progress(progress=int(100 * (turn + n / len(at)) / len(PASSES)))
-        passes.append(found)
+        passes.append(_once(listener, samples, at, spoken, heard, level, most, lambda part: on_progress(progress=int(100 * (turn + part) / len(PASSES)))))
     return {'lines': together(passes, lines, shift), 'shift': round(shift, 2)}
+
+
+def in_turn(found: dict[int, tuple[float, float, float]], letters: np.ndarray) -> dict[int, tuple[float, float]]:
+    """Of lines found at (start, end, how clearly), the clearest set that can be sung one after another."""
+    worth: dict[int, float] = {}
+    came: dict[int, int | None] = {}
+    for n in sorted(found):
+        worth[n], came[n] = found[n][2], None
+        for k in worth:
+            if k < n and found[k][0] + letters[k:n].sum() * FASTEST < found[n][0] and worth[k] + found[n][2] > worth[n]:
+                worth[n], came[n] = worth[k] + found[n][2], k
+    n, kept = max(worth, key=worth.get, default=None), {}
+    while n is not None:
+        kept[n] = found[n][:2]
+        n = came[n]
+    return kept
+
+
+def spread(known: dict[int, tuple[float, float]], letters: np.ndarray, heard: np.ndarray) -> list[dict[str, float]]:
+    """Every line's place: the known ones where they are, the others shared over the singing between them by their length."""
+    count, clock = len(letters), np.arange(len(heard) + 1) / 100
+    sung = np.r_[0, np.cumsum(heard.astype(float))] / 100
+    at: list[dict[str, float]] = [{'start': 0.0, 'end': 0.0} for _ in range(count)]
+    for n, (start, end) in known.items():
+        at[n] = {'start': start, 'end': end}
+    edges = [-1, *sorted(known), count]
+    for a, b in zip(edges, edges[1:]):
+        if b - a < 2:
+            continue
+        left, right = known[a][1] if a >= 0 else 0.0, known[b][0] if b < count else clock[-1]
+        right = max(right, left + 0.1 * (b - a))
+        first, last = np.interp([left + (0.15 if a >= 0 else 0.0), right], clock, sung)  # Not on the last breath of the line before.
+        parts = np.r_[0, np.cumsum(letters[a + 1:b])] / letters[a + 1:b].sum()
+        cuts = [float(clock[min(len(clock) - 1, np.searchsorted(sung, first + (last - first) * part + 0.02))]) for part in parts] if last - first > 0.5 else [left + (right - left) * part for part in parts]
+        for n, start, end in zip(range(a + 1, b), cuts, cuts[1:]):
+            start = min(max(left, start), right)
+            at[n] = {'start': start, 'end': max(start + 0.3, min(end, start + letters[n] * SLOWEST + 1))}
+    return at
+
+
+def search(listener: Any, samples: np.ndarray, lines: list[dict[str, Any]], on_progress: Callable[..., None] = lambda **values: None) -> dict[str, Any]:
+    """listen, for lines whose times are only a first guess (`review` marks the worst of them) and may be half a minute
+    out. The lines heard clearly are held, the others are shared over the singing between those and listened for again,
+    a few times over. Each line also comes back with `near`: its best place when it is not sure."""
+    level = loudness(samples)
+    heard = singing(level)
+    spoken = [listener.words(line['text']) for line in lines]
+    letters = np.array([max(1, sum(character.isalnum() for character in line['text'])) for line in lines], float)
+    turns = 1 + 2 * ROUNDS + len(PASSES)
+
+    def once(at, most, turn):
+        return _once(listener, samples, at, spoken, heard, level, most, lambda part: on_progress(progress=int(100 * (turn + part) / turns)))
+    first = once(lines, PASSES[0][0], 0)
+    found = {n: (line['start'], line['end'], 1.0) for n, line in enumerate(lines) if not line.get('review')}
+    found.update({n: (one['start'], one['end'], one['clear']) for n, one in enumerate(first) if one['clear'] >= HELD})
+    at = spread(in_turn(found, letters), letters, heard)
+    for turn in range(ROUNDS):
+        one, two = once(at, PASSES[0][0], 1 + 2 * turn), once(at, PASSES[1][0], 2 + 2 * turn)
+        found = {n: (a['start'], a['end'], min(a['clear'], b['clear'])) for n, (a, b) in enumerate(zip(one, two)) if abs(a['start'] - b['start']) <= AGREE and min(a['clear'], b['clear']) >= HELD}
+        at = spread(in_turn(found, letters), letters, heard)
+    done = turns - len(PASSES)
+    result = listen(listener, samples, [{'text': line['text'], **place} for line, place in zip(lines, at)], lambda progress: on_progress(progress=(100 * done + progress * len(PASSES)) // turns), 0.0)
+    return {**result, 'lines': [{**line, 'near': [round(place['start'], 3), round(place['end'], 3)]} for line, place in zip(result['lines'], at)]}
 
 
 def read(audio: Path) -> np.ndarray:
@@ -195,7 +267,7 @@ if __name__ == '__main__':
         print(json.dumps(values, ensure_ascii=False), flush=True)
     try:
         audio, model, cache, language = sys.argv[1:5]
-        emit(result=listen(Listener(model, Path(cache), language), read(Path(audio)), json.load(sys.stdin), emit))
+        emit(result=(search if sys.argv[5:] == ['search'] else listen)(Listener(model, Path(cache), language), read(Path(audio)), json.load(sys.stdin), emit))
     except Exception as exc:  # noqa: BLE001 - the reason goes to the person through the job.
         emit(error=str(exc))
         raise SystemExit(1)

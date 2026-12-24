@@ -105,9 +105,11 @@ app.include_router(still_router, prefix='/api')
 from app.api.tall_routes import router as tall_router
 from app.api.release_routes import router as release_router
 from app.api.lyric_timing_routes import router as lyric_timing_router
+from app.api.song_video_routes import router as song_video_router
 app.include_router(tall_router, prefix='/api')
 app.include_router(release_router, prefix='/api')
 app.include_router(lyric_timing_router, prefix='/api')
+app.include_router(song_video_router, prefix='/api')
 from app.api.voice_routes import router as voice_router
 app.include_router(voice_router, prefix='/api')
 from app.api.visualiser_routes import router as visualiser_router

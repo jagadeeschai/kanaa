@@ -191,11 +191,12 @@ def fit_cues_in_order(cues: list[dict[str, Any]], duration: float) -> list[dict[
     return cues
 
 
-def sync_lyrics(audio: Path, lines: list[str], duration: float, language: str | None, on_progress: Callable[..., None], should_cancel: Callable[[], bool] = lambda: False) -> tuple[list[dict[str, Any]], float]:
+def sync_lyrics(audio: Path, lines: list[str], duration: float, language: str | None, on_progress: Callable[..., None], should_cancel: Callable[[], bool] = lambda: False, quick: bool = False) -> tuple[list[dict[str, Any]], float]:
+    """quick: one pass over the song, many times faster, for times that lyric_timing will settle anyway."""
     on_progress(progress=0, phase='Waiting for the local sync engine')
     with _sync_lock:
         backend = Path(__file__).resolve().parents[2]
-        args = [sys.executable, '-m', 'app.services.lyric_transcription_worker', str(audio.resolve()), settings.lyric_sync_model, str((settings.model_cache_dir / 'whisper').resolve()), language or '']
+        args = [sys.executable, '-m', 'app.services.lyric_transcription_worker', str(audio.resolve()), settings.lyric_sync_model, str((settings.model_cache_dir / 'whisper').resolve()), language or '', *(['speech'] if quick else [])]
         with tempfile.TemporaryFile(mode='w+') as errors:
             process = subprocess.Popen(args, cwd=backend, stdout=subprocess.PIPE, stderr=errors, text=True)
             stop_process_when(process, should_cancel)

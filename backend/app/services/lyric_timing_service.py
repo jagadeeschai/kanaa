@@ -19,20 +19,27 @@ def model_here() -> bool:
     return any((settings.model_cache_dir / 'whisper').glob(f'models--*whisper-{settings.lyric_sync_model}/snapshots/*/model.bin'))
 
 
-def find_lines(song: Path, lines: list[dict[str, Any]], language: str, on_progress: Callable[..., None], should_cancel: Callable[[], bool]) -> dict[str, Any]:
-    """lines: text, start and end in the song's seconds, in order. The answer is lyric_timing.listen's, and `voice`:
-    whether it listened to the voice alone. The song and its stems are kept, so asking again is quicker."""
+def voice_of(song: Path, on_progress: Callable[..., None], should_cancel: Callable[[], bool], share: int = SEPARATING) -> tuple[Path, bool]:
+    """The voice alone, kept once per song, and True; the song itself and False when voice separation is not installed."""
     from app.services.stem_service import separate, stems_available
-    voice, alone, first = song, stems_available(), 0
-    if alone:
-        on_progress(phase='Taking the voice out of the song', progress=1)
-        stems = separate(song, lambda percent: on_progress(progress=max(1, percent * SEPARATING // 100)), should_cancel)
-        voice, first = settings.data_dir / 'video_audio' / stems['vocals'], SEPARATING
+    if not stems_available():
+        return song, False
+    on_progress(phase='Taking the voice out of the song', progress=1)
+    stems = separate(song, lambda percent: on_progress(progress=max(1, percent * share // 100)), should_cancel)
+    return settings.data_dir / 'video_audio' / stems['vocals'], True
+
+
+def find_lines(song: Path, lines: list[dict[str, Any]], language: str, on_progress: Callable[..., None], should_cancel: Callable[[], bool], guessed: bool = False) -> dict[str, Any]:
+    """lines: text, start and end in the song's seconds, in order. The answer is lyric_timing.listen's, and `voice`:
+    whether it listened to the voice alone. The song and its stems are kept, so asking again is quicker.
+    guessed: the times are a first guess, so lyric_timing.search looks for the lines."""
+    voice, alone = voice_of(song, on_progress, should_cancel)
+    first = SEPARATING if alone else 0
     on_progress(phase='Listening for each line', progress=first)
     with _sync_lock, tempfile.TemporaryFile(mode='w+') as errors:
         if should_cancel():
             raise JobCancelled()
-        process = subprocess.Popen([sys.executable, '-m', 'app.services.lyric_timing', str(voice.resolve()), settings.lyric_sync_model, str((settings.model_cache_dir / 'whisper').resolve()), language],
+        process = subprocess.Popen([sys.executable, '-m', 'app.services.lyric_timing', str(voice.resolve()), settings.lyric_sync_model, str((settings.model_cache_dir / 'whisper').resolve()), language, *(['search'] if guessed else [])],
                                    cwd=Path(__file__).resolve().parents[2], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors, text=True)
         stop_process_when(process, should_cancel)
         result = error = None

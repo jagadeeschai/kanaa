@@ -83,6 +83,43 @@ class Listening(unittest.TestCase):
         self.assertEqual([line['sure'] for line in timing.together([[one(5.4), one(5.3)]] * 3, [{'start': 5}, {'start': 5.2}])], [True, False])
 
 
+class Searching(unittest.TestCase):
+    """Lines whose times are only a guess, some of them half a minute out."""
+    truth = Listening.truth
+
+    class Near(FakeListener):
+        """Hears a line clearly only when the stretch it is given holds that line."""
+        def words(self, text):
+            return super().words(text.split()[0])
+
+        def find(self, samples, start, end, lines):
+            found = []
+            for line in lines:
+                a, b = self.truth[line[0][0]]
+                found.append((np.linspace(a, b, 5), 0.9) if start - 0.5 <= a and b <= end + 0.5 else (np.linspace(start, end, 5), 0.2))
+            return found
+
+    def test_far_lines_are_found_from_the_ones_that_were_heard(self):
+        # Two lines were found; the others were all put near the beginning.
+        lines = [{'text': f'{n} twelve letters', 'start': a if n in (2, 6) else 0.2 * n, 'end': b if n in (2, 6) else 0.2 * n + 1, 'review': n not in (2, 6)} for n, (a, b) in enumerate(self.truth)]
+        found = timing.search(self.Near(self.truth), voice(64, self.truth), lines)
+        for line, (a, _) in zip(found['lines'], self.truth):
+            self.assertTrue(line['sure'])
+            self.assertLess(abs(line['start'] - a), 0.06)
+
+    def test_lines_that_cannot_follow_one_another_are_let_go(self):
+        letters = np.full(4, 10.0)
+        self.assertEqual(sorted(timing.in_turn({0: (5, 7, 0.9), 1: (40, 42, 0.6), 2: (12, 14, 0.9), 3: (20, 22, 0.8)}, letters)), [0, 2, 3])
+        self.assertEqual(timing.in_turn({}, letters), {})
+
+    def test_unknown_lines_share_the_singing_not_the_music(self):
+        heard = np.zeros(6000, bool)
+        heard[1000:1400] = heard[4000:4400] = True
+        places = timing.spread({}, np.array([10.0, 10.0]), heard)
+        self.assertLess(abs(places[0]['start'] - 10), 0.2)
+        self.assertLess(abs(places[1]['start'] - 40), 0.2)
+
+
 class Asking(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()

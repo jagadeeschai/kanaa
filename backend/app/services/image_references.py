@@ -11,6 +11,10 @@ import httpx
 
 from app.services.job_service import JobCancelled
 
+class NoReferences(ValueError):
+    """The provider would not draw from the pictures shown to it; it may still draw without them."""
+
+
 MOST = 4  # References beyond a few add cost without adding likeness.
 
 
@@ -30,7 +34,7 @@ async def request_image_with_references(config: dict, prompt: str, size: str, qu
     if response.status_code == 429:
         raise ValueError('The provider limit was reached. Check credits or wait, then retry the failed scene.')
     if response.status_code >= 400:
-        raise ValueError(f'The image provider could not draw this scene from the reference pictures (HTTP {response.status_code}). Try without references.')
+        raise NoReferences(f'The image provider could not draw this scene from the reference pictures (HTTP {response.status_code}). Try without references.')
     item = (response.json().get('data') or [{}])[0]
     if not item.get('b64_json'):
         raise ValueError('The image provider returned no picture.')
