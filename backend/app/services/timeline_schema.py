@@ -88,14 +88,14 @@ class Adjust(Strict):
 
 class Animation(Strict):
     preset: Literal['fade', 'slide-up', 'slide-down', 'slide-left', 'slide-right', 'zoom', 'pop', 'blur', 'bounce', 'ground-rise', 'blast', 'magic-form', 'magic-vanish', 'particle-form', 'rise-behind', 'push-through',
-                    'ink-reveal', 'smoke-reveal', 'ember-reveal', 'reveal', 'soft-edge', 'line', 'chromatic', 'prism', 'echo', 'pop-letters', 'gravity', 'split', 'expand', 'blur-sideways', 'fly-through', 'rapid-zoom', 'fly-reveal', 'fly-through-3d', 'word-rise', 'word-pop', 'word-fade', 'write-on', 'dust']
+                    'ink-reveal', 'smoke-reveal', 'ember-reveal', 'reveal', 'soft-edge', 'line', 'chromatic', 'prism', 'echo', 'pop-letters', 'gravity', 'split', 'expand', 'blur-sideways', 'fly-through', 'rapid-zoom', 'fly-reveal', 'fly-through-3d', 'word-rise', 'word-pop', 'word-fade', 'write-on', 'dust', 'shatter']
     duration: float = Field(default=0.5, ge=0.1, le=3)
 
 
 class Transition(Strict):
     kind: Literal['crossfade', 'wipe', 'slide', 'zoom', 'flash', 'dip', 'whip', 'circle-open', 'circle-close', 'cross-blur',
                   'spin-in', 'spin-out', 'doorway', 'puzzle-left', 'puzzle-right', 'mosaic', 'ripple', 'cross-zoom',
-                  'cube', 'swap', 'page-curl-left', 'page-curl-right', 'light-wipe', 'split', 'split-screen']
+                  'cube', 'swap', 'page-curl-left', 'page-curl-right', 'shatter', 'light-wipe', 'split', 'split-screen']
     duration: float = Field(default=0.6, ge=0.1, le=2)
     split_panels: Literal[2,3,4] = 2
     split_direction: Literal['horizontal','vertical','diagonal'] = 'horizontal'

@@ -94,3 +94,8 @@ test('gold letters stay gold while words light up, and go back to gold leaf afte
   assert.equal(lettersOf(get(setLetters(on, ids, 'rose'), 'l2')), 'rose');
   assert.equal(get(setSungLight(on, ids, false), 'l1').fill.kind, 'gold');
 });
+
+test('a line out of broken glass breaks again as it leaves', () => {
+  const text = get(setEntrance(song(), ids, 'glass'), 'l1');
+  assert.deepEqual([entranceOf(text), text.enter.preset, text.exit.preset], ['glass', 'shatter', 'shatter']);
+});

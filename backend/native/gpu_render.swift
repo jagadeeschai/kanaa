@@ -38,7 +38,8 @@ struct Item: Decodable {
     let strokes: Strokes?  // Arrows, circles, boxes, callouts, spotlights, outlines and icons as shapes per state (stroke_graphics.plan).
     let bars: MusicBars?
     let cinemaBars: [Int]?  // An adjustment span's cinema bars: each bar's height in pixels per frame.
-    let particles: [[Double]]?  // Per frame [mode, progress]: 1 particle-form, 2 magic, 3 write-on, 4 dust (particle_frames).
+    let particles: [[Double]]?  // Per frame [mode, progress]: 1 particle-form, 2 magic, 3 write-on, 4 dust, 5 shatter (particle_frames).
+    let shatter: Shatter?  // A title breaking like glass (shatter.plan).
     let titleSurface: TitleSurface?
     let colour: Colour?
     let wheels: Wheels?
@@ -298,7 +299,17 @@ kernel vec4 vignette(__sample s, vec2 size, float amount, float from, float to, 
 
 struct SplitPanel: Decodable { let rect: [Double]; let move: [Double] }
 struct ScreenParts: Decodable { let a: [Double]; let b: [Double] }  // Window [x, y, w, h] and move [dx, dy], top-left pixels (split_screen.py).
+/// Shards of glass (shatter.plan): files of floats holding each shard's corners and every pose, and which are each frame's:
+/// [first, how many, how far the cracks have run, the picture behind's size and light], or empty when nothing breaks.
+struct Shatter: Decodable {
+    let shards: String
+    let poses: String
+    let at: [Double]
+    let title: Bool
+    let frames: [[Double]]
+}
 struct Transition: Decodable {
+    let shatter: Shatter?
     let slide: [Double]?  // Whip: xfade's progress each frame (1 shows the clip before); the old clip pushed out left.
     let zoom: [[Double]]?  // Cross zoom: each frame the old clip's size, the new one's, and the streaks (moving_transitions).
     let screen: [ScreenParts]?
@@ -1703,6 +1714,101 @@ func keptTexture(_ draw: (MTLTexture, MTLCommandBuffer) -> Void) -> CIImage {
     return drawn
 }
 
+// Shards of glass (shatter.py; the preview's SHATTER shaders in playback.ts are the same): each a flat polygon of the
+// picture, posed in true perspective by its matrix, lit as it turns, its cut edge bright and its bevel soft. Drawn in the
+// order given, the furthest first.
+let shatterSource = """
+#include <metal_stdlib>
+using namespace metal;
+struct Shared { float2 frame; float2 at; float cracked; float unit; float title; float spare; };
+struct Shown { float4 position [[position]]; float2 p; uint row [[flat]]; };
+vertex Shown shardPoint(uint corner [[vertex_id]], uint one [[instance_id]], constant float4 *shards [[buffer(0)]],
+                        constant float4 *poses [[buffer(1)]], constant Shared &all [[buffer(2)]]) {
+    constant float4 *pose = poses + 4 * one, *shard = shards + 5 * uint(pose[0].x);
+    uint fan = corner / 3, step = corner % 3, last = uint(shard[0].x) - 1;
+    uint n = step == 0 ? 0 : min(fan + step, last);  // A fan of triangles; those past the last corner are flat.
+    float4 pair = shard[1 + n / 2];
+    float3 p = float3(n % 2 == 0 ? pair.xy : pair.zw, 1.0);
+    float X = dot(pose[0].yzw, p), Y = dot(pose[1].xyz, p), w = dot(float3(pose[1].w, pose[2].xy), p);
+    Shown out;
+    out.position = float4(2.0 * X / all.frame.x - w, 2.0 * Y / all.frame.y - w, 0.5 * w, w);  // Core Image keeps the top row last.
+    out.p = p.xy;
+    out.row = one;
+    return out;
+}
+fragment float4 shardDrawn(Shown in [[stage_in]], constant float4 *shards [[buffer(0)]], constant float4 *poses [[buffer(1)]],
+                           constant Shared &all [[buffer(2)]], texture2d<float> picture [[texture(0)]]) {
+    constant float4 *pose = poses + 4 * in.row, *shard = shards + 5 * uint(pose[0].x);
+    int corners = int(shard[0].x);
+    float inside = 1e9;
+    float2 a = (corners - 1) % 2 == 0 ? shard[1 + (corners - 1) / 2].xy : shard[1 + (corners - 1) / 2].zw;
+    for (int n = 0; n < corners; n++) {
+        float2 b = n % 2 == 0 ? shard[1 + n / 2].xy : shard[1 + n / 2].zw, e = b - a;
+        inside = min(inside, (e.x * (in.p.y - a.y) - e.y * (in.p.x - a.x)) / max(length(e), 1e-6));
+        a = b;
+    }
+    float light = pose[2].z, flash = pose[2].w, shows = pose[3].x, loose = pose[3].y, shine = pose[3].z;
+    float cover = loose > 0.5 ? clamp(inside / max(length(float2(dfdx(inside), dfdy(inside))), 1e-6), 0.0, 1.0) : 1.0;
+    float reach = loose > 0.5 ? 1.0 : 1.0 - clamp((distance(in.p, all.at) - all.cracked) / (40.0 * all.unit) + 0.5, 0.0, 1.0);
+    constexpr sampler smoothly(filter::linear, address::clamp_to_edge);
+    float4 c = picture.sample(smoothly, float2(in.p.x / all.frame.x, 1.0 - in.p.y / all.frame.y));
+    float deep = inside / all.unit;
+    float edge = 1.0 - smoothstep(0.5, 1.6, deep), bevel = clamp(1.0 - deep / 9.0, 0.0, 1.0);
+    float glow = (mix(0.7, 0.4, all.title) * edge + 0.1 * bevel) * reach * shine + flash;
+    return float4(clamp(c.rgb * light + glow * float3(0.92, 0.97, 1.0) * c.a, 0.0, c.a), c.a) * cover * shows;
+}
+"""
+let shatterPipeline: MTLRenderPipelineState = {
+    do {
+        let library = try device.makeLibrary(source: shatterSource, options: nil)
+        let description = MTLRenderPipelineDescriptor()
+        description.vertexFunction = library.makeFunction(name: "shardPoint")
+        description.fragmentFunction = library.makeFunction(name: "shardDrawn")
+        let target = description.colorAttachments[0]!
+        target.pixelFormat = .rgba16Float
+        target.isBlendingEnabled = true
+        target.sourceRGBBlendFactor = .one; target.sourceAlphaBlendFactor = .one
+        target.destinationRGBBlendFactor = .oneMinusSourceAlpha; target.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+        return try device.makeRenderPipelineState(descriptor: description)
+    } catch { fail("Could not build the shatter shaders: \(error)") }
+}()
+var shatterTables: [String: MTLBuffer] = [:]
+func shatterTable(_ path: String) -> MTLBuffer {
+    if let kept = shatterTables[path] { return kept }
+    guard let data = FileManager.default.contents(atPath: path), !data.isEmpty,
+          let buffer = data.withUnsafeBytes({ device.makeBuffer(bytes: $0.baseAddress!, length: data.count) }) else { fail("Could not read \(path)") }
+    if shatterTables.count > 12 { shatterTables.removeAll() }
+    shatterTables[path] = buffer
+    return buffer
+}
+
+/// The shards of `picture` this frame, over nothing.
+func shattered(_ picture: CIImage, _ glass: Shatter, _ frame: [Double]) -> CIImage {
+    let whole = picture.cropped(to: frameRect)
+    return keptTexture { texture, commands in
+        let description = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: W, height: H, mipmapped: false)
+        description.usage = [.shaderRead, .shaderWrite, .renderTarget]
+        description.storageMode = .private
+        guard let source = device.makeTexture(descriptor: description) else { fail("Could not draw the shards on the GPU") }
+        context.render(whole, to: source, commandBuffer: commands, bounds: frameRect, colorSpace: CGColorSpaceCreateDeviceRGB())
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = texture
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        pass.colorAttachments[0].storeAction = .store
+        guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { fail("Could not draw the shards on the GPU") }
+        encoder.setRenderPipelineState(shatterPipeline)
+        var all = [Float(W), Float(H), Float(glass.at[0]), Float(glass.at[1]), Float(frame[2]), Float(max(W, H)) / 1920, glass.title ? 1 : 0, 0]
+        let shards = shatterTable(glass.shards), poses = shatterTable(glass.poses)
+        encoder.setVertexBuffer(shards, offset: 0, index: 0); encoder.setFragmentBuffer(shards, offset: 0, index: 0)
+        encoder.setVertexBuffer(poses, offset: Int(frame[0]) * 64, index: 1); encoder.setFragmentBuffer(poses, offset: Int(frame[0]) * 64, index: 1)
+        encoder.setVertexBytes(&all, length: 32, index: 2); encoder.setFragmentBytes(&all, length: 32, index: 2)
+        encoder.setFragmentTexture(source, index: 0)
+        if frame[1] > 0 { encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 18, instanceCount: Int(frame[1])) }
+        encoder.endEncoding()
+    }
+}
+
 /// One state's layers (16 numbers each) and segments drawn by the stroke kernel into a frame-sized texture.
 func strokeLayers(_ layers: [Double], _ segments: [Double]) -> CIImage {
     return keptTexture { texture, commands in
@@ -2272,6 +2378,8 @@ func posed(_ index: Int, _ k: Int) -> CIImage? {
         if moment[0] == 3 {
             guard let written = penKernel?.apply(extent: shown.extent, arguments: [shown, size, moment[1]]) else { fail("GPU write-on failed") }
             shown = written
+        } else if moment[0] == 5 {
+            if let glass = item.shatter, k < glass.frames.count, !glass.frames[k].isEmpty { shown = shattered(shown, glass, glass.frames[k]) }
         } else if moment[0] == 4 {
             let words = shown.insertingIntermediate(cache: true)
             guard let blown = dustKernel?.apply(extent: shown.extent, roiCallback: { _, _ in words.extent }, arguments: [words, size, moment[1]]) else { fail("GPU dust failed") }
@@ -2546,7 +2654,7 @@ func laid(_ shown: CIImage, over frame: CIImage, _ item: Item) -> CIImage {
 // and moving_transitions' ripple per pixel; everything else (wipes, slides, spins, doors, puzzle, mosaic, cube, swap,
 // page turns) laid from pieces of the two clips. Pixels are counted from the top left as ffmpeg counts them.
 let movedKinds: Set<String> = ["wipe", "slide", "zoom", "circle-open", "circle-close", "spin-in", "spin-out", "doorway", "puzzle-left",
-                               "puzzle-right", "mosaic", "ripple", "cube", "swap", "page-curl-left", "page-curl-right"]
+                               "puzzle-right", "mosaic", "ripple", "cube", "swap", "page-curl-left", "page-curl-right", "shatter"]
 let xfadeZoomKernel = CIKernel(source: """
 kernel vec4 xfadeZoom(sampler a, sampler b, float W, float H, float p) {
     vec2 d = destCoord();
@@ -2603,6 +2711,13 @@ func movedTransition(_ mix: Transition, _ k: Int, _ a: CIImage, _ b: CIImage) ->
         return rippleKernel.apply(extent: frameRect, roiCallback: { _, rect in whole(rect) }, arguments: [
             a.cropped(to: frameRect), b.cropped(to: frameRect), CIVector(x: w, y: h, z: q, w: 0),
             CIVector(x: wave[0], y: wave[1], z: wave[2], w: wave[3]), mix.weights[k][0]])
+    case "shatter":
+        guard let glass = mix.shatter, k < glass.frames.count else { return nil }
+        let frame = glass.frames[k], size = frame[3], light = frame[4]
+        let back = b.cropped(to: frameRect).transformed(by: CGAffineTransform(a: size, b: 0, c: 0, d: size, tx: w / 2 * (1 - size), ty: h / 2 * (1 - size)))
+            .applyingFilter("CIColorMatrix", parameters: ["inputRVector": CIVector(x: light, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: light, z: 0, w: 0),
+                                                          "inputBVector": CIVector(x: 0, y: 0, z: light, w: 0)]).cropped(to: frameRect)
+        return shattered(a, glass, frame).composited(over: back).cropped(to: frameRect)
     default:
         guard let ops = mix.ops, k < ops.count else { return nil }
         var layer = CIImage(color: .clear).cropped(to: frameRect)

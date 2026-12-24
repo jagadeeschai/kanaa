@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import math
 
-MOVING_KINDS = ('spin-in', 'spin-out', 'doorway', 'puzzle-left', 'puzzle-right', 'mosaic', 'ripple', 'cross-zoom', 'cube', 'swap', 'page-curl-left', 'page-curl-right')
+MOVING_KINDS = ('spin-in', 'spin-out', 'doorway', 'puzzle-left', 'puzzle-right', 'mosaic', 'ripple', 'cross-zoom', 'cube', 'swap', 'page-curl-left', 'page-curl-right', 'shatter')
 SPIN_TURNS = 1
 DOOR_BACK = 0.75  # How small the new clip starts behind the doors.
 PUZZLE_COLS, PUZZLE_ROWS, PUZZLE_STAGGER = 4, 3, 0.5

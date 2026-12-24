@@ -1474,6 +1474,9 @@ class Builder:
         elif kind == 'split-screen':
             from app.services.split_screen import build as split_screen
             made = split_screen(moves, tail, head, transition)
+        elif kind == 'shatter':
+            from app.services.shatter import build as shatter
+            made = shatter(moves, tail, head, self.folder)
         else:
             made = moves.build(kind, tail, head)
         self.graph += moves.lines

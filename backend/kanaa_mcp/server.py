@@ -496,7 +496,8 @@ def build_server(api: KanaaApi) -> MCPServer:
         """How a clip or title comes in and goes out: {"preset": name, "duration": seconds 0.1-3}. Presets: fade,
         slide-up, slide-down, slide-left, slide-right, zoom, pop, blur, bounce; for titles also reveal, soft-edge, line,
         chromatic, prism, echo, pop-letters, gravity, split, expand, blur-sideways, blast, magic-form, magic-vanish, fly-through, rapid-zoom,
-        particle-form, dust (letters gather out of gold dust, or blow away as it), rise-behind, push-through, ground-rise. clear=true removes both."""
+        particle-form, dust (letters gather out of gold dust, or blow away as it), shatter (letters break
+        like glass, or come together out of the pieces), rise-behind, push-through, ground-rise. clear=true removes both."""
         before = timeline_of(project_id)
         after = copy.deepcopy(before)
         _, item = find(after, item_id)
@@ -853,7 +854,8 @@ def build_server(api: KanaaApi) -> MCPServer:
         "speed" (0.25-4; 0.5 plays it at half speed, twice as long), "muted": true, "adjust": {"brightness", "contrast",
         "saturation", "temperature", ...} (a grade, as set_adjust)}. Transition
         kinds: crossfade, cross-blur, dip, flash, wipe, slide, whip, zoom, cross-zoom, circle-open, circle-close, spin-in,
-        spin-out, doorway, mosaic, puzzle-left, puzzle-right, ripple, swap, cube, page-curl-left, page-curl-right. Returns
+        spin-out, doorway, mosaic, puzzle-left, puzzle-right, ripple, swap, cube, page-curl-left, page-curl-right, shatter (the
+        picture breaks like glass; give it 1.2-1.5 s). Returns
         the clips added, with ids and start times."""
         before = timeline_of(project_id)
         after = copy.deepcopy(before)

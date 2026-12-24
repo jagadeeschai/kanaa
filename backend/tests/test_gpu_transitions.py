@@ -17,7 +17,7 @@ LENGTH, JOIN = 2.0, 0.8
 KINDS = [('wipe', None), ('wipe', 'right'), ('wipe', 'up'), ('wipe', 'down'), ('slide', None), ('slide', 'right'), ('slide', 'up'), ('slide', 'down'),
          ('zoom', None), ('circle-open', None), ('circle-close', None), ('spin-in', None), ('spin-out', None), ('doorway', None),
          ('puzzle-left', None), ('puzzle-right', None), ('mosaic', None), ('ripple', None), ('cube', None), ('swap', None),
-         ('page-curl-left', None), ('page-curl-right', None)]
+         ('page-curl-left', None), ('page-curl-right', None), ('shatter', None)]
 
 
 def joined(kinds, width=640, height=360):

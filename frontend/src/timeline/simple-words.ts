@@ -44,12 +44,13 @@ export function changeWords(timeline: Timeline, ids: string[], changesFor: (text
 }
 
 /** `seconds` is the longest the entrance takes; a short line gets a third of its time. */
-export type Entrance = 'softly' | 'rise' | 'words' | 'mist' | 'far' | 'dust' | 'at-once';
+export type Entrance = 'softly' | 'rise' | 'words' | 'mist' | 'far' | 'dust' | 'glass' | 'at-once';
 export const ENTRANCES: { id: Entrance; label: string; preset: Preset | null; seconds: number }[] = [
   { id: 'softly', label: 'Softly', preset: 'fade', seconds: 0.6 }, { id: 'rise', label: 'Rise up', preset: 'word-rise', seconds: 0.8 },
   { id: 'words', label: 'Word by word', preset: 'word-fade', seconds: 1 }, { id: 'mist', label: 'Out of the mist', preset: 'blur', seconds: 0.7 },
   { id: 'far', label: 'From far away', preset: 'push-through', seconds: 1 },
-  { id: 'dust', label: 'Out of gold dust', preset: 'dust', seconds: 1.4 }, { id: 'at-once', label: 'At once', preset: null, seconds: 0 },
+  { id: 'dust', label: 'Out of gold dust', preset: 'dust', seconds: 1.4 },
+  { id: 'glass', label: 'Broken glass', preset: 'shatter', seconds: 1.2 }, { id: 'at-once', label: 'At once', preset: null, seconds: 0 },
 ];
 export const entranceOf = (text: TextItem): Entrance | null => ENTRANCES.find((item) => item.preset === (text.enter?.preset ?? null))?.id ?? null;
 
@@ -72,7 +73,7 @@ export function setEntrance(timeline: Timeline, ids: string[], entrance: Entranc
   const { preset, seconds } = ENTRANCES.find((item) => item.id === entrance)!;
   return changeWords(timeline, ids, (text) => ({
     enter: preset ? { preset, duration: round(Math.min(seconds, Math.max(0.3, text.length / 3))) } : null,
-    exit: preset === 'dust' ? { preset, duration: round(Math.min(1.2, text.length / 3)) } : preset ? { preset: 'fade', duration: round(Math.min(0.5, text.length / 4)) } : null,
+    exit: preset === 'dust' || preset === 'shatter' ? { preset, duration: round(Math.min(1.2, text.length / 3)) } : preset ? { preset: 'fade', duration: round(Math.min(0.5, text.length / 4)) } : null,
     transform: settled(text),
   }));
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clearTransitions, transitionEverywhere } from '../src/timeline/transitions.ts';
+import { clearTransitions, transitionEverywhere, transitionSeconds } from '../src/timeline/transitions.ts';
 import { emptyTimeline, insertClip, mainLayer, newClip } from '../src/timeline/model.ts';
 
 const format = { width: 1920, height: 1080, fps: 30 };
@@ -44,4 +44,10 @@ test('cube and swap cards start and end flat on the frame', async () => {
   assert.ok(near(cardCorners('swap', 'a', 0, 1280, 720)) && near(cardCorners('swap', 'b', 1, 1280, 720)));
   const [left, right] = [cardCorners('cube', 'a', 0.5, 1280, 720), cardCorners('cube', 'b', 0.5, 1280, 720)];
   assert.ok(left[1][0] <= 640 + 1e-6 && right[0][0] >= 640 - 1e-6, 'halfway the old face is on the left, the new on the right');
+});
+
+test('shatter lasts long enough to crack and fall, and most transitions stay quick', () => {
+  assert.equal(transitionSeconds('shatter'), 1.4);
+  assert.equal(transitionSeconds('split-screen'), 1.2);
+  assert.equal(transitionSeconds('wipe'), 0.6);
 });

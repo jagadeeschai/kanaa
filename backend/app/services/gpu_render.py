@@ -24,7 +24,7 @@ from app.services.media_probe import MediaFacts
 from app.services.timeline_schema import Timeline, clip_frames, value_at
 
 SOURCE = Path(__file__).resolve().parents[2] / 'native' / 'gpu_render.swift'
-FADES = {'fade', 'slide-up', 'slide-down', 'slide-left', 'slide-right', 'zoom', 'pop', 'blur', 'bounce', 'ground-rise', 'blast', 'magic-form', 'magic-vanish', 'particle-form', 'fly-through', 'rapid-zoom', 'write-on', 'dust'}
+FADES = {'fade', 'slide-up', 'slide-down', 'slide-left', 'slide-right', 'zoom', 'pop', 'blur', 'bounce', 'ground-rise', 'blast', 'magic-form', 'magic-vanish', 'particle-form', 'fly-through', 'rapid-zoom', 'write-on', 'dust', 'shatter'}
 DEFAULT_ADJUST = {'rotation': 0, 'flip_horizontal': False, 'flip_vertical': False, 'brightness': 1, 'contrast': 1, 'saturation': 1, 'gamma': 1, 'temperature': 1, 'tint': 1, 'fade': 0}
 # Drawn by the engine: the stylised ones in gpu_fx (stylised in gpu_render.swift), the rest in the clip's own path.
 DRAWN = ('beat_pulse', 'zoom_blur', 'old_film', 'freeze', 'ramp', 'signal_damage', 'lens_surface', 'colour_splash', 'tone_grade', 'mirror',
@@ -35,7 +35,7 @@ BLENDS = ('normal', 'screen', 'add', 'multiply', 'overlay', 'darken', 'lighten')
 TRANSITIONS = {'crossfade', 'cross-blur', 'dip', 'flash', 'light-wipe', 'split', 'split-screen', 'whip', 'cross-zoom',
                # Moving pixels (gpu_transitions.py): pieces laid by movedTransition, or zoom, circles and ripple per pixel.
                'wipe', 'slide', 'zoom', 'circle-open', 'circle-close', 'spin-in', 'spin-out', 'doorway', 'puzzle-left', 'puzzle-right',
-               'mosaic', 'ripple', 'cube', 'swap', 'page-curl-left', 'page-curl-right'}
+               'mosaic', 'ripple', 'cube', 'swap', 'page-curl-left', 'page-curl-right', 'shatter'}
 PREPARED_EFFECTS = ('reverse', 'cutout', 'focus_pull', 'shape')  # Drawn by the engine from prepared copies and masks (_prepared_source).
 
 
@@ -402,6 +402,10 @@ def _title(item, fmt, folder: Path, name: str, pin_at=None) -> dict:
         # [mode, progress] as particle_frames.moments decides it, [0, 1] where the title is at rest.
         shown = particle_frames.moments(item, fps, frames)
         found['particles'] = [list(shown.get(k, (0, 1.0))) for k in range(frames)]
+        if any(mode == 5 for mode, _ in shown.values()):
+            from app.services import shatter
+            breaking = [round(1 - shown[k][1], 6) if k in shown and shown[k][0] == 5 and shown[k][1] < 0.999 else None for k in range(frames)]
+            found['shatter'] = shatter.plan(shatter.mesh(fmt.width, fmt.height, item.position), breaking, folder)
     if item.graphic and item.graphic.kind=='source':
         # The source roll rounds its overlay offset. Keep it on those same scanlines rather than
         # interpolating the high-contrast panel between scanlines in Core Image.
@@ -554,7 +558,7 @@ def _smooth(x: float) -> float:
     return x * x * (3 - 2 * x)
 
 
-def _transition(transition, frames: int, height: int, width: int = 1920) -> dict:
+def _transition(transition, frames: int, height: int, width: int = 1920, folder: Path | None = None) -> dict:
     """How the clip before and this one mix, frame by frame through the transition: weights of the clip before, this
     clip and a fill colour (ffmpeg xfade: fade, and fadeblack/fadewhite or the custom dip of animation.xfade_name),
     and for a cross blur the blur at each frame (Builder.whip_blur)."""
@@ -590,7 +594,7 @@ def _transition(transition, frames: int, height: int, width: int = 1920) -> dict
         from app.services.split_screen import parts
         screen = [parts(k / frames, transition.direction, width, height) for k in range(frames)]
     from app.services import gpu_transitions
-    moved = gpu_transitions.plan(transition, frames, width, height) if kind in gpu_transitions.KINDS else {}
+    moved = gpu_transitions.plan(transition, frames, width, height, folder) if kind in gpu_transitions.KINDS else {}
     return {**moved, 'slide': slide, 'zoom': zoom, 'screen': screen, 'split': split, 'split_shadow': max(2, round(height*.012)) if kind == 'split' and transition.split_style == 'shadow' else 0, 'kind': kind, 'frames': frames, 'weights': weights, 'blur': blur, 'fill': [int(colour[k:k + 2], 16) / 255 for k in (1, 3, 5)]}
 
 
@@ -724,7 +728,7 @@ def plan(timeline: Timeline, media: Callable[[int], MediaFacts], output: Path, b
                 count = base + head + tail
                 items[-1]['shutter'] = [0 if k < 2 * head or k >= count - 2 * tail else 1 for k in range(count)]
             if head:
-                items[-1]['transition'] = _transition(clip.transition_in, 2 * head, timeline.format.height, timeline.format.width)
+                items[-1]['transition'] = _transition(clip.transition_in, 2 * head, timeline.format.height, timeline.format.width, folder or output.parent)
     if brand_from is not None:
         brand_items += items[brand_from:]; del items[brand_from:]
     finish_at = len(items) if finish_at is None else finish_at

@@ -20,9 +20,11 @@ import cv2
 import numpy as np
 from PIL import Image
 
+from app.services import shatter
+
 GRID = (150.0, 90.0)
-ENTERS = {'particle-form': 1, 'magic-form': 2, 'write-on': 3, 'dust': 4}  # 1: particles; 2: magic, which travels less; 3: written left to right; 4: gold dust on the wind.
-EXITS = {'particle-form': 1, 'magic-vanish': 2, 'dust': 4}
+ENTERS = {'particle-form': 1, 'magic-form': 2, 'write-on': 3, 'dust': 4, 'shatter': 5}  # 1: particles; 2: magic, which travels less; 3: written left to right; 4: gold dust on the wind; 5: broken like glass (shatter.py).
+EXITS = {'particle-form': 1, 'magic-vanish': 2, 'dust': 4, 'shatter': 5}
 MAGIC = np.array([[.35, .85, 1.], [.85, .35, 1.], [1., .68, .18]], dtype=np.float32)
 PEN = np.array([1., .82, .38], dtype=np.float32)  # The bright edge a write-on leaves just behind its front.
 
@@ -149,9 +151,12 @@ def dust_frame(rgba: np.ndarray, progress: float) -> np.ndarray:
     return out
 
 
-def particle_frame(rgba: np.ndarray, progress: float, mode: int) -> np.ndarray:
+def particle_frame(rgba: np.ndarray, progress: float, mode: int, place: str = 'center') -> np.ndarray:
     """The title picture `rgba` (H x W x 4, uint8, straight alpha) part of the way (`progress`, 1 at rest) into its
-    particles. mode 1 is particle-form, 2 is magic, 3 is write-on, 4 is dust."""
+    particles. mode 1 is particle-form, 2 is magic, 3 is write-on, 4 is dust, 5 is shatter, which breaks from where the
+    letters are (`place`: top, center or bottom)."""
+    if mode == 5:
+        return rgba if progress >= 0.999 else shatter.drawn(shatter.mesh(rgba.shape[1], rgba.shape[0], place), 1 - progress, rgba)
     if mode == 4:
         return dust_frame(rgba, progress)
     if mode == 3:
@@ -219,7 +224,7 @@ def listing(item, fps: int, frames: int, picture_at: Callable[[float], Path], fo
                 loaded[base] = np.asarray(Image.open(base).convert('RGBA'))
             mode, progress = shown[k]
             path = folder / f'{name}-particle{k}.png'
-            Image.fromarray(particle_frame(loaded[base], progress, mode)).save(path, compress_level=1)
+            Image.fromarray(particle_frame(loaded[base], progress, mode, item.position)).save(path, compress_level=1)
             rows.append((path, 1))
         elif rows and rows[-1][0] == base:
             rows[-1] = (base, rows[-1][1] + 1)

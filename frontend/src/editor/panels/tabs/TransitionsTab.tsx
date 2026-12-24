@@ -2,7 +2,7 @@ import { InfoLine } from '../../layout';
 import { Shuffle,X } from "lucide-react";
 import { t } from "../../../i18n";
 import { mainLayer } from "../../../timeline/model";
-import { transitionEverywhere } from "../../../timeline/transitions";
+import { transitionEverywhere, transitionSeconds } from "../../../timeline/transitions";
 import { useEditorPanel } from "../../state/EditorContext";
 import { TRANSITION_ICONS,TRANSITIONS } from "../../transition-catalog";
 import type { EditorLeftRailBindings } from '../EditorLeftRail';
@@ -13,7 +13,7 @@ export const TRANSITION_GROUPS: { id: 'simple' | 'dynamic' | 'shapes' | 'three-d
   { id: 'simple', label: 'Simple', kinds: ['crossfade', 'dip', 'flash', 'cross-blur', 'wipe', 'slide'] },
   { id: 'dynamic', label: 'Dynamic', kinds: ['split-screen', 'light-wipe', 'zoom', 'whip', 'cross-zoom', 'spin-in', 'spin-out', 'swap'] },
   { id: 'shapes', label: 'Shapes', kinds: ['split', 'circle-open', 'circle-close', 'doorway', 'puzzle-left', 'puzzle-right', 'mosaic', 'ripple'] },
-  { id: 'three-d', label: '3D', kinds: ['cube', 'page-curl-left', 'page-curl-right'] },
+  { id: 'three-d', label: '3D', kinds: ['cube', 'page-curl-left', 'page-curl-right', 'shatter'] },
 ];
 
 export function TransitionsTabSection1() {
@@ -25,7 +25,7 @@ export function TransitionsTabSection1() {
           <InfoLine>Drag onto a clip, or click to apply to the selected clip.{' '}{t('To change one cut’s length or direction, click the cut between two clips on the timeline.')}</InfoLine>
           <div className="ed-quick" role="group" aria-label="Transitions">{TRANSITIONS.filter((item) => shown.includes(item.id)).map((item) => <button key={item.id} className={`ed-quick-tile transition ${transitionPick === item.id ? 'on' : ''}`} {...draggableAs({ kind: 'transition', transition: item.id })} onClick={() => { setTransitionPick(item.id); applyToSelected({ kind: 'transition', transition: item.id }); }} title={`${item.label} into a clip`}>{TRANSITION_ICONS[item.id]}{item.label}</button>)}</div>
           {timeline && mainLayer(timeline).items.length > 1 && !mainLayer(timeline).locked && <>
-            <button className="ed-button wide" onClick={() => change(transitionEverywhere(timeline, transitionPick, transitionPick === 'split-screen' ? 1.2 : 0.6), 'transition-all')} title={`Put a ${transitionPick} on every cut`}><Shuffle size={14}/>Every cut: {TRANSITIONS.find((item) => item.id === transitionPick)?.label ?? transitionPick}</button>
+            <button className="ed-button wide" onClick={() => change(transitionEverywhere(timeline, transitionPick, transitionSeconds(transitionPick)), 'transition-all')} title={`Put a ${transitionPick} on every cut`}><Shuffle size={14}/>Every cut: {TRANSITIONS.find((item) => item.id === transitionPick)?.label ?? transitionPick}</button>
             {mainLayer(timeline).items.some((clip) => clip.transition_in) && <button className="ed-button wide" onClick={() => setConfirmingClear(true)}><X size={14}/>Remove all transitions</button>}
           </>}
         </>}</>);

@@ -3,6 +3,7 @@ import { splitScreenParts, SPLIT_SCREEN_SHADER } from '../timeline/split-screen'
 import { karaokeLit } from '../timeline/karaoke';
 import { CHOKE_HIGH, CHOKE_LOW, CHOKE_REACH, matchGain, WRAP_BLUR, WRAP_EDGE, WRAP_GAIN } from '../timeline/composite';
 import { dividerFor, splitAt } from '../timeline/compare';
+import { cracked, mesh, POSE, poses, SHARD, table, type Mesh } from '../timeline/shatter.ts';
 import { dipColour, animatedLook, cardCorners, CROSS_BLUR, dipWeights, LETTER_PRESETS, MOVING, MOVING_KINDS, type TransitionKind, letterLooks, LOOKS, MAX_LETTERS, PICTURE_REST, REST, STREAK_TAPS, TRICK_COPIES, WHIP_BLUR, type Look } from '../timeline/animation';
 import { keyChroma, keyKind, toHex } from '../timeline/chroma';
 import { valueAt } from '../timeline/evaluate';
@@ -61,6 +62,48 @@ const VERTEX = `#version 300 es
 in vec2 p; out vec2 uv; uniform vec4 box; uniform float turn; uniform vec2 frame;
 void main(){ uv=p; vec2 d=(p-.5)*box.zw*frame; float c=cos(turn), s=sin(turn);
   vec2 pos=box.xy+vec2(d.x*c-d.y*s, d.x*s+d.y*c)/frame; gl_Position=vec4(pos.x*2.-1.,1.-pos.y*2.,0,1); }`;
+/**
+ * Shards of glass (timeline/shatter.ts), as native/gpu_render.swift draws them: each a flat polygon of the picture posed
+ * in perspective, its corners and its pose read from two small tables. A title's shards move with the title's own frame
+ * (box, turn) and stop at its edge, as the export's do.
+ */
+const SHATTER_VERTEX = `#version 300 es
+precision highp float; uniform highp sampler2D shards, poses; uniform vec2 frame; uniform vec4 box; uniform float turn;
+out vec2 at; out vec3 seen; flat out int row;
+void main(){
+  vec4 one = texelFetch(poses, ivec2(0, gl_InstanceID), 0), two = texelFetch(poses, ivec2(1, gl_InstanceID), 0), three = texelFetch(poses, ivec2(2, gl_InstanceID), 0);
+  int shard = int(one.x), last = int(texelFetch(shards, ivec2(0, shard), 0).x) - 1, corner = gl_VertexID % 3;
+  int n = corner == 0 ? 0 : min(gl_VertexID / 3 + corner, last);
+  vec4 pair = texelFetch(shards, ivec2(1 + n / 2, shard), 0);
+  at = n % 2 == 0 ? pair.xy : pair.zw; row = gl_InstanceID;
+  vec3 p = vec3(at, 1.);
+  seen = vec3(dot(one.yzw, p), dot(two.xyz, p), dot(vec3(two.w, three.xy), p));
+  vec2 d = (seen.xy - .5 * frame * seen.z) * box.zw; float c = cos(turn), s = sin(turn);
+  vec2 pos = box.xy * seen.z + vec2(d.x * c - d.y * s, d.x * s + d.y * c) / frame;
+  gl_Position = vec4(2. * pos.x - seen.z, seen.z - 2. * pos.y, 0., seen.z);
+}`;
+const SHATTER_FRAGMENT = `#version 300 es
+precision highp float; precision highp int; in vec2 at; in vec3 seen; flat in int row; out vec4 color;
+uniform highp sampler2D shards, poses; uniform sampler2D tex, onWhite; uniform vec2 frame, hit; uniform float cracked, opacity; uniform int title;
+vec2 corner(int shard, int n){ vec4 pair = texelFetch(shards, ivec2(1 + n / 2, shard), 0); return n % 2 == 0 ? pair.xy : pair.zw; }
+void main(){
+  vec4 three = texelFetch(poses, ivec2(2, row), 0), four = texelFetch(poses, ivec2(3, row), 0);
+  int shard = int(texelFetch(poses, ivec2(0, row), 0).x), corners = int(texelFetch(shards, ivec2(0, shard), 0).x);
+  float inside = 1e9; vec2 a = corner(shard, corners - 1);
+  for (int n = 0; n < corners; n++) { vec2 b = corner(shard, n), e = b - a; inside = min(inside, (e.x * (at.y - a.y) - e.y * (at.x - a.x)) / max(length(e), 1e-6)); a = b; }
+  float slope = max(length(vec2(dFdx(inside), dFdy(inside))), 1e-6);
+  vec2 there = seen.xy / seen.z;
+  if (there.x < 0. || there.y < 0. || there.x > frame.x || there.y > frame.y) discard;
+  float unit = max(frame.x, frame.y) / 1920.;
+  bool loose = four.y > .5;
+  float cover = loose ? clamp(inside / slope, 0., 1.) : 1.;
+  float reach = loose ? 1. : 1. - clamp((distance(at, hit) - cracked) / (40. * unit) + .5, 0., 1.);
+  vec2 uv = at / frame; vec4 c;
+  if (title == 1) { c = texture(tex, uv); c.rgb *= c.a; }
+  else { uv.y = 1. - uv.y; c.rgb = texture(tex, uv).rgb; c.a = clamp(1. - dot(texture(onWhite, uv).rgb - c.rgb, vec3(1. / 3.)), 0., 1.); }
+  float deep = inside / unit, glow = ((title == 1 ? .4 : .7) * (1. - smoothstep(.5, 1.6, deep)) + .1 * clamp(1. - deep / 9., 0., 1.)) * reach * four.z + three.w;
+  color = vec4(clamp(c.rgb * three.z + glow * vec3(.92, .97, 1.) * c.a, vec3(0.), vec3(c.a)), c.a) * cover * four.x * opacity;
+}`;
 /** The cinematic finish over the whole frame. Matches finish_service.py: the same grade, glow, vignette, grain and bars. */
 const FINISH_VERTEX = `#version 300 es
 in vec2 p; void main(){ gl_Position = vec4(p * 2. - 1., 0., 1.); }`;
@@ -227,6 +270,10 @@ vec2 inScaled(vec2 at, float s) {
 void main() {
   vec2 at = vec2(gl_FragCoord.x, viewport.y - gl_FragCoord.y) * frame / viewport - .5;
   if (kind == 0) { color = vec4(texture(under, gl_FragCoord.xy / viewport).rgb, 1.); return; }
+  if (kind == 16) {  // Shatter: the new picture behind the glass, a little large and dim until the glass is gone (behind in shatter.ts).
+    float e = smoothstep(.1, 1., q); vec4 c = B((at + .5 - frame / 2.) / (1.07 - .07 * e) + frame / 2. - .5);
+    color = vec4(c.rgb * (.6 + .4 * e), c.a); return;
+  }
   if(kind==14){color=splitPicture(at);return;}
   if(kind==15){color=splitScreen(at);return;}
   if(kind==13){
@@ -658,6 +705,9 @@ export class PlaybackEngine {
   private movingProgram!: WebGLProgram;
   private movingUniforms: Record<string, WebGLUniformLocation | null> = {};
   private movingTextures: WebGLTexture[] = [];
+  private shatterProgram!: WebGLProgram;
+  private shatterUniforms: Record<string, WebGLUniformLocation | null> = {};
+  private shatterTables: { shards: WebGLTexture; poses: WebGLTexture; of: Mesh | null } | null = null;
   private titleUniforms: Record<string, WebGLUniformLocation | null> = {};
   private timeline: Timeline | null = null;
   private sources: (mediaId: number, clip?: Clip) => PlaybackSource | undefined = () => undefined;
@@ -709,6 +759,12 @@ export class PlaybackEngine {
     gl.linkProgram(moving);
     this.movingProgram = moving;
     for (const name of ['a0', 'a1', 'b0', 'b1', 'under', 'frame', 'viewport', 'kind', 'q', 'cardA', 'cardB', 'splitRect', 'splitMove', 'splitShadow', 'screenA', 'screenB', 'screenMoves']) this.movingUniforms[name] = gl.getUniformLocation(moving, name);
+    const breaking = gl.createProgram()!;
+    gl.attachShader(breaking, shader(gl.VERTEX_SHADER, SHATTER_VERTEX));
+    gl.attachShader(breaking, shader(gl.FRAGMENT_SHADER, SHATTER_FRAGMENT));
+    gl.linkProgram(breaking);
+    this.shatterProgram = breaking;
+    for (const name of ['shards', 'poses', 'frame', 'box', 'turn', 'tex', 'onWhite', 'hit', 'cracked', 'opacity', 'title']) this.shatterUniforms[name] = gl.getUniformLocation(breaking, name);
     const shutter = gl.createProgram()!;
     gl.attachShader(shutter, shader(gl.VERTEX_SHADER, FINISH_VERTEX));
     gl.attachShader(shutter, shader(gl.FRAGMENT_SHADER, SHUTTER_FRAGMENT));
@@ -1080,6 +1136,33 @@ export class PlaybackEngine {
     gl.uniform1i(uniforms.mirrorMode, 0); gl.uniform1f(uniforms.zoomReach, 0); gl.uniform1f(uniforms.tiltBlur, 0); gl.uniform1f(uniforms.tiltSat, 0); gl.uniform1i(uniforms.toneMode, 0);
   }
 
+  /** The shards of a picture `q` of the way through breaking: a title's own texture, or a clip kept on black and on white. */
+  private drawShards(made: Mesh, q: number, picture: { unit: number; onWhite?: number }, place: { box: [number, number, number, number]; turn: number; opacity: number }) {
+    const { gl } = this; const u = this.shatterUniforms;
+    gl.activeTexture(gl.TEXTURE8);  // Before the tables are made: making one binds it, and unit 0 holds the words' picture.
+    if (!this.shatterTables) {
+      const [shards, poses] = [this.newTexture(), this.newTexture()];
+      for (const texture of [shards, poses]) {
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      }
+      this.shatterTables = { shards, poses, of: null };
+    }
+    const kept = this.shatterTables, rows = poses(made, q), count = rows.length / POSE;
+    gl.bindTexture(gl.TEXTURE_2D, kept.shards);
+    if (kept.of !== made) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, SHARD / 4, made.shards.length, 0, gl.RGBA, gl.FLOAT, table(made)); kept.of = made; }
+    gl.activeTexture(gl.TEXTURE9); gl.bindTexture(gl.TEXTURE_2D, kept.poses);
+    if (count) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, POSE / 4, count, 0, gl.RGBA, gl.FLOAT, rows);
+    gl.activeTexture(gl.TEXTURE0);
+    if (!count) return;
+    gl.useProgram(this.shatterProgram);
+    gl.uniform1i(u.shards, 8); gl.uniform1i(u.poses, 9); gl.uniform1i(u.tex, picture.unit); gl.uniform1i(u.onWhite, picture.onWhite ?? picture.unit);
+    gl.uniform2f(u.frame, made.width, made.height); gl.uniform2f(u.hit, ...made.at); gl.uniform1f(u.cracked, cracked(made, q));
+    gl.uniform4f(u.box, ...place.box); gl.uniform1f(u.turn, place.turn); gl.uniform1f(u.opacity, place.opacity); gl.uniform1i(u.title, made.title ? 1 : 0);
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, 18, count);
+    gl.useProgram(this.main);
+  }
+
   /**
    * A transition that moves pixels (TRANSITION_FRAGMENT; moving_transitions.py in the export). What is under the layer is
    * kept; each clip is drawn alone on black and on white, so its colour and see-through are both known; then the frame is
@@ -1136,6 +1219,7 @@ export class PlaybackEngine {
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.uniform1i(u.kind, MOVING_KINDS.indexOf(kind) + 1);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    if (kind === 'shatter') this.drawShards(mesh(this.timeline!.format.width, this.timeline!.format.height), p, { unit: 3, onWhite: 4 }, { box: [0.5, 0.5, 1, 1], turn: 0, opacity: 1 });
     gl.useProgram(this.main);
   }
 
@@ -1301,11 +1385,11 @@ export class PlaybackEngine {
     const { width, height } = this.timeline!.format;
     // The title's own move first, then its animation moves that whole frame, as the export's pose() does.
     const transform = item.transform ?? REST_TRANSFORM;
-    const enterMagic = item.enter && (item.enter.preset === 'particle-form' || item.enter.preset === 'magic-form' || item.enter.preset === 'write-on' || item.enter.preset === 'dust') && local < item.enter.duration;
-    const exitMagic = item.exit && (item.exit.preset === 'particle-form' || item.exit.preset === 'magic-vanish' || item.exit.preset === 'dust') && local > item.length - item.exit.duration;
+    const enterMagic = item.enter && (item.enter.preset === 'particle-form' || item.enter.preset === 'magic-form' || item.enter.preset === 'write-on' || item.enter.preset === 'dust' || item.enter.preset === 'shatter') && local < item.enter.duration;
+    const exitMagic = item.exit && (item.exit.preset === 'particle-form' || item.exit.preset === 'magic-vanish' || item.exit.preset === 'dust' || item.exit.preset === 'shatter') && local > item.length - item.exit.duration;
     const magic = enterMagic ? item.enter! : exitMagic ? item.exit! : null;
     const magicProgress = enterMagic ? Math.min(1, local / magic!.duration) : exitMagic ? Math.min(1, (item.length - local) / magic!.duration) : 1;
-    gl.uniform1i(uniforms.titleParticle, magic ? (magic.preset === 'particle-form' ? 1 : magic.preset === 'write-on' ? 3 : magic.preset === 'dust' ? 4 : 2) : 0);
+    gl.uniform1i(uniforms.titleParticle, magic ? (magic.preset === 'particle-form' ? 1 : magic.preset === 'write-on' ? 3 : magic.preset === 'dust' ? 4 : magic.preset === 'shatter' ? 5 : 2) : 0);
     gl.uniform2f(uniforms.dustFrame, width * 1920 / Math.max(width, height), height * 1920 / Math.max(width, height));
     gl.uniform1f(uniforms.titleParticleProgress, magicProgress);
     const size = valueAt(transform, 'scale', at) * look.scale;
@@ -1321,7 +1405,11 @@ export class PlaybackEngine {
     gl.uniform2f(uniforms.blurAspect, height / width, 1);
     gl.uniform1i(uniforms.rotation, 0);
     gl.uniform2f(uniforms.flip, 0, 0); gl.uniform4f(uniforms.cropBox, 0, 0, 1, 1);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    if (magic?.preset === 'shatter' && magicProgress < 0.999) {
+      this.drawShards(mesh(width, height, item.position), 1 - magicProgress, { unit: 0 }, {
+        box: [0.5 + look.dx + (valueAt(transform, 'x', at) - 0.5) * look.scale, 0.5 + look.dy + (ty - 0.5) * look.scale, size, size],
+        turn: (valueAt(transform, 'rotation', at) * Math.PI) / 180, opacity: seenLook.opacity * Math.max(0, Math.min(1, valueAt(transform, 'opacity', local))) });
+    } else gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.uniform1i(uniforms.titleParticle, 0);
     if (item.knockout) {
       // Video inside the words: the card's colour fills the frame beyond its edges too, wherever the title is moved or

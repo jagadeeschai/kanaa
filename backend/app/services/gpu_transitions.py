@@ -9,6 +9,7 @@ per frame as numbers for the engine:
   when they are not a rectangle), the columns and rows it may show in [x0, x1, y0, y1], and a paper tint (the page
   turn's back: value · show + add). All in frame pixels from the top left, with ffmpeg's own integer steps (overlay's
   truncated positions, scale's even sizes) so the pieces land on the same pixels.
+- `shatter`: the shards and where each is (shatter.plan), drawn in 3D over the new clip.
 - zoom, circle open and close and ripple are drawn per pixel by kernels with xfade's and displace's own maths;
   `shape` carries what they need.
 
@@ -17,13 +18,15 @@ Frame k of n is q = k/n through the transition, xfade's progress p = 1 − q (1 
 from __future__ import annotations
 
 import math
+from pathlib import Path
 
+from app.services import shatter
 from app.services.moving_transitions import (DOOR_BACK, MOSAIC_COLS, MOSAIC_ROWS, MOSAIC_STAGGER, MOSAIC_STEP, PAPER, PAPER_SHOW,
                                              PUZZLE_COLS, PUZZLE_ROWS, PUZZLE_STAGGER, RIPPLE_AMP, RIPPLE_SPEED, RIPPLE_WAVES,
                                              SPIN_TURNS, card_corners)
 
 KINDS = ('wipe', 'slide', 'zoom', 'circle-open', 'circle-close', 'spin-in', 'spin-out', 'doorway', 'puzzle-left', 'puzzle-right',
-         'mosaic', 'ripple', 'cube', 'swap', 'page-curl-left', 'page-curl-right')
+         'mosaic', 'ripple', 'cube', 'swap', 'page-curl-left', 'page-curl-right', 'shatter')
 KERNELS = ('zoom', 'circle-open', 'circle-close', 'ripple')
 OLD, NEW = 0, 1
 
@@ -175,7 +178,7 @@ def _page(f: _Frame, q: float, from_right: bool) -> None:
             op[13], op[14] = W - x1, W - x0
 
 
-def plan(transition, frames: int, width: int, height: int) -> dict:
+def plan(transition, frames: int, width: int, height: int, folder: Path | None = None) -> dict:
     """The engine's plan for a moving transition: per-frame `ops`, or the `shape` its kernel needs."""
     kind = transition.kind
     direction = transition.direction or 'left'
@@ -184,6 +187,8 @@ def plan(transition, frames: int, width: int, height: int) -> dict:
         if kind == 'ripple':
             out['shape'] = [RIPPLE_AMP * height, RIPPLE_WAVES, RIPPLE_SPEED, math.hypot(width / 2, height / 2)]
         return out
+    if kind == 'shatter':
+        return {'shatter': shatter.plan(shatter.mesh(width, height), [k / frames for k in range(frames)], folder)} if folder else out
     ops = []
     for k in range(frames):
         q = k / frames
