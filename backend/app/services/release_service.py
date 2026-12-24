@@ -220,18 +220,21 @@ def finished_export(project_id: int, timeline: dict) -> dict | None:
 
 
 def make(api, project_id: int, timeline: dict, *, title: str, pieces: set[str], shorts: list[tuple[float, float]], plain: dict, summary: dict | None,
-         say: Callable[[str, int], None], should_cancel: Callable[[], bool], root: Path | None = None, started: Callable[[Path], None] = lambda folder: None) -> dict:
+         say: Callable[[str, int], None], should_cancel: Callable[[], bool], root: Path | None = None, landed: Callable[[Path, list[str]], None] = lambda folder, files: None) -> dict:
     """`plain`: the words the project itself gives (a post in ta and en, credits, captions). `summary`: what the AI may
-    read to write better ones; none when it was not asked."""
+    read to write better ones; none when it was not asked. `landed` hears of each file, so a stopped pack can still be shown."""
     from kanaa_mcp import clear_words, tall_version
     root = root or Path.home() / 'Downloads'
     root.mkdir(parents=True, exist_ok=True)
     folder = save_copy_service.free_name(root, folder_name(title) + ' – release')
     folder.mkdir()
-    started(folder)
     made: list[str] = []
     problems: list[dict[str, str]] = []
     total, done = sum(WEIGHT[piece] for piece in pieces), 0.0
+
+    def add(name: str) -> None:
+        made.append(name)
+        landed(folder, list(made))
 
     def step(piece: str, phase: str, share: float) -> None:
         say(phase, min(99, int(100 * (done + WEIGHT[piece] * share) / total)))
@@ -253,7 +256,7 @@ def make(api, project_id: int, timeline: dict, *, title: str, pieces: set[str], 
             return dict(conn.execute('SELECT * FROM photos WHERE id=?', (status['output_photo_id'],)).fetchone())
 
     def keep(media: dict, filename: str) -> None:
-        made.append(save_copy_service.save_copy(Path(media['absolute_path']), filename, folder).name)
+        add(save_copy_service.save_copy(Path(media['absolute_path']), filename, folder).name)
         shelf_service.mark_downloaded(media['id'])
 
     def attempt(piece: str, work: Callable[[], None]) -> None:
@@ -278,7 +281,7 @@ def make(api, project_id: int, timeline: dict, *, title: str, pieces: set[str], 
             step('thumbnails', 'Drawing the thumbnails', number / (len(chosen) + 1))
             name = f'Thumbnail {number}.jpg'
             draw_thumbnail(thumbnail(photo, found, title, song_colour(timeline)), folder / name, should_cancel)
-            made.append(name)
+            add(name)
 
     def words() -> None:
         written: dict[str, dict] = {}
@@ -290,11 +293,11 @@ def make(api, project_id: int, timeline: dict, *, title: str, pieces: set[str], 
                 problems.append({'piece': 'ai', 'why': str(problem).removeprefix('Kanaa said: ')})
                 break
         (folder / 'Post words.txt').write_text(words_file(title, plain, written), encoding='utf-8')
-        made.append('Post words.txt')
+        add('Post words.txt')
         for track in plain.get('captions') or []:
             name = save_copy_service.safe_name(f"Captions - {'Tamil' if track['language'] == 'ta' else 'English'}.srt")
             (folder / name).write_text(track['srt'], encoding='utf-8')
-            made.append(name)
+            add(name)
 
     def wide() -> None:
         step('wide', 'Making the wide video', 0)
@@ -338,9 +341,14 @@ def make(api, project_id: int, timeline: dict, *, title: str, pieces: set[str], 
 
     # The quick ones first: they are in the folder while the videos are made.
     for piece, work in (('thumbnails', thumbnails), ('words', words), ('wide', wide), ('tall', tall), ('shorts', short_pieces)):
-        if should_cancel():
-            raise JobCancelled()
-        attempt(piece, work)
+        try:
+            if should_cancel():
+                raise JobCancelled()
+            attempt(piece, work)
+        except JobCancelled:
+            if not any(folder.iterdir()):
+                folder.rmdir()
+            raise
     if not made:
         folder.rmdir()
         raise ValueError(problems[0]['why'] if problems else 'Nothing was made.')

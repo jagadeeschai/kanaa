@@ -9,3 +9,4 @@
 .release-pieces b{display:block;font-size:14px;line-height:20px;font-weight:600}.release-pieces small{display:block;font-size:12.5px;line-height:18px;opacity:.72}.release-pieces .release-ai{margin-left:29px}
 .release-pack .tall-problem small{display:block;font-size:12.5px;line-height:18px;opacity:.85}
 .release-ready{bottom:74px}
+@media (max-height:760px){.release-shapes{display:none}.studio-dialog.release-pack{padding-block:20px}}

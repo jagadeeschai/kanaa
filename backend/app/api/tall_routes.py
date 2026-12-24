@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import ValidationError
 
 from app.api.timeline_routes import project_for
+from app.services import release_service
 from app.services.job_service import JobCancelled, update_job
 from app.services.render_queue_service import enqueue_render
 from app.services.timeline_schema import Timeline
@@ -39,6 +40,7 @@ def make_tall_version(identifier: int, request: Request, body: dict | None = Non
             update_job(job_id, phase=phase, progress=percent)
         with httpx.Client(base_url=base, timeout=600) as http:
             made = tall_version.create(mcp.KanaaApi(http), identifier, timeline, say)
+        release_service.remember(identifier, release_service.digest(timeline), made['project_id'])  # A release pack uses this one.
         return {'progress': 100, 'phase': 'Ready to review', **made}
 
     job_id = enqueue_render('tall_version', f"Tall version: {row['name']}", run, total=100)

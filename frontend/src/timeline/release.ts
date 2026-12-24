@@ -21,7 +21,9 @@ export function shortStretches(timeline: Timeline): Stretch[] {
     if (chosen.length < MOST_SHORTS && range[1] - range[0] >= SHORT_LEAST - 0.01 && chosen.every((each) => range[1] <= each.range[0] || range[0] >= each.range[1])) chosen.push({ range, chorus });
   };
   const choruses = chorusSections(timeline);
-  if (choruses.length) add(shortRange(choruses, total), true);
+  // The longest: a line sung again on its own, over the opening credits, counts as a chorus too.
+  const best = choruses.reduce((one, other) => (one && one[1] - one[0] >= other[1] - other[0] - 0.5 ? one : other), choruses[0]);
+  if (best) add(shortRange([best], total), true);
   const from = (first: number) => {
     const start = Math.max(0, first - SHORT_LEAD);
     // It stops before a stretch already chosen, never in the middle of a line.
@@ -45,15 +47,15 @@ export function songName(projectName: string, timeline: Timeline): string {
 
 /** Words to post in Tamil and in English, from the project alone. */
 export function postWords(song: string, timeline: Timeline): ReleaseWords {
-  const lines = lyricLines(timeline).filter((line, index, all) => all.findIndex((other) => other.text === line.text) === index).slice(0, 4);
-  const flat = (text: string) => text.replace(/\s*\n\s*/g, ' ').trim();
+  const flat = (text: string) => text.replace(/\s+/g, ' ').trim(), bare = (text: string) => flat(text.replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' '));
+  const lines = lyricLines(timeline).filter((line, index, all) => all.findIndex((other) => bare(other.text) === bare(line.text)) === index).slice(0, 4);
   const own = lines.map((line) => flat(line.text)), english = lines.map((line) => flat(line.subtitle ?? '')).filter((text) => text && !TAMIL.test(text));
   const tamil = own.some((text) => TAMIL.test(text));
   const tag = `#${song.replace(/[^\p{L}\p{M}\p{N}]/gu, '')}`;
   return {
     ta: { title: `${song} | ${tamil ? 'தமிழ் பாடல் வரிகள்' : 'பாடல் வரிகள்'}`, description: [`“${song}” பாடல், வரிகளுடன்.`, own.join('\n')].filter(Boolean).join('\n\n'), hashtags: [tag, ...(tamil ? ['#தமிழ்பாடல்', '#தமிழ்'] : []), '#பாடல்வரிகள்'] },
     en: { title: `${song} | ${tamil ? 'Tamil Lyric Video' : 'Lyric Video'}`, description: [`“${song}”, a ${tamil ? 'Tamil song' : 'song'} with its lyrics.`, (english.length ? english : own).join('\n')].filter(Boolean).join('\n\n'), hashtags: [tag, ...(tamil ? ['#TamilSong', '#TamilLyrics'] : []), '#LyricVideo'] },
-    credits: credits(timeline), captions: lyricCaptions(timeline).map(({ language, srt }) => ({ language, srt })),
+    credits: credits(timeline), captions: lyricCaptions(timeline, lyricLines(timeline)).map(({ language, srt }) => ({ language, srt })),
   };
 }
 

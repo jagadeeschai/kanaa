@@ -75,7 +75,7 @@ def make_release(identifier: int, data: ReleaseRequest, request: Request):
             update_job(job_id, phase=phase, progress=percent)
         with httpx.Client(base_url=base, timeout=600) as http:
             made = release_service.make(mcp.KanaaApi(http), identifier, recipe, title=title, pieces=pieces, shorts=data.shorts, plain=data.words.model_dump(), summary=data.summary, say=say, should_cancel=should_cancel,
-                                        started=lambda folder: update_job(job_id, folder=str(folder), folder_name=folder.name))
+                                        landed=lambda folder, files: update_job(job_id, folder=str(folder), folder_name=folder.name, files=files))
         return {'progress': 100, 'phase': 'Ready', **made}
 
     job_id = enqueue_render('release_pack', f'Release pack: {title}', run, total=100)

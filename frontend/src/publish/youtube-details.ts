@@ -26,12 +26,12 @@ function stamp(seconds: number): string {
 export function toSrt(lines: { start: number; end: number; text: string }[]): string {
   return lines.map((line, index) => {
     const end = Math.min(line.end, lines[index + 1]?.start ?? Infinity);
-    return `${index + 1}\n${stamp(line.start)} --> ${stamp(Math.max(end, line.start + 0.1))}\n${line.text.trim().replace(/\n{2,}/g, '\n')}\n`;
+    return `${index + 1}\n${stamp(line.start)} --> ${stamp(Math.max(end, line.start + 0.1))}\n${line.text.trim().replace(/[ \t]*\n\s*/g, '\n')}\n`;
   }).join('\n');
 }
 
-export function lyricCaptions(timeline: Timeline): CaptionTrack[] {
-  const lines = sung(timeline);
+/** `lines`: the lyrics, when the caller has found them another way (lines that do not light up as sung). */
+export function lyricCaptions(timeline: Timeline, lines = sung(timeline)): CaptionTrack[] {
   if (!lines.length) return [];
   const own = lines.map((item) => ({ start: item.start, end: item.start + item.length, text: item.text }));
   const tamil = own.some((line) => TAMIL.test(line.text));
