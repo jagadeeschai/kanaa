@@ -76,7 +76,7 @@ describe('Song to video', () => {
     render(<SongVideoHost onOpen={vi.fn()}/>);
     await toPictures();
     fireEvent.click(screen.getByLabelText(/AI pictures/));
-    expect(screen.getByText(/AI pictures need a key first/)).toBeTruthy();
+    expect(screen.getByText('AI pictures are not set up')).toBeTruthy();
     expect((screen.getByRole('button', { name: /^Make/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

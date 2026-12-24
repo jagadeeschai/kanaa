@@ -26,6 +26,9 @@ export function useFocusTrap(ref: RefObject<HTMLElement>, active: boolean) {
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Tab') return;
+      // A window opened over this one holds the focus now; its own trap looks after it.
+      const holder = document.activeElement?.closest('[aria-modal="true"]');
+      if (holder && holder !== container && !container.contains(holder)) return;
       const els = getFocusable();
       if (els.length === 0) return;
       const first = els[0];

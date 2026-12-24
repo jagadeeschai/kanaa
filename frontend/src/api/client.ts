@@ -40,6 +40,8 @@ export const deleteProject = (id: number) => requestJson(`/api/projects/${id}`, 
 
 export type AISettings = { configured: boolean; base_url: string; model: string; text_model: string; text_configured: boolean; vision_model?: string; vision_configured?: boolean; local: boolean; key_source: 'environment' | 'local' | null };
 export const getAISettings = () => requestJson<AISettings>('/api/ai-settings');
+/** Asks the saved provider which models it has: free, and proof that the address and key work. */
+export const checkAISettings = () => requestJson<{ models: string[]; listed: boolean }>('/api/ai-settings/check', { method: 'POST' });
 export const saveAISettings = (data: { api_key?: string; base_url: string; model: string; text_model?: string; vision_model?: string; clear_key?: boolean }) => requestJson<AISettings>('/api/ai-settings', { method: 'PUT', body: JSON.stringify(data) });
 export type ImageScene = { id: number; position: number; lyric: string; prompt: string; start: number | null; end: number | null; status: 'draft' | 'queued' | 'running' | 'done' | 'failed' | 'cancelled'; media_id: number | null; error: string | null };
 export type ImageBatch = { id: string; project_id: number; lyrics: string; style: string; brief: string; canvas: 'portrait' | 'square' | 'landscape'; job_id: string | null; active: boolean; scenes: ImageScene[] };

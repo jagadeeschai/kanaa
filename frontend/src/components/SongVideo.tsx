@@ -10,6 +10,7 @@ import { cancelRenderJob, getAISettings, getJobStatus, listMediaFolders, listPho
 import { t } from '../i18n';
 import { fillScenes, picturesWanted, readSongLyrics, scenesToPlan, songTitle, toMake, trust, type Heard, type Plan, type Rest } from '../timeline/song-video';
 import type { Photo } from '../types/photo';
+import { openAISettings, useAISettingsSaved } from './AISettings';
 import Dialog from './Dialog';
 import KanaaSelect from './KanaaSelect';
 import { rememberedBuild } from './LyricBuildOptions';
@@ -91,6 +92,7 @@ export function SongVideoHost({ onOpen }: { onOpen: (project: Project) => void }
   const plan = useRef<{ key: string; plan: Plan } | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
+  useAISettingsSaved(setSettings);
 
   useEffect(() => {
     const show = () => {
@@ -227,7 +229,7 @@ export function SongVideoHost({ onOpen }: { onOpen: (project: Project) => void }
         <Choice label="Who is in them?" options={WHO} value={who} onChange={setWho} className="chips"/>
         <Choice label="Where are they?" options={WHERE} value={where} onChange={setWhere} className="chips"/>
         {settings?.text_configured && <label className="song-ai"><input type="checkbox" checked={askAI} onChange={(event) => { setAskAI(event.target.checked); localStorage.setItem(AI_KEY, event.target.checked ? 'on' : 'off'); }}/><span><b>{t('Let AI plan the scenes from the words')}</b><small>{t(settings.local ? 'On this Mac.' : 'The words of your song are sent to your AI provider.')}</small></span></label>}
-        {settings && !settings.configured ? <p className="tall-problem">{t('AI pictures need a key first: press the AI settings button at the top of Studio.')}</p>
+        {settings && !settings.configured ? <div className="ai-connect song-connect"><span><b>{t('AI pictures are not set up')}</b><small>{t('They need a service and its key.')}</small></span><button type="button" className="secondary small" onClick={() => openAISettings()}>{t('Set up')}</button></div>
           : !settings?.local && <p className="song-cost"><Sparkles size={16}/><span>{count === 1 ? t('1 picture will be made and paid for on your AI account ({model}).', { model: settings?.model ?? '' }) : t('{count} pictures will be made and paid for on your AI account ({model}).', { count, model: settings?.model ?? '' })}</span></p>}</>}
       {listening?.state === 'failed' && <p role="alert" className="tall-problem">{t(listening.error ?? 'Kanaa could not listen to this song.')}</p>}
       {check}{said}

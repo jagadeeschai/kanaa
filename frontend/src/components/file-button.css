@@ -1,0 +1,11 @@
+/* Choosing a file (FileButton.tsx). */
+.file-button.file-button{position:relative;display:inline-flex;align-items:center;gap:8px;padding:8px 13px;border-radius:9px;background:#8881;box-shadow:inset 0 0 0 1px #8884;color:inherit;font-size:13px;line-height:20px;cursor:pointer;transition:background .15s,box-shadow .15s}
+.file-button:hover{background:#8882}.file-button.off{opacity:.5;cursor:default}
+.file-button input[type=file]{position:absolute;inset:0;width:100%;height:100%;min-width:0;margin:0;padding:0;border:0;opacity:0;cursor:inherit;font-size:0}
+.file-button:focus-within{outline:2px solid #7c5cf0;outline-offset:2px}
+.file-button i{display:grid;place-items:center;flex-shrink:0}.file-button b{font-weight:600}
+.file-button.file-button.wide{display:flex;gap:14px;padding:14px 16px;border-radius:12px}
+.file-button.wide i{width:38px;height:38px;border-radius:10px;background:#7c5cf01f;color:#7c5cf0}
+.file-button.wide span{min-width:0}.file-button.wide b,.file-button small{display:block;overflow-wrap:anywhere}.file-button.wide b{font-size:14px}.file-button small{font-size:12.5px;line-height:18px;font-weight:400;opacity:.72}
+.file-button.over{background:#7c5cf01f;box-shadow:inset 0 0 0 2px #7c5cf0}
+:root[data-theme=dark] .file-button.wide i{color:#a894ff}

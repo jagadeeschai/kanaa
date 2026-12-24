@@ -3,7 +3,8 @@ import { CheckCircle2, ImagePlus, LoaderCircle, Sparkles } from 'lucide-react';
 import { cancelRenderJob, saveImageScenePrompts, generateImageScenes, getAISettings, getImageScenes, getPhoto, photoThumbUrl, planImageScenes, directImageScenes, type AISettings, type ImageBatch } from '../api/client';
 import type { Photo } from '../types/photo';
 import type { LyricCue } from '../utils/lyrics';
-import AISettingsFields from './AISettingsFields';
+import { t } from '../i18n';
+import { openAISettings, useAISettingsSaved } from './AISettings';
 import KanaaSelect from './KanaaSelect';
 
 const sceneWrites = new Map<number, Promise<unknown>>();
@@ -50,6 +51,7 @@ export default function LyricImageGenerator({ projectId, lyrics, cues, canvas, d
   useEffect(() => { const timer = setTimeout(() => { if (!lock.current) void saveDraftRef.current(); }, 650); return () => clearTimeout(timer); }, [draftKey]);
   useEffect(() => () => { if (!lock.current) void saveDraftRef.current(); }, []);
 
+  useAISettingsSaved(setConfig);
   useEffect(() => {
     mounted.current = true; let cancelled = false;
     void (sceneWrites.get(projectId) ?? Promise.resolve()).catch(() => {}).then(() => Promise.allSettled([getAISettings(), getImageScenes(projectId)])).then(([settingsResult, batchResult]) => {
@@ -119,7 +121,7 @@ export default function LyricImageGenerator({ projectId, lyrics, cues, canvas, d
       {batch.active && <><p className="text-xs text-slate-400">You can leave the editor; completed images stay in Media. A submitted request may still be charged when stopped.</p><button type="button" className={button} disabled={busy || disabled} onClick={() => { void cancelRenderJob(batch.job_id!).then(() => getImageScenes(projectId)).then((result) => { if (mounted.current) setBatch(result.batch); }).catch((problem) => setError(problem.message)); }}>Stop generation</button></>}
       {generated.length > 0 && <><button type="button" className="secondary small ai-generate" disabled={working || disabled || !chosen.length} onClick={() => { void useImages(); }}><ImagePlus size={16}/>Use {chosen.length} generated image{chosen.length === 1 ? '' : 's'}</button><p className="text-xs text-slate-400">Replaces the current backgrounds. All generated images stay in Media.</p></>}
     </div>}
-    <details className="ai-connection" open={config !== null && !config.configured}><summary>AI connection {config?.configured ? '· key configured' : '· add an API key'}</summary><AISettingsFields onSaved={setConfig}/></details>
+    {config && <div className="ai-connect"><span><b>{t(config.configured ? 'AI pictures are ready' : 'AI pictures are not set up')}</b>{config.configured && <small data-keep-language>{config.model}</small>}</span><button type="button" className="secondary small" onClick={() => openAISettings()}>{t(config.configured ? 'AI settings' : 'Set up')}</button></div>}
     {error && <p role="alert" className="studio-error">{error}</p>}{notice && <p role="status" className="ai-note">{notice}</p>}
   </div></details>;
 }

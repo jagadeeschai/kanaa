@@ -142,6 +142,23 @@ class Api(unittest.TestCase):
         self.assertNotIn('sk-secret', json.dumps(self.client.get('/api/ai-settings').json()))
         self.assertEqual(self.settings(base_url='https://api.example.com/v1', text_model='').json()['text_configured'], False, 'clearing it turns Ask AI off')
 
+    def test_checking_the_connection_lists_the_models_and_says_what_is_wrong(self):
+        check = lambda: self.client.post('/api/ai-settings/check')
+        self.assertEqual((check().status_code, self.provider.requests), (400, []), 'without a key nothing is asked')
+        self.settings(base_url='https://api.example.com/v1', api_key='sk-secret')
+        listed = httpx.MockTransport(lambda request: self.provider.requests.append(request) or httpx.Response(200, json={'object': 'list', 'data': [{'id': 'paint-2', 'object': 'model'}, {'id': 'chat-1', 'object': 'model'}]}))
+        with patch.object(text_ai_service, 'transport', listed):
+            self.assertEqual(check().json(), {'models': ['chat-1', 'paint-2'], 'listed': True})
+        self.assertEqual((self.provider.requests[0].method, str(self.provider.requests[0].url)), ('GET', 'https://api.example.com/v1/models'))
+        self.provider.status = 401
+        refused = check()
+        self.assertEqual(refused.status_code, 400); self.assertIn('refused the API key', refused.json()['detail']); self.assertNotIn('sk-secret', refused.text)
+        self.provider.status = 404
+        self.assertEqual(check().json(), {'models': [], 'listed': False})
+        self.settings(base_url='http://localhost:9/v1', api_key='')
+        self.provider.status = 200
+        self.assertEqual(check().status_code, 200, 'a service on this Mac needs no key')
+
     def test_plans_go_through_the_openai_library_with_the_key_and_text_model(self):
         self.assertEqual(self.client.post('/api/ai/plan', json={'request': 'x', 'options': OPTIONS}).status_code, 409, 'not connected yet')
         self.settings(base_url='https://api.example.com/v1', api_key='sk-secret', text_model='chat-model')

@@ -29,6 +29,15 @@ def update_settings(data: AISettingsUpdate):
         raise HTTPException(400, str(exc)) from exc
 
 
+@router.post('/ai-settings/check')
+def check_settings():
+    """Asks the saved provider which models it has: proof that the address and key work. Costs nothing."""
+    try:
+        return text_ai_service.models()
+    except (text_ai_service.NotConfigured, ValueError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
 @router.get('/projects/{identifier}/image-scenes')
 def get_scenes(identifier: int):
     try:

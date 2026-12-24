@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Music, Sparkles, X } from 'lucide-react';
+import { FileText, Music, Sparkles, X } from 'lucide-react';
 import { exportProjectTimeline, startDepthMotion } from '../api/client';
 import { exportFormat } from '../timeline/model';
 import { cancelRenderJob, createProject, getSongBeats, getJobStatus, getPhoto, listPhotos, photoImageUrl, photoThumbUrl, photoVideoUrl, saveVideoProject, startLyricSync, startVideoExport, uploadVideoAudio, videoAudioUrl, type Project } from '../api/client';
@@ -8,6 +8,7 @@ import type { JobStatusResponse, Photo } from '../types/photo';
 import { buildLyricTimeline, cuesToLrc, cuesToSrt, hasLyricTimings, plainLyricLines, reconcileLyricCues, validateLyricCues, type LyricCue } from '../utils/lyrics';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { useVideoProject } from '../hooks/useVideoProject';
+import FileButton from './FileButton';
 import ImportArea from './ImportArea';
 import LyricImageGenerator from './LyricImageGenerator';
 import KanaaSelect from './KanaaSelect';
@@ -215,7 +216,7 @@ export default function LyricalVideoCreator({ photo, projectId, projectName, onC
   });
   closeRef.current = close;
   useEffect(() => {
-    const handler = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.stopImmediatePropagation(); closeRef.current(); } };
+    const handler = (event: KeyboardEvent) => { if (event.key === 'Escape' && !document.querySelector('.studio-dialog')) { event.stopImmediatePropagation(); closeRef.current(); } };
     document.addEventListener('keydown', handler);
     return () => document.removeEventListener('keydown', handler);
   }, []);
@@ -466,9 +467,9 @@ export default function LyricalVideoCreator({ photo, projectId, projectName, onC
               </section>
               </>}
               {stage === 'song' && <>
-              <div><label className="mb-2 block text-sm font-medium text-slate-200">1. Upload song<input aria-label="Upload song" type="file" accept="audio/*,video/mp4,.mp3,.wav,.m4a,.flac,.ogg,.aac,.mp4" onChange={(event) => { const file = event.target.files?.[0]; if (file) void upload(file); event.target.value = ''; }} className="mt-2 block w-full text-xs text-slate-400" /></label><p className="text-xs text-slate-400">{song ? song.name : isVideo ? 'Or keep the background video’s audio with imported/manual timings.' : 'Upload a song, or drop one anywhere here, to turn this photo into a lyrical video.'}</p></div>
+              <div><p className="mb-2 text-sm font-medium text-slate-200">{t('1. Song')}</p><FileButton name="Upload song" icon={<Music size={18}/>} chosen={Boolean(song)} label={song ? song.name : t('Choose a song')} about={t(song ? 'Choose another' : isVideo ? 'Or keep the background video’s sound.' : 'Or drop it anywhere here.')} accept="audio/*,video/mp4,.mp3,.wav,.m4a,.flac,.ogg,.aac,.mp4" onFile={(file) => { void upload(file); }}/></div>
               <label className="block text-sm text-slate-200">2. Paste lyrics<textarea aria-label="Song lyrics" value={lyrics} onFocus={() => { if (cues.length) setUndoLyrics({ lyrics, cues }); }} onChange={(event) => { changeLyrics(event.target.value); }} maxLength={30000} rows={5} placeholder="One lyric line per line" className={`${inputClass} mt-2 resize-y`} /></label>
-              <label className="cursor-pointer text-xs text-slate-400">Or import an LRC or SRT file (words with timings)<input aria-label="Import LRC or SRT" type="file" accept=".lrc,.srt,.txt" className="mt-1 block w-full text-xs" onChange={(event) => { const file = event.target.files?.[0]; if (file) void file.text().then((text) => { setLyrics(text); setCues(buildLyricTimeline(text, duration)); setError(null); }).catch((problem) => setError(problem.message)); event.target.value = ''; }} /></label>
+              <div><FileButton name="Import LRC or SRT" icon={<FileText size={15}/>} label={t('Open a lyrics file')} accept=".lrc,.srt,.txt" onFile={(file) => { void file.text().then((text) => { setLyrics(text); setCues(buildLyricTimeline(text, duration)); setError(null); }).catch((problem) => setError(problem.message)); }}/><p className="mt-1 text-xs text-slate-400">{t('An LRC or SRT file brings the words with their timings.')}</p></div>
               <label className="block text-xs text-slate-400">Song language<KanaaSelect aria-label="Song language" value={language} onChange={(event) => setLanguage(event.target.value)} className="mt-1"><option value="">Detect automatically</option><option value="ta">Tamil</option><option value="en">English</option><option value="hi">Hindi</option><option value="te">Telugu</option><option value="ml">Malayalam</option><option value="kn">Kannada</option><option value="es">Spanish</option></KanaaSelect></label>
               {undoLyrics && undoLyrics.cues !== cues && <button onClick={() => { setLyrics(undoLyrics.lyrics); setCues(undoLyrics.cues); setUndoLyrics(null); setNotice('Lyrics and timings restored.'); }} className={buttonClass}>Undo lyric changes</button>}
               <button onClick={() => { void start('sync'); }} disabled={!song || !lyrics.trim()} className="theme-action-brand flex w-full items-center justify-center gap-2 rounded-xl border border-brand-400/30 bg-brand-500/15 px-4 py-3 text-sm text-brand-100"><Sparkles className="h-4 w-4" />Auto-sync lyrics</button>

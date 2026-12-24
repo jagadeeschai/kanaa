@@ -15,3 +15,5 @@
 .everyday-form label { display:grid; min-width:0; gap:5px; font-size:13px; }
 .everyday-form input { min-width:0; width:100%; color:inherit; background:transparent; padding:8px; border:1px solid #9997; border-radius:7px; }
 .everyday-form [role=alert] { color:#db6445; }
+.everyday-source { grid-template-columns:1fr auto; }
+.everyday-source .file-button { align-self:end; min-height:40px; }

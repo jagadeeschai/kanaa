@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { ShoppingBag, Mail, Columns2, Utensils, Disc3, MessageSquareQuote, Trophy, Smartphone, ArrowLeft } from 'lucide-react';
+import { ShoppingBag, Mail, Columns2, Utensils, Disc3, MessageSquareQuote, Trophy, Smartphone, ArrowLeft, Music } from 'lucide-react';
 import { getPhoto, getSongBeats, requestJson, uploadMedia, uploadVideoAudio, type Project } from '../api/client';
 import { BriefError, buildEveryday, looks, seconds, template, templates, type Brief, type TemplateId } from '../timeline/everyday';
 import type { Photo } from '../types/photo';
 import { LANGUAGE, t } from '../i18n';
 import Dialog from './Dialog';
+import FileButton from './FileButton';
 import KanaaSelect from './KanaaSelect';
 import './everyday.css';
 
@@ -67,10 +68,7 @@ function Builder({ initial, media, back, close, created }: { initial: Brief; med
         {id && !photos.some(p => p.id === id) && <option value={id}>{t('Saved media #{id}', { id })}</option>}
         {photos.filter(p => p.media_type === 'image' || (i >= 0 && p.media_type === 'video')).map(p => <option key={p.id} value={p.id}>{p.filename}</option>)}
       </KanaaSelect></label>
-      <label><span>{t('Import')}</span><input type="file" accept={i < 0 ? 'image/*' : 'image/*,video/*'} onChange={e => {
-        const file = e.target.files?.[0];
-        if (file) void run(async () => { const photo = await uploadMedia(file); setPhotos(old => [photo, ...old.filter(p => p.id !== photo.id)]); select(i, photo.id); });
-      }}/></label></div>;
+      <FileButton label={t('Import')} accept={i < 0 ? 'image/*' : 'image/*,video/*'} onFile={file => { void run(async () => { const photo = await uploadMedia(file); setPhotos(old => [photo, ...old.filter(p => p.id !== photo.id)]); select(i, photo.id); }); }}/></div>;
   }
   async function create() {
     const ids = [...new Set([...b.media, b.logo].filter((id): id is number => !!id))];
@@ -100,14 +98,13 @@ function Builder({ initial, media, back, close, created }: { initial: Brief; med
       {b.template === 'before-after' && sliders.map(([key, label]) => <label key={key}><span>{t(label)}</span> <output>{Math.round(b[key] * 100)}%</output>
         <input type="range" min=".15" max=".85" step=".01" value={b[key]} onChange={e => update({ [key]: Number(e.target.value) })}/></label>)}
       {b.template === 'review' && <label><span>{t('Show the result at {seconds} s', { seconds: b.cue })}</span><input type="range" min="2" max="8" step=".1" value={b.cue} onChange={e => update({ cue: Number(e.target.value) })}/></label>}
-      <label><span>{t(b.template === 'song' ? 'Song' : 'Music (optional)')}</span><input type="file" accept="audio/*" onChange={e => {
-        const file = e.target.files?.[0];
-        if (file) void run(async () => {
+      <FileButton label={b.audio?.name ?? t(b.template === 'song' ? 'Song' : 'Music (optional)')} about={t(b.audio ? 'Choose another' : 'Choose a file, or drop it here.')} chosen={Boolean(b.audio)} icon={<Music size={18}/>} accept="audio/*" onFile={file => {
+        void run(async () => {
           const asset = await uploadVideoAudio(file);
           const beats = b.template === 'song' ? await getSongBeats(asset.asset_id).then(r => r.beats).catch(() => []) : [];
           update({ audio: { asset_id: asset.asset_id, duration: asset.duration, name: file.name, beats: beats.filter(t => t >= 5 && t <= 7) } });
         });
-      }}/></label>
+      }}/>
       {b.audio && <button className="secondary small" onClick={() => update({ audio: undefined })}>{t('Remove {name}', { name: b.audio.name })}</button>}
       {b.template === 'song' && b.audio && <small>{b.audio.beats.length ? t('The lyric line comes in on the beat at {seconds} s.', { seconds: b.audio.beats[0].toFixed(2) }) : t('No beat found near 5 s, so the lyric line comes in at 5 s.')}</small>}
       {b.audio && b.audio.duration < length && <small>{t('The music ends at {seconds} s.', { seconds: b.audio.duration.toFixed(1) })}</small>}

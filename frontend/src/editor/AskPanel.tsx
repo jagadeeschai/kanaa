@@ -4,7 +4,7 @@ import { t } from '../i18n';
 import { SubTabs, useSubTab } from './panels/tabs/SubTabs';
 import { Check, Copy, LoaderCircle, Sparkles } from 'lucide-react';
 import { describeVideo, getAISettings, planEdits, type AISettings } from '../api/client';
-import AISettingsFields from '../components/AISettingsFields';
+import { openAISettings, useAISettingsSaved } from '../components/AISettings';
 import { describeCommand, usable, type Options, type Proposed } from '../timeline/commands';
 import type { Timeline } from '../timeline/model';
 
@@ -23,7 +23,6 @@ type Props = {
 
 export default function AskPanel({ timeline, options, project, onApply, onLowerMusic }: Props) {
   const [settings, setSettings] = useState<AISettings | null>(null);
-  const [editing, setEditing] = useState(false);
   const [request, setRequest] = useState('');
   const [part, choose] = useSubTab('ask', ASK_TABS);
   const [busy, setBusy] = useState<'plan' | 'apply' | 'describe' | null>(null);
@@ -36,8 +35,10 @@ export default function AskPanel({ timeline, options, project, onApply, onLowerM
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    getAISettings().then((found) => { setSettings(found); setEditing(!found.text_configured); }).catch((problem) => setError((problem as Error).message));
+    getAISettings().then(setSettings).catch((problem) => setError((problem as Error).message));
   }, []);
+
+  useAISettingsSaved((next) => { setSettings(next); setError(''); });
 
   const ask = async (text = request) => {
     if (!text.trim()) return;
@@ -69,13 +70,9 @@ export default function AskPanel({ timeline, options, project, onApply, onLowerM
 
   return <section className="ed-add ed-ask" aria-label="Ask AI">
     {onLowerMusic && <button className="ed-button wide" onClick={onLowerMusic}><Sparkles size={14}/>{t('Lower music here')}</button>}
-    {settings && !editing && <div className="ed-add-row"><span>AI: <b>{settings.text_model}</b> {settings.local ? '· on this Mac' : '· cloud'}</span><button className="ed-button" onClick={() => setEditing(true)}>AI settings</button></div>}
-    {editing && <div className="ed-ask-connect" role="group" aria-label="AI settings">
-      <h3 className="ed-sub">AI settings</h3>
-      <p className="ed-tip">Uses the image-generation connection; pick a text (chat) model in AI settings.</p>
-      <AISettingsFields onSaved={(next) => { setSettings(next); setEditing(!next.text_configured); if (!next.text_configured) setError('Add a text model, and an API key for a cloud provider.'); else setError(''); }}/>
-    </div>}
-    {settings?.text_configured && !editing && <>
+    {settings?.text_configured && <div className="ed-add-row"><span>AI: <b>{settings.text_model}</b> {settings.local ? '· on this Mac' : '· cloud'}</span><button className="ed-button" onClick={() => openAISettings()}>AI settings</button></div>}
+    {settings && !settings.text_configured && <div className="ai-connect"><span><b>{t('Ask AI is not set up')}</b><small>{t(settings.configured ? 'Your service is connected. Choose its model for Ask AI.' : 'Connect a service, or use a model on this Mac.')}</small></span><button className="ed-button" onClick={() => openAISettings()}>{t('Set up')}</button></div>}
+    {settings?.text_configured && <>
       <SubTabs label="Ask AI tools" tabs={ASK_TABS} part={part} onChoose={choose}/>
       {part === 'ask' && <>
       <InfoLine>{t('Say what you want in English or Tamil. Kanaa suggests edits; nothing changes until you apply them, and ⌘Z undoes.')}</InfoLine>

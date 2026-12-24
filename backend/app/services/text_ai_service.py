@@ -72,6 +72,22 @@ def explain(exc: Exception, model: str) -> str:
     return f'The AI provider could not answer: {str(exc)[:200]}'
 
 
+def models() -> dict:
+    """The names of the models the provider offers, which also shows whether its address and key work. Free: nothing is
+    made and nothing of the person's is sent. `listed` is False for a provider that answers but keeps no list."""
+    config = ai_settings_service.read_settings()
+    if not config['api_key'] and not ai_settings_service.is_local(config['base_url']):
+        raise NotConfigured('Add an API key first.')
+    connection, _ = client(require_text=False)
+    try:
+        found = connection.with_options(timeout=15, max_retries=0).models.list()
+    except openai.NotFoundError:
+        return {'models': [], 'listed': False}
+    except openai.OpenAIError as exc:
+        raise ValueError(explain(exc, '')) from exc
+    return {'models': sorted({str(each.id)[:120] for each in (found.data or []) if each.id})[:500], 'listed': True}
+
+
 def ask_json(system: str, user: str) -> Any:
     """One chat turn that must answer with a JSON object."""
     connection, model = client()
