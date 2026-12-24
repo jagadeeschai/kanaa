@@ -6,9 +6,9 @@
  */
 import type { LookName, TransitionKind } from './animation.ts';
 import { shiftKeys } from './keyframes.ts';
-import { livingChoice, livingSource, NO_LOOKS, removeLiving, type LivingChoice } from './living.ts';
+import { livingChoice, livingSource, NO_LOOKS, removeLiving, weatherOf, type LivingChoice } from './living.ts';
 import { HANDLE } from './living-all.ts';
-import { clipLength, fillScale, findClip, fittedSize, mainLayer, markOwn, MAX_PHOTO_SECONDS, updateClip, type Clip, type LivingMove, type SourceFacts, type Timeline, type VideoLayer } from './model.ts';
+import { clipLength, fillScale, findClip, fittedSize, mainLayer, markOwn, MAX_PHOTO_SECONDS, updateClip, type Clip, type LivingMove, type LivingWeather, type SourceFacts, type Timeline, type VideoLayer } from './model.ts';
 import { isSongVideo, replaceClips, type ReplaceResult } from './songSafe.ts';
 
 const round = (value: number) => Math.round(value * 1000) / 1000;
@@ -104,7 +104,7 @@ export function changePicture(timeline: Timeline, id: string, source: SourceFact
 
 export type Move = 'still' | 'closer' | 'back' | 'drift' | 'around' | 'lift';
 export const MOVES: { id: Move; label: string; moves: LivingMove[] }[] = [
-  { id: 'still', label: 'Still', moves: [] }, { id: 'closer', label: 'Move closer', moves: ['push-in'] }, { id: 'back', label: 'Move back', moves: ['pull-out'] },
+  { id: 'still', label: 'Still', moves: ['still'] }, { id: 'closer', label: 'Move closer', moves: ['push-in'] }, { id: 'back', label: 'Move back', moves: ['pull-out'] },
   { id: 'drift', label: 'Drift past', moves: ['drift-right', 'drift-left'] }, { id: 'around', label: 'Move around', moves: ['orbit-right', 'orbit-left'] }, { id: 'lift', label: 'Lift up', moves: ['rise'] },
 ];
 /** Null: it moves in a way of its own (a zoom set in All tools), or it is a video, which moves by itself. */
@@ -113,7 +113,49 @@ export function moveOf(clip: Clip): Move | null {
   return Object.values(clip.transform.keyframes ?? {}).some((keys) => keys && keys.length > 1) ? null : 'still';
 }
 const CALM = 0.8;
-export const moveChoice = (clip: Clip, move: Exclude<Move, 'still'>): LivingChoice => ({ ...(clip.living ? livingChoice(clip) : { strength: CALM, dust: 0, mist: 0 }), move: MOVES.find((item) => item.id === move)!.moves[0] });
+/** Something moves in it besides the camera, so holding the camera still takes a made video too, not the plain photo. */
+export const hasAir = (clip: Clip) => Boolean(clip.living && (clip.living.dust > 0 || clip.living.mist > 0 || weatherOf(clip.living).weather));
+export const moveChoice = (clip: Clip, move: Move): LivingChoice => ({ ...(clip.living ? livingChoice(clip) : { strength: CALM, dust: 0, mist: 0 }), move: MOVES.find((item) => item.id === move)!.moves[0] });
+
+// ---- Weather ---------------------------------------------------------------
+
+export type WeatherId = Exclude<LivingWeather, 'none'> | 'mist';
+export const WEATHERS: { id: WeatherId | 'none'; label: string }[] = [
+  { id: 'none', label: 'Clear' }, { id: 'rain', label: 'Rain' }, { id: 'mist', label: 'Mist' }, { id: 'snow', label: 'Snow' }, { id: 'petals', label: 'Falling petals' }, { id: 'leaves', label: 'Falling leaves' }, { id: 'fireflies', label: 'Fireflies' },
+];
+export type HowMuch = 'little' | 'some' | 'lots';
+export const AMOUNTS: Record<HowMuch, number> = { little: 0.3, some: 0.6, lots: 1 };
+export function weatherIn(clip: Clip): { id: WeatherId | 'none'; much: HowMuch } {
+  const link = clip.living, { weather, weather_amount } = weatherOf(link);
+  const id = weather ? (weather as WeatherId) : link && link.mist > 0 ? 'mist' : 'none', amount = weather ? weather_amount! : link?.mist ?? 0;
+  const much = (Object.keys(AMOUNTS) as HowMuch[]).reduce((best, key) => (Math.abs(AMOUNTS[key] - amount) < Math.abs(AMOUNTS[best] - amount) ? key : best), 'some');
+  return { id, much };
+}
+/** What to make for this picture to have the weather, its camera as it is: one that stands still goes on standing still.
+ *  Null: it only has to be put back as the plain photo. */
+export function weatherChoice(clip: Clip, id: WeatherId | 'none', much: HowMuch): LivingChoice | null {
+  const zoomed = moveOf(clip) === null;  // A zoom of its own gives way to a real camera move much like it.
+  const base = clip.living ? livingChoice(clip) : { move: zoomed ? 'push-in' as const : 'still' as const, strength: CALM, dust: 0, mist: 0 };
+  const { weather: _w, weather_amount: _a, ...clear } = base;
+  if (id === 'none') return clear.move === 'still' && !clear.dust ? null : { ...clear, mist: 0 };
+  return id === 'mist' ? { ...clear, mist: AMOUNTS[much] } : { ...clear, mist: 0, weather: id, weather_amount: AMOUNTS[much] };
+}
+/** The weather for `ids`: those only to be put back are, in the timeline; the rest are to be made. Any that have it already are left. */
+export function setWeather(timeline: Timeline, ids: string[], id: WeatherId | 'none', much: HowMuch, newId: () => string): { timeline: Timeline; moves: { clipId: string; picture: number; choice: LivingChoice }[] } {
+  let next = timeline;
+  const moves: { clipId: string; picture: number; choice: LivingChoice }[] = [];
+  for (const clip of ids.map((each) => findClip(timeline, each)!)) {
+    const now = weatherIn(clip);
+    if (now.id === id && (id === 'none' || now.much === much)) continue;
+    const choice = weatherChoice(clip, id, much);
+    if (choice) moves.push({ clipId: clip.id, picture: livingSource(clip), choice }); else next = stopMoving(next, clip.id, newId);
+  }
+  return { timeline: next, moves };
+}
+/** Pictures weather can be laid in: whole ones, long enough to be made, not videos. */
+export const weatherPictures = (timeline: Timeline, isPicture: (mediaId: number) => boolean) => mainLayer(timeline).items.filter((clip) => clip.id !== INTRO && (clip.living || isPicture(clip.media_id))
+  && clip.enabled !== false && !clip.popout && clip.freeze == null && !clip.freeze3d && !clip.cutout && clipLength(clip) >= 1);
+
 /** How long a video to ask for: a little more at each end, so transitions have frames to use. */
 export const movingSeconds = (clip: Clip) => Math.round(Math.min(60, clipLength(clip) + HANDLE * 2) * 100) / 100;
 

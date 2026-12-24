@@ -1,6 +1,6 @@
 /** Living pictures on the timeline: a photo clip plays a made video of the camera moving through it
  *  (living_picture_service.py). Changing the move swaps the video; Remove puts the photo back; ⌘Z undoes either. */
-import { clipLength, findClip, updateClip, type Clip, type LivingLink, type LivingMove, type Timeline } from './model.ts';
+import { clipLength, findClip, updateClip, type Clip, type LivingLink, type LivingMove, type LivingWeather, type Timeline } from './model.ts';
 
 export const LIVING_MOVES: { id: LivingMove; label: string; about: string }[] = [
   { id: 'orbit-right', label: 'Orbit right', about: 'The people stay put while the scene swings behind them.' },
@@ -10,12 +10,19 @@ export const LIVING_MOVES: { id: LivingMove; label: string; about: string }[] = 
   { id: 'drift-right', label: 'Drift right', about: 'Everything slides to the right, near things the most.' },
   { id: 'drift-left', label: 'Drift left', about: 'Everything slides to the left, near things the most.' },
   { id: 'rise', label: 'Rise', about: 'The camera lifts over what is near.' },
+  { id: 'still', label: 'Hold still', about: 'The camera stays where it is; only the weather, dust and mist move.' },
 ];
+export const LIVING_WEATHER: { id: LivingWeather; label: string }[] = [
+  { id: 'none', label: 'None' }, { id: 'rain', label: 'Rain' }, { id: 'snow', label: 'Snow' }, { id: 'petals', label: 'Petals' }, { id: 'leaves', label: 'Leaves' }, { id: 'fireflies', label: 'Fireflies' },
+];
+export const WEATHER_AMOUNT = 0.6;
 export type LivingChoice = Omit<LivingLink, 'original_media_id'>;
 export const LIVING_START: LivingChoice = { move: 'orbit-right', strength: 1, dust: 0, mist: 0 };
 export const LIVING_SECONDS: [number, number] = [1, 60];
 
-export const livingChoice = (clip: Clip): LivingChoice => (clip.living ? { move: clip.living.move, strength: clip.living.strength, dust: clip.living.dust, mist: clip.living.mist } : LIVING_START);
+export const livingChoice = (clip: Clip): LivingChoice => (clip.living ? { move: clip.living.move, strength: clip.living.strength, dust: clip.living.dust, mist: clip.living.mist, ...weatherOf(clip.living) } : LIVING_START);
+/** The weather as it is asked for; nothing at all when there is none, so a picture without any is the same as before there was weather. */
+export const weatherOf = (link: Partial<LivingLink> | null | undefined): Pick<LivingLink, 'weather' | 'weather_amount'> => (link?.weather && link.weather !== 'none' && (link.weather_amount ?? 0) > 0 ? { weather: link.weather, weather_amount: link.weather_amount } : {});
 export const livingSource = (clip: Clip) => clip.living?.original_media_id ?? clip.media_id;
 export const livingSeconds = (clip: Clip) => Math.round(Math.min(LIVING_SECONDS[1], Math.max(LIVING_SECONDS[0], clipLength(clip))) * 100) / 100;
 

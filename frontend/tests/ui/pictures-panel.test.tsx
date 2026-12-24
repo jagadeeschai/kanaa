@@ -62,6 +62,24 @@ describe('The simple panel for pictures', () => {
     expect(pictures().map((item) => item.start)).toEqual([0, 5, 12]);
   });
 
+  it('lets it rain in this picture, its camera standing still as before', async () => {
+    const { change } = panel('b');
+    await userEvent.click(screen.getByRole('button', { name: 'Rain' }));
+    expect(orders[0].detail).toMatchObject({ clipId: 'b', picture: 2, choice: { move: 'still', weather: 'rain', weather_amount: 0.6 } });
+    expect(change).not.toHaveBeenCalled();
+  });
+
+  it('lets it rain in every picture as one piece of work', async () => {
+    const asked: CustomEvent[] = [], hear = (event: Event) => asked.push(event as CustomEvent);
+    window.addEventListener('kanaa:feel-moves', hear);
+    panel('b');
+    await userEvent.click(screen.getByRole('button', { name: 'All pictures' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Falling petals' }));
+    window.removeEventListener('kanaa:feel-moves', hear);
+    expect(orders).toHaveLength(0);
+    expect(asked[0].detail).toMatchObject({ why: 'weather', moves: [{ clipId: 'a' }, { clipId: 'b' }, { clipId: 'c' }] });
+  });
+
   it('the first picture has nothing to arrive from', () => {
     panel('a');
     expect(screen.queryByText('How it arrives')).toBeNull();

@@ -188,10 +188,12 @@ class Freeze3DLink(Strict):
 class LivingLink(Strict):
     """A living picture: a made video of the camera moving through a still picture; what it was, so Remove puts it back."""
     original_media_id: int
-    move: Literal['orbit-right', 'orbit-left', 'push-in', 'pull-out', 'drift-right', 'drift-left', 'rise'] = 'orbit-right'
+    move: Literal['orbit-right', 'orbit-left', 'push-in', 'pull-out', 'drift-right', 'drift-left', 'rise', 'still'] = 'orbit-right'
     strength: float = Field(default=1, ge=0.3, le=1.6)
     dust: float = Field(default=0, ge=0, le=1)
     mist: float = Field(default=0, ge=0, le=1)
+    weather: Literal['none', 'rain', 'snow', 'petals', 'leaves', 'fireflies'] = 'none'  # Behind and in front of the people.
+    weather_amount: float = Field(default=0, ge=0, le=1)
 
 
 class SkyLink(Strict):

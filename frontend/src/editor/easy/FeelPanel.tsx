@@ -43,7 +43,7 @@ function SimpleFeel({ onMore }: { onMore: () => void }) {
   const [first, second] = useMemo(() => { const ids = [...new Set(pictures.map(livingSource))]; const middle = Math.floor(ids.length / 2); return [ids[middle], ids[middle + 1] ?? ids[0]].map((id) => (id === undefined ? undefined : `url("${photoThumbUrl(id)}")`)); }, [pictures]);
 
   const pick = (id: FeelId) => {
-    if (making && 'done' in making) stopFeelMoves();  // They were for the feel before.
+    if (making?.why === 'feel' && 'done' in making) stopFeelMoves();  // They were for the feel before.
     const { timeline: next, kept } = applyFeel(timeline, id);
     change(next);
     // The next change of picture, played at once: that is where the feel shows.
@@ -59,14 +59,14 @@ function SimpleFeel({ onMore }: { onMore: () => void }) {
         <span className="ez-feel-picture" style={{ backgroundImage: first }}><i className={`ez-shot ez-feels-${id}`} style={{ backgroundImage: second }}/></span>
         <span><b>{ez(label)}</b><small>{ez(about)}</small></span></button>)}</div>}
     <p className="ez-note">{ez('Colours, letters and anything you set on one picture or lyric stay as they are.')}</p>
-    {feel && !making && moves.length > 0 && <div className="ez-offer">
+    {feel && !(making && ('done' in making || making.why === 'feel')) && moves.length > 0 && <div className="ez-offer">
       <p>{ez(moves.length === 1 ? 'The camera can move this way too. 1 picture, about {minutes} min. You can keep working.' : 'The camera can move this way too. {count} pictures, about {minutes} min. You can keep working.', { count: moves.length, minutes: movesTake(timeline, moves) })}</p>
       <button className="ez-soft" onClick={() => makeFeelMoves(moves, timeline)}>{ez('Move the camera too')}</button></div>}
-    {making && 'done' in making && <div className="ez-offer" role="status">
+    {making?.why === 'feel' && 'done' in making && <div className="ez-offer" role="status">
       <p className="ez-making"><LoaderCircle className="spin" size={14}/>{ez('Making the camera moves: {done} of {total}', { done: making.done + 1, total: making.total })}</p>
       <progress max={making.total} value={making.done + making.part / 100}/>
       <button className="ez-soft" onClick={stopFeelMoves}>{ez('Stop')}</button></div>}
-    {making && 'finished' in making && <p className={making.problem ? 'ez-problem' : 'ez-note'} role="status">{ez(making.finished === 1 ? '1 picture now moves this way.' : '{count} pictures now move this way.', { count: making.finished })}{making.problem && ` ${t('Some could not be made:')} ${t(making.problem)}`}</p>}
+    {making?.why === 'feel' && 'finished' in making && <p className={making.problem ? 'ez-problem' : 'ez-note'} role="status">{ez(making.finished === 1 ? '1 picture now moves this way.' : '{count} pictures now move this way.', { count: making.finished })}{making.problem && ` ${t('Some could not be made:')} ${t(making.problem)}`}</p>}
     <button className="ez-row" onClick={onMore}>{ez('Themes for a wedding, a birthday…')}<ChevronRight size={16} strokeWidth={1.6}/></button>
     <Said said={said} onUndo={() => { undo?.(); setSaid(null); }}/>
   </div>;

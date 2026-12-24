@@ -13,10 +13,12 @@ import { Inspector, type InspectorBindings } from '../inspectors/ClipInspector';
 import { dropLiving, orderLiving, useMaking } from '../living';
 import { clipLength, mainLayer, type Clip, type SourceFacts, type Timeline } from '../../timeline/model';
 import { livingSource, type LivingChoice } from '../../timeline/living';
-import { allPictures, arrivalOf, ARRIVALS, arrives, arrivingPictures, changePicture, COLOUR_LOOKS, colourOf, isOnMain, moveChoice, moveOf, MOVES, movingSeconds, setArrival, setColour, setStay, stayOf, stopMoving, type Move } from '../../timeline/simple-pictures';
+import { allPictures, arrivalOf, ARRIVALS, arrives, arrivingPictures, changePicture, COLOUR_LOOKS, colourOf, hasAir, isOnMain, moveChoice, moveOf, MOVES, movingSeconds, setArrival, setColour, setStay, setWeather, stayOf, stopMoving, weatherIn, weatherPictures, WEATHERS, type HowMuch, type Move, type WeatherId } from '../../timeline/simple-pictures';
 import { markMine } from '../../timeline/simple-feel';
+import { makeFeelMoves, stopFeelMoves, useFeelMoves } from './feel-moves';
 import { t } from '../../i18n';
 import { ez } from './easy-words';
+import { AirPicture } from './AirPicture';
 import { Part, Said, Seg, useSaid } from './parts';
 
 const newId = () => crypto.randomUUID();
@@ -46,7 +48,8 @@ function SimplePicture({ clip, onMore }: { clip: Clip; onMore: () => void }) {
   const [problem, setProblem] = useState<string | null>(null);
   const [said, setSaid] = useSaid();
   const file = useRef<HTMLInputElement>(null);
-  const making = useMaking(clip.id);
+  const making = useMaking(clip.id), makingAll = useFeelMoves();
+  const [asked, setAsked] = useState<'move' | 'weather'>('move');  // Which part of the panel says how the making goes.
   const latest = useRef(timeline);
   latest.current = timeline;
 
@@ -75,9 +78,21 @@ function SimplePicture({ clip, onMore }: { clip: Clip; onMore: () => void }) {
     uploadMedia(chosen).then(swap).catch((error: Error) => setProblem(t(error.message))).finally(() => setAdding(false));
   };
   const move = (id: Move) => {
-    if (id === 'still') { dropLiving(clip.id); apply(markMine(stopMoving(timeline, clip.id, newId), [clip.id], 'mine:living', true), ez('Changed.')); return; }
+    setAsked('move');
+    if (id === 'still' && !hasAir(clip)) { dropLiving(clip.id); apply(markMine(stopMoving(timeline, clip.id, newId), [clip.id], 'mine:living', true), ez('Changed.')); return; }
     if (moveOf(clip) === id && !making) return;
     pause(); order(clip, source, moveChoice(clip, id), true); setProblem(null);
+  };
+
+  const weather = (id: WeatherId | 'none', much: HowMuch) => {
+    const ids = all ? weatherPictures(timeline, (each) => mediaById?.get(each)?.media_type === 'image').map((item) => item.id) : [clip.id];
+    const { timeline: next, moves } = setWeather(timeline, ids, id, much, newId);
+    if (!all && making) dropLiving(clip.id);
+    setAsked('weather'); setProblem(null);
+    if (next !== timeline) change(next);
+    if (all && moves.length) makeFeelMoves(moves, next, 'weather');
+    else for (const { choice } of moves) { pause(); order(clip, source, choice); }
+    if (!moves.length) setSaid(ez('Changed.'));
   };
 
   /** This video's own pictures in the order they show, then everything else, newest first. */
@@ -87,8 +102,12 @@ function SimplePicture({ clip, onMore }: { clip: Clip; onMore: () => void }) {
   }, [backgrounds, items, source]);
 
   const moving = making && 'progress' in making ? making : null;
+  const outside = weatherIn(clip), everywhere = makingAll?.why === 'weather' ? makingAll : null, busy = all && Boolean(makingAll && 'done' in makingAll);
   const arrival = arrivalOf(clip), colour = colourOf(clip), now = moveOf(clip);
   const stay = stayOf(timeline, clip.id, facts);
+
+  const progress = <>{moving && <p className="ez-making" role="status"><LoaderCircle className="spin" size={14}/>{ez(asked === 'weather' ? 'Laying it in the picture… {percent}%' : 'Making the camera move… {percent}%', { percent: Math.round(moving.progress) })}</p>}
+    {making && 'error' in making && <p className="ez-problem" role="alert">{t(making.error)}</p>}</>;
 
   return <div className="ez-words-panel">
     <div className="ez-picture-now" style={{ backgroundImage: `url("${thumb}")` }}>
@@ -101,11 +120,21 @@ function SimplePicture({ clip, onMore }: { clip: Clip; onMore: () => void }) {
     {isPicture && <Part title="How it moves" now={moving ? null : now ? null : 'Its own way'}>
       <div className="ez-tiles">{MOVES.map(({ id, label }) => <button key={id} className={`ez-tile${now === id ? ' on' : ''}`} aria-pressed={now === id} onClick={() => move(id)}>
         <span className="ez-tile-picture"><i className={`ez-shot ez-move-${id}`} style={{ backgroundImage: `url("${thumb}")` }}/></span><span>{ez(label)}</span></button>)}</div>
-      {moving && <p className="ez-making" role="status"><LoaderCircle className="spin" size={14}/>{ez('Making the camera move… {percent}%', { percent: Math.round(moving.progress) })}</p>}
-      {making && 'error' in making && <p className="ez-problem" role="alert">{t(making.error)}</p>}
+      {asked === 'move' && progress}
     </Part>}
 
     <div className="ez-scope"><Seg label="Change" options={[['one', 'Only this one'], ['all', 'All pictures']]} value={scope} onPick={setScope}/></div>
+    {(isPicture || all) && <Part title="Weather">
+      <div className="ez-tiles">{WEATHERS.map(({ id, label }) => <button key={id} className={`ez-tile${outside.id === id ? ' on' : ''}`} aria-pressed={outside.id === id} disabled={busy} onClick={() => weather(id, outside.id === 'none' ? 'some' : outside.much)}>
+        <span className="ez-tile-picture"><i className="ez-shot" style={{ backgroundImage: `url("${thumb}")` }}/><AirPicture id={id}/></span><span>{ez(label)}</span></button>)}</div>
+      {outside.id !== 'none' && <div className="ez-much"><Seg label="How much" options={[['little', 'A little'], ['some', 'Some'], ['lots', 'A lot']]} value={outside.much} onPick={(much) => { if (!busy) weather(outside.id, much); }}/></div>}
+      {asked === 'weather' && progress}
+      {everywhere && 'done' in everywhere && <div className="ez-offer" role="status">
+        <p className="ez-making"><LoaderCircle className="spin" size={14}/>{ez('Laying it in the pictures: {done} of {total}', { done: everywhere.done + 1, total: everywhere.total })}</p>
+        <progress max={everywhere.total} value={everywhere.done + everywhere.part / 100}/>
+        <button className="ez-soft" onClick={stopFeelMoves}>{ez('Stop')}</button></div>}
+      {everywhere && 'finished' in everywhere && <p className={everywhere.problem ? 'ez-problem' : 'ez-note'} role="status">{ez('All {count} pictures changed.', { count: everywhere.finished })}{everywhere.problem && ` ${t('Some could not be made:')} ${t(everywhere.problem)}`}</p>}
+    </Part>}
     {(canArrive || all) && <Part title={all ? 'How they arrive' : 'How it arrives'} now={arrival ? null : 'Its own way'}>
       <div className="ez-tiles">{ARRIVALS.map(({ id, label, seconds }) => <button key={id} className={`ez-tile${arrival === id ? ' on' : ''}`} aria-pressed={arrival === id}
         onClick={() => { const ids = all ? arrivingPictures(timeline).map((item) => item.id) : [clip.id]; apply(markMine(setArrival(timeline, ids, id), ids, 'mine:transition_in', !all), all ? ez('All {count} pictures changed.', { count: ids.length }) : ez('Only this picture changed.'), canArrive ? [Math.max(0, clip.start - seconds / 2 - 0.6), clip.start + seconds / 2 + 0.6] : undefined); }}>

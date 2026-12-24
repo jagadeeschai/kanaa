@@ -15,7 +15,7 @@ FACTS = {'width': 320, 'height': 180, 'pivot': 0.6, 'centre': [0.5, 0.4], 'light
 
 
 def camera(raw: bytes) -> np.ndarray:
-    return np.frombuffer(raw, '<f4').reshape(-1, 16)
+    return np.frombuffer(raw, '<f4').reshape(-1, 20)
 
 
 class Camera(unittest.TestCase):
@@ -243,6 +243,21 @@ class Gpu(unittest.TestCase):
         self.assertGreater((dusty - plain).max(), 25)
         self.assertGreater(np.abs(misty - plain).mean(), 1)
 
+    def test_weather_falls_behind_the_person_and_in_front_of_them(self):
+        plain = self.shot('still')
+        for weather in living.WEATHERS[1:]:
+            changed = np.abs(self.shot('still', weather=weather, amount=1.0) - plain).max(axis=3)
+            self.assertGreater((changed[:, 10:170, 70:148] > 12).mean(), 0.0005, weather)
+        # Rain dulls the whole picture a little, so its drops are what stands out from the usual change there.
+        rain = np.abs(self.shot('still', weather='rain', amount=1.0) - plain).max(axis=3)
+        streaks = lambda part: float((part > np.median(part) + 12).mean())  # noqa: E731
+        person, scene = streaks(rain[:, 62:138, 152:168]), streaks(rain[:, 62:138, 90:140])
+        self.assertGreater(person, 0.0005, 'near drops pass in front of them')
+        self.assertGreater(scene, 1.3 * person, 'far ones stay behind')
+
+    def test_no_weather_draws_exactly_what_was_drawn_before(self):
+        self.assertEqual(np.abs(self.shot('push-in') - self.shot('push-in', weather='rain', amount=0.0)).max(), 0)
+
     def test_a_cancelled_move_leaves_nothing_behind(self):
         target = self.folder / 'cancelled.mp4'
         with self.assertRaises(living.JobCancelled):
@@ -302,7 +317,14 @@ class Recipe(unittest.TestCase):
                 with mock.patch('app.db.database.get_connection', return_value=conn), mock.patch('app.services.media_service.get_media', return_value={'absolute_path': str(photo)}):
                     return living.recipe_of(video, 5.3667, 30)
             self.assertEqual(found(link('rise'), link('push-in')), {'picture': photo, 'move': 'push-in', 'strength': 1.3, 'version': living.LAYERS})
-            older = living.target_path(photo, 5.38, 30, 'push-in', 1.3, 0.0, 0.0, 2)  # Made before the layers got better.
+            rainy = link('push-in')
+            rainy['layers'][0]['items'][0]['living'].update(weather='rain', weather_amount=0.6)
+            self.assertIsNone(found(rainy), 'the same move in the rain is another video')
+            dry, video = video, living.target_path(photo, 5.38, 30, 'push-in', 1.3, 0.0, 0.0, 'rain', 0.6)
+            self.assertIsNone(found(link('push-in')))
+            self.assertEqual(found(link('push-in'), rainy)['move'], 'push-in')
+            video = dry
+            older = living.target_path(photo, 5.38, 30, 'push-in', 1.3, 0.0, 0.0, version=2)  # Made before the layers got better.
             self.assertNotEqual(older, video)
             video = older
             self.assertEqual(found(link('push-in'))['version'], 2)

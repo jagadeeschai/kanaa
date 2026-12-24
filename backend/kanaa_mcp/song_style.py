@@ -161,6 +161,7 @@ def _pictures(timeline: dict, name_of: Callable[[int], str]) -> dict:
         looks.setdefault(_in(spans, clip), []).append(clip.get('look') or 'none')
     adjust, share = usual({key: value for key, value in (clip.get('adjust') or {}).items() if value != PLAIN.get(key, 0)} for clip in clips)
     living = [clip for clip in clips if clip.get('living')]
+    weather = usual(clip['living'].get('weather', 'none') for clip in living)[0] or 'none'
     made3d = sum(name_of(int(clip['media_id'])).endswith(' 3D.mp4') for clip in clips)
 
     def strength(chorus: bool) -> float | None:
@@ -177,7 +178,8 @@ def _pictures(timeline: dict, name_of: Callable[[int], str]) -> dict:
             'adjust': adjust if adjust and share >= 0.5 and adjust.get('brightness', 1) >= 0.7 else None,
             'painted': any(f' {style}' in name for name in names for style in scene_motion.PAINTS),
             'living': {'moves': [clip['living']['move'] for clip in living][:MOST], 'verse': strength(False), 'chorus': strength(True), 'dust': usual(clip['living'].get('dust', 0) for clip in living)[0] or 0,
-                       'mist': usual(clip['living'].get('mist', 0) for clip in living)[0] or 0} if len(living) >= 0.3 * len(clips) else {'moves': []} if made3d >= 0.3 * len(clips) else None,
+                       'mist': usual(clip['living'].get('mist', 0) for clip in living)[0] or 0,
+                       'weather': weather, 'weather_amount': usual(clip['living'].get('weather_amount', 0) for clip in living if clip['living'].get('weather', 'none') == weather)[0] or 0} if len(living) >= 0.3 * len(clips) else {'moves': []} if made3d >= 0.3 * len(clips) else None,
             'picture_lights': 'lyric-picture-lights' in layers}
 
 

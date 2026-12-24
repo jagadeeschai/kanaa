@@ -4,7 +4,7 @@ Three layers are made from the picture once and kept: people (found by Vision), 
 depth (trees, pillars, rocks), and the scene itself, each filled in behind the one before on this Mac (LaMa) and each with
 its own nearness (Depth Anything V2 Small). People have a layer to themselves, their nearness almost flat, because a face
 that shares one with the pillar beside it is pulled out of shape as the camera moves. native/living_render.swift then
-moves a camera past them on the GPU, with mist and dust in the depth between, so another move takes only seconds.
+moves a camera past them on the GPU, with mist, dust and weather in the depth between, so another move takes only seconds.
 
 There is no CPU version: every Mac Kanaa runs on has the GPU. The lyric screen's 3D glide (depth_motion_service) uses
 the same layers and keeps its older one-layer warp only for when these can't be made.
@@ -55,7 +55,12 @@ MOVES = {
     'drift-right': {'across': 0.07, 'zoom': 0.04},
     'drift-left': {'across': -0.07, 'zoom': 0.04},
     'rise': {'up': 0.07, 'zoom': 0.05},
+    'still': {},  # The camera holds, for a picture that only has weather in it.
 }
+WEATHERS = ('none', 'rain', 'snow', 'petals', 'leaves', 'fireflies')  # In living_render's order. Mist is a setting of its own.
+RAIN_MIST = 0.4  # Heavy rain hides what is far away.
+FRAME = '<20f'  # living_render's Frame.
+FRAME_BYTES = struct.calcsize(FRAME)
 _making = threading.Lock()  # One picture's layers at a time: two at once fight for the processor and take far longer.
 
 
@@ -394,7 +399,7 @@ def prepare(picture: Path, on_progress: Callable[[int], None] = lambda _: None) 
 
 
 def frames(move: dict, count: int, fps: float, facts: dict, strength: float = 1.0, dust: float = 0.0, mist: float = 0.0, seed: float = 1.0, far: float = FAR,
-           people_only: bool = False) -> bytes:
+           people_only: bool = False, weather: str = 'none', amount: float = 0.0) -> bytes:
     """The camera at every frame, as living_render reads it (its Frame): starts and stops gently, and zoomed in just
     enough that no edge of the picture ever shows."""
     width, height = facts['width'], facts['height']
@@ -405,14 +410,17 @@ def frames(move: dict, count: int, fps: float, facts: dict, strength: float = 1.
     base = 1.01 + max(abs(across), abs(up)) * reach  # Half the move each way, hidden on both sides.
     # A push heads for the people; a sideways move keeps to the middle, so its edges stay hidden on both sides.
     centre = facts['centre'] if not across and not up else [0.5, 0.5]
+    if weather == 'rain':
+        mist = max(mist, RAIN_MIST * amount)
+    air = (float(WEATHERS.index(weather)), amount, facts['pivot'], facts.get('level', 0.5))
     out = []
     for index in range(count):
         t = index / max(1, count - 1)
         eased = 0.75 * t * t * (3 - 2 * t) + 0.25 * t
         if move.get('back'):
             eased = 1 - eased
-        out.append(struct.pack('<16f', across * (eased - 0.5) * width, up * (eased - 0.5) * height, zoom * eased, base,
-                               centre[0] * width, centre[1] * height, pivot, far, index / fps, dust, mist, seed, *facts['light'], float(people_only)))
+        out.append(struct.pack(FRAME, across * (eased - 0.5) * width, up * (eased - 0.5) * height, zoom * eased, base,
+                               centre[0] * width, centre[1] * height, pivot, far, index / fps, dust, mist, seed, *facts['light'], float(people_only), *air))
     return b''.join(out)
 
 
@@ -424,7 +432,7 @@ def render(folder: Path, cameras: bytes, fps: float, target: Path | None, on_pro
     from app.services import cutout_service
     from app.services.lens_service import hardware_encoder
     facts = json.loads((folder / 'facts.json').read_text())
-    width, height, total = facts['width'], facts['height'], len(cameras) // 64
+    width, height, total = facts['width'], facts['height'], len(cameras) // FRAME_BYTES
     tool, ffmpeg = helper(RENDERER), shutil.which('ffmpeg')
     place = target or mask
     assert place
@@ -457,7 +465,7 @@ def render(folder: Path, cameras: bytes, fps: float, target: Path | None, on_pro
                 for index in range(total):
                     if should_cancel():
                         raise JobCancelled()
-                    draw.stdin.write(cameras[index * 64:(index + 1) * 64])
+                    draw.stdin.write(cameras[index * FRAME_BYTES:(index + 1) * FRAME_BYTES])
                     draw.stdin.flush()
                     on_progress(100 * (index + 1) // total)
                 draw.stdin.close()
@@ -485,10 +493,26 @@ def render(folder: Path, cameras: bytes, fps: float, target: Path | None, on_pro
             mask_temporary.unlink(missing_ok=True)
 
 
-def target_path(picture: Path, seconds: float, fps: int, move: str, strength: float, dust: float, mist: float, version: int = LAYERS) -> Path:
+def target_path(picture: Path, seconds: float, fps: int, move: str, strength: float, dust: float, mist: float, weather: str = 'none', amount: float = 0.0,
+                version: int = LAYERS) -> Path:
     from app.services.asset_service import content_key
-    ident = json.dumps([VERSION, version, content_key(picture), round(seconds, 2), fps, move, round(strength, 2), round(dust, 2), round(mist, 2)])
-    return settings.data_dir / 'media' / f'living-{hashlib.sha256(ident.encode()).hexdigest()[:16]}.mp4'
+    ident = [VERSION, version, content_key(picture), round(seconds, 2), fps, move, round(strength, 2), round(dust, 2), round(mist, 2)]
+    if weather != 'none' and amount > 0:  # Left out otherwise, so videos made before there was weather keep their names.
+        ident += [weather, round(amount, 2)]
+    return settings.data_dir / 'media' / f'living-{hashlib.sha256(json.dumps(ident).encode()).hexdigest()[:16]}.mp4'
+
+
+def choice_of(link: dict) -> tuple:
+    """A clip's `living` link as version_of and target_path take it: move, strength, dust, mist, weather, how much."""
+    return (str(link['move']), float(link.get('strength', 1)), float(link.get('dust', 0)), float(link.get('mist', 0)),
+            str(link.get('weather') or 'none'), float(link.get('weather_amount') or 0))
+
+
+def level_of(folder: Path) -> float:
+    """How bright the scene is, 0 to 1: what falls through it is lit no better than it is."""
+    import cv2
+    scene = cv2.imread(str(folder / 'back.png'), cv2.IMREAD_REDUCED_COLOR_8)
+    return float(scene.mean() / 255) if scene is not None else 0.5
 
 
 def seed_of(folder: Path) -> float:
@@ -511,12 +535,12 @@ def figures(folder: Path) -> np.ndarray | None:
 
 def version_of(video: Path, picture: Path, seconds: float, fps: float, choice: tuple) -> int | None:
     """Which layers (LAYERS) this living picture was drawn from, when it is `picture` with these choices (move, strength,
-    dust, mist): its file name is made from all of them. None when it is not."""
+    dust, mist, weather, how much): its file name is made from all of them. None when it is not."""
     if not picture.is_file():
         return None
     for version in range(LAYERS, 1, -1):  # Videos made before the layers got better still play in people's projects.
         for step in (0, -1, 1, -2, 2):  # The video's length is whole frames; what was asked for may be a little either side.
-            if target_path(picture, round(seconds + step / 100, 2), round(fps), *choice, version).name == video.name:
+            if target_path(picture, round(seconds + step / 100, 2), round(fps), *choice, version=version).name == video.name:
                 return version
     return None
 
@@ -541,7 +565,7 @@ def recipe_of(video: Path, seconds: float, fps: float) -> dict | None:
     tried = set()
     for link in (link for recipe in recipes for link in links(json.loads(recipe))):
         try:
-            choice = (int(link['original_media_id']), str(link['move']), float(link.get('strength', 1)), float(link.get('dust', 0)), float(link.get('mist', 0)))
+            choice = (int(link['original_media_id']), *choice_of(link))
         except (KeyError, TypeError, ValueError):
             continue
         if choice in tried or choice[1] not in MOVES:
@@ -575,12 +599,15 @@ def person_mask(video: Path, seconds: float, fps: float, mask: Path, on_progress
 
 
 def make(picture: Path, seconds: float, fps: int = 30, move: str = 'orbit-right', strength: float = 1.0, dust: float = 0.0, mist: float = 0.0,
-         on_progress: Callable[[int], None] = lambda _: None, should_cancel: Callable[[], bool] = lambda: False, clean_only: bool = False) -> Path:
+         on_progress: Callable[[int], None] = lambda _: None, should_cancel: Callable[[], bool] = lambda: False, clean_only: bool = False,
+         weather: str = 'none', amount: float = 0.0) -> Path:
     """The picture as a silent `seconds`-long shot. Made once for each set of choices. `clean_only`: refused when someone in
     it could not be cut out whole, for builds that make many at once and keep a plain zoom there instead."""
     if move not in MOVES:
         raise ValueError('Choose one of the camera moves.')
-    target = target_path(picture, seconds, fps, move, strength, dust, mist)
+    if weather not in WEATHERS:
+        raise ValueError('Choose one of the kinds of weather.')
+    target = target_path(picture, seconds, fps, move, strength, dust, mist, weather, amount)
     if target.is_file() and not clean_only:
         return target
     folder = prepare(picture, on_progress)
@@ -593,7 +620,9 @@ def make(picture: Path, seconds: float, fps: int = 30, move: str = 'orbit-right'
     if target.is_file():
         return target
     seed = seed_of(folder)
-    render(folder, frames(MOVES[move], max(2, round(seconds * fps)), fps, facts, strength, dust, mist, seed), fps, target,
+    if weather != 'none':
+        facts['level'] = level_of(folder)
+    render(folder, frames(MOVES[move], max(2, round(seconds * fps)), fps, facts, strength, dust, mist, seed, weather=weather, amount=amount), fps, target,
            lambda done: on_progress(60 + done * 39 // 100), should_cancel)
     on_progress(100)
     return target

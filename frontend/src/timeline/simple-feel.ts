@@ -4,7 +4,7 @@
  * noted on the item (`own`), and once a video has a feel, the few items that no longer match it were set by hand.
  */
 import type { TransitionKind } from './animation.ts';
-import { livingSource, type LivingChoice } from './living.ts';
+import { livingSource, weatherOf, type LivingChoice } from './living.ts';
 import { clipLength, mainLayer, textLayers, updateClip, type Clip, type LivingMove, type TextItem, type Timeline } from './model.ts';
 import { arrivingPictures, movingSeconds, startMoving } from './simple-pictures.ts';
 import { allLyrics, entranceOf, setEntrance, type Entrance } from './simple-words.ts';
@@ -71,7 +71,7 @@ export function feelMoves(timeline: Timeline, id: FeelId, isPicture: (mediaId: n
     if (!(clip.living || isPicture(picture)) || clip.enabled === false || clip.popout || clip.freeze != null || clip.freeze3d || clip.cutout || clipLength(clip) < 1) return [];
     const move = feel.moves[turn++ % feel.moves.length];
     if (isMine(clip, 'mine:living') || (clip.living && feel.moves.includes(clip.living.move) && Math.abs(clip.living.strength - feel.strength) < 1e-6)) return [];
-    return [{ clipId: clip.id, picture, choice: { move, strength: feel.strength, dust: clip.living?.dust ?? 0, mist: clip.living?.mist ?? 0 } }];
+    return [{ clipId: clip.id, picture, choice: { move, strength: feel.strength, dust: clip.living?.dust ?? 0, mist: clip.living?.mist ?? 0, ...weatherOf(clip.living) } }];
   });
 }
 /** The picture that opens the film has nothing to arrive from, but its camera moves like the others. */
@@ -86,13 +86,14 @@ export function movesTake(timeline: Timeline, moves: FeelMove[]): number {
   const seconds = moves.reduce((sum, move) => sum + movingSeconds(mainLayer(timeline).items.find((clip) => clip.id === move.clipId)!), 0);
   return Math.max(1, Math.round((new Set(moves.map((move) => move.picture)).size * 15 + seconds * 0.7) / 60));
 }
-/** Every move that was made, in one step. A picture that was changed, cut or removed meanwhile is left alone. */
-export function landMoves(timeline: Timeline, asked: Timeline, made: { move: FeelMove; id: number; seconds: number }[], newId: () => string): { timeline: Timeline; done: number } {
+/** Every move that was made, in one step. A picture that was changed, cut or removed meanwhile is left alone, and so is one
+ *  whose camera is the person's own, unless `any`: weather keeps the camera as it was. */
+export function landMoves(timeline: Timeline, asked: Timeline, made: { move: FeelMove; id: number; seconds: number }[], newId: () => string, any = false): { timeline: Timeline; done: number } {
   const was = (from: Timeline, id: string) => mainLayer(from).items.find((clip) => clip.id === id);
   let next = timeline, done = 0;
   for (const { move, id, seconds } of made) {
     const now = was(timeline, move.clipId), then = was(asked, move.clipId);
-    if (!now || !then || now.media_id !== then.media_id || clipLength(now) > clipLength(then) + 0.01 || isMine(now, 'mine:living')) continue;
+    if (!now || !then || now.media_id !== then.media_id || clipLength(now) > clipLength(then) + 0.01 || (!any && isMine(now, 'mine:living'))) continue;
     next = startMoving(next, move.clipId, move.picture, { id, seconds }, move.choice, newId); done += 1;
   }
   return { timeline: next, done };

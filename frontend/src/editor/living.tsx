@@ -7,13 +7,13 @@ import { LoaderCircle, Sparkles } from 'lucide-react';
 import { getPhoto, requestJson, waitForJob } from '../api/client';
 import { t } from '../i18n';
 import { findClip, type Clip } from '../timeline/model';
-import { LIVING_MOVES, LIVING_SECONDS, livingChoice, livingSeconds, livingSource, removeLiving, setLiving, type LivingChoice } from '../timeline/living';
+import { LIVING_MOVES, LIVING_SECONDS, LIVING_WEATHER, WEATHER_AMOUNT, livingChoice, livingSeconds, livingSource, removeLiving, setLiving, type LivingChoice } from '../timeline/living';
 import { startMoving } from '../timeline/simple-pictures';
 import { markMine } from '../timeline/simple-feel';
 import { ValueSlider } from './controls';
 import { FeelMovesHost } from './easy/feel-moves';
 import { openLivingAll } from './LivingAllDialog';
-import { Group, More, Hint } from './layout';
+import { Group, InfoHead, More, Hint } from './layout';
 import { EditorContext, useEditor } from './state/EditorContext';
 
 type Making = { progress: number } | { error: string };
@@ -80,13 +80,17 @@ export function LivingGroup({ clip, fps }: { clip: Clip; fps: number }) {
   const on = Boolean(clip.living);
   const same = on && JSON.stringify(choice) === JSON.stringify(livingChoice(clip)) && Math.abs(seconds - length) < 0.02 && clip.in < 0.02;
   const set = (changes: Partial<LivingChoice>) => setChoice({ ...choice, ...changes });
+  const withWeather = (weather: LivingChoice['weather']) => { const { weather: _w, weather_amount: _a, ...rest } = choice; setChoice(weather === 'none' ? rest : { ...rest, weather, weather_amount: choice.weather_amount ?? WEATHER_AMOUNT }); };
   const about = LIVING_MOVES.find((move) => move.id === choice.move)!.about;
   const zooming = Object.values(clip.transform.keyframes ?? {}).some((keys) => keys && keys.length > 1);
-  return <Group title="Living picture" tab="motion" startOpen changed={on} keywords="living picture photo 3d parallax depth camera move orbit push dolly pan still alive ken burns dust mist" tip="The camera really moves through this photo: near things pass, far things stay." help="living-pictures">
+  return <Group title="Living picture" tab="motion" startOpen changed={on} keywords="living picture photo 3d parallax depth camera move orbit push dolly pan still alive ken burns dust mist weather rain snow petals flowers leaves fireflies" tip="The camera really moves through this photo: near things pass, far things stay." help="living-pictures">
     <div className="ed-chips" role="group" aria-label={t('Camera move')}>{LIVING_MOVES.map((move) => <button key={move.id} className={choice.move === move.id ? 'on' : ''} aria-pressed={choice.move === move.id} title={t(move.about)} disabled={Boolean(busy)} onClick={() => set({ move: move.id })}>{t(move.label)}</button>)}</div>
     <Hint>{t(about)}</Hint>
-    <ValueSlider label={t('Camera travel')} value={choice.strength} min={0.3} max={1.6} step={0.05} defaultValue={1} unit="%" factor={100} onChange={(strength) => { if (!busy) set({ strength }); }}/>
+    {choice.move !== 'still' && <ValueSlider label={t('Camera travel')} value={choice.strength} min={0.3} max={1.6} step={0.05} defaultValue={1} unit="%" factor={100} onChange={(strength) => { if (!busy) set({ strength }); }}/>}
     <ValueSlider label={t('How long')} value={seconds} min={LIVING_SECONDS[0]} max={LIVING_SECONDS[1]} step={0.1} defaultValue={length} unit="s" decimals={1} onChange={(value) => { if (!busy) setSeconds(value); }}/>
+    <InfoHead info={t('It falls behind the people and in front of them, lit by the picture.')}>{t('Weather')}</InfoHead>
+    <div className="ed-chips" role="group" aria-label={t('Weather')}>{LIVING_WEATHER.map(({ id, label }) => <button key={id} className={(choice.weather ?? 'none') === id ? 'on' : ''} aria-pressed={(choice.weather ?? 'none') === id} disabled={Boolean(busy)} onClick={() => withWeather(id)}>{t(label)}</button>)}</div>
+    {choice.weather && <ValueSlider label={t('How much')} value={choice.weather_amount ?? WEATHER_AMOUNT} min={0.1} max={1} step={0.05} defaultValue={WEATHER_AMOUNT} unit="%" factor={100} onChange={(weather_amount) => { if (!busy) set({ weather_amount }); }}/>}
     <More label={t('Dust and mist')}>
       <ValueSlider label={t('Floating dust')} value={choice.dust} min={0} max={1} step={0.05} defaultValue={0} unit="%" factor={100} onChange={(dust) => { if (!busy) set({ dust }); }}/>
       <ValueSlider label={t('Mist far away')} value={choice.mist} min={0} max={1} step={0.05} defaultValue={0} unit="%" factor={100} onChange={(mist) => { if (!busy) set({ mist }); }}/>

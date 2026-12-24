@@ -131,6 +131,11 @@
 .ez-scope{margin-top:18px}
 .ez-shot{grid-area:1/1;width:100%;height:100%;background:center/cover}.ez-tile-picture:has(>.ez-shot){background-position:center;background-size:cover}
 .ez-slider{display:block;width:100%;height:28px;margin:0;accent-color:var(--accent)}
+/* Weather, over the picture (AirPicture.tsx). */
+.ez-air{grid-area:1/1;width:100%;height:100%;min-height:0}.ez-much{margin-top:10px}
+.ez-air-rain{background:#34445a4d}.ez-air-mist{background:linear-gradient(#fff0 15%,#dfe7efb8 58%,#fff3)}.ez-air-fireflies{background:#0a143a59}.ez-air-fireflies path{filter:drop-shadow(0 0 1.4px #ffe45e)}
+.ez-tile:is(:hover,:focus-visible) .ez-air:is(.ez-air-rain,.ez-air-snow,.ez-air-petals,.ez-air-leaves) g{animation:ez-fall 5s linear infinite}.ez-tile:is(:hover,:focus-visible) .ez-air-rain g{animation-duration:.7s}@keyframes ez-fall{to{transform:translateY(60px)}}
+.ed-easy .ez-tile:disabled{opacity:.45;cursor:default}
 /* At rest a tile shows where the move is going or the change half way; under the pointer it plays. */
 .ez-move-still{transform:scale(1.12)}.ez-move-closer{transform:scale(1.45)}.ez-move-back{transform:scale(1)}.ez-move-drift{transform:scale(1.3) translateX(-7%)}.ez-move-around{transform:perspective(160px) rotateY(16deg) scale(1.3)}.ez-move-lift{transform:scale(1.3) translateY(8%)}
 .ez-arrive-straight{clip-path:inset(0 0 0 50%)}.ez-arrive-melt{opacity:.5}.ez-arrive-blur{opacity:.6;filter:blur(3px)}.ez-arrive-black{filter:brightness(.18)}

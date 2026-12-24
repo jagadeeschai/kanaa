@@ -257,6 +257,7 @@ class Route(unittest.TestCase):
         jobs, notes = [], []
         with patch.object(self.routes, 'project_for', return_value={'id': 5, 'name': 'Song', 'recipe': json.dumps(recipe)}), \
              patch.object(self.routes, 'enqueue_render', side_effect=lambda kind, label, run, total: (jobs.append((kind, label, run)), 'job-1')[1]), \
+             patch('app.services.release_service.remember'), \
              patch.object(self.routes, 'update_job', side_effect=lambda job, **what: notes.append(what)), \
              patch.object(self.routes.tall_version, 'create', side_effect=create or (lambda api, project, timeline, say: (say('Placing the words', 78), {'project_id': 9, 'name': 'Song – Tall', 'width': timeline['format']['width']})[1])):
             answer = self.routes.make_tall_version(5, SimpleNamespace(base_url='http://test/'), body)

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { arrivalOf, changePicture, moveOf, setArrival, setColour, setStay, startMoving, stayOf, stopMoving } from '../src/timeline/simple-pictures.ts';
+import { arrivalOf, changePicture, moveOf, setArrival, setColour, setStay, setWeather, startMoving, stayOf, stopMoving, weatherIn, weatherPictures } from '../src/timeline/simple-pictures.ts';
 import { clipLength } from '../src/timeline/model.ts';
 
 let n = 0;
@@ -104,4 +104,29 @@ test('how it arrives and moves is read back', () => {
   const after = setArrival(before, ['a', 'b'], 'blur');
   assert.deepEqual(main(after).map(arrivalOf), ['straight', 'blur']);
   assert.deepEqual(main(before).map(moveOf), ['still', 'closer']);
+});
+
+test('weather keeps the camera as it is, and a still picture stays still', () => {
+  const before = song([clip('a', 1, 0, 5), living('b', 51, 5, 6, 2), clip('c', 3, 11, 5, { transform: { ...still, keyframes: { scale: [{ t: 0, v: 1 }, { t: 5, v: 1.2 }] } } })]);
+  const { timeline, moves } = setWeather(before, ['a', 'b', 'c'], 'rain', 'some', newId);
+  assert.equal(timeline, before);
+  assert.deepEqual(moves.map((item) => [item.clipId, item.picture, item.choice.move, item.choice.weather, item.choice.weather_amount]),
+    [['a', 1, 'still', 'rain', 0.6], ['b', 2, 'push-in', 'rain', 0.6], ['c', 3, 'push-in', 'rain', 0.6]]);
+  const wet = startMoving(before, 'a', 1, { id: 70, seconds: 6.2 }, moves[0].choice, newId), rainy = main(wet)[0];
+  assert.deepEqual([weatherIn(rainy), moveOf(rainy), rainy.living.weather], [{ id: 'rain', much: 'some' }, 'still', 'rain']);
+  assert.equal(setWeather(wet, ['a'], 'rain', 'some', newId).moves.length, 0, 'it rains there already');
+  const dry = setWeather(wet, ['a'], 'none', 'some', newId);
+  assert.deepEqual([dry.moves, main(dry.timeline)[0].media_id, main(dry.timeline)[0].living], [[], 1, null]);
+  inTime(before, dry.timeline);
+});
+
+test('mist is weather too, one kind at a time', () => {
+  const before = song([living('b', 51, 0, 6, 2)]);
+  const mist = setWeather(before, ['b'], 'mist', 'lots', newId).moves[0].choice;
+  assert.deepEqual([mist.mist, mist.weather], [1, undefined]);
+  const misty = startMoving(before, 'b', 2, { id: 71, seconds: 7.2 }, mist, newId);
+  assert.deepEqual(weatherIn(main(misty)[0]), { id: 'mist', much: 'lots' });
+  const petals = setWeather(misty, ['b'], 'petals', 'little', newId).moves[0].choice;
+  assert.deepEqual([petals.mist, petals.weather, petals.weather_amount], [0, 'petals', 0.3]);
+  assert.deepEqual(weatherPictures(song([clip('v', 60, 0, 5), clip('a', 1, 5, 5), living('b', 51, 10, 6, 2)]), (id) => id < 50).map((item) => item.id), ['a', 'b']);
 });
