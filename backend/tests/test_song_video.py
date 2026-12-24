@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from app.core.config import settings
 from app.main import app
-from app.services import lyric_image_service as pictures, song_story_service as story, song_video_service as service
+from app.services import lyric_image_service as pictures, render_queue_service, song_story_service as story, song_video_service as service
 from app.services.ai_settings_service import save_settings
 from app.services.media_service import get_media, index_media
 
@@ -70,6 +70,13 @@ class Settling(unittest.TestCase):
             self.assertGreater(line['end'], line['start'])
 
 
+def written() -> None:
+    """A job is done in memory a moment before that is written to the database: a test's folder goes after the write."""
+    deadline = time.monotonic() + 10
+    while any(render_queue_service._running.values()) and time.monotonic() < deadline:
+        time.sleep(0.01)
+
+
 class Jobs(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
@@ -78,6 +85,7 @@ class Jobs(unittest.TestCase):
             was = getattr(settings, name)
             setattr(settings, name, value)
             self.addCleanup(setattr, settings, name, was)
+        self.addCleanup(written)
         self.client = TestClient(app)
         self.client.__enter__()
         self.addCleanup(self.client.__exit__, None, None, None)
