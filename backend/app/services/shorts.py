@@ -127,6 +127,8 @@ def make_short(timeline: Timeline, start: float, end: float, media: Callable[[in
             for name, values in keys.items():
                 if values and values[0]['t'] < 0:
                     keys[name] = [{'t': 0.0, 'v': round(value_at(original.transform, name, 0), 6), 'ease': 'linear'}, *(key for key in values if key['t'] > 0)]
+    # A video already upright (a tall version) keeps the framing it was given.
+    framed = abs(timeline.format.width * HEIGHT / (timeline.format.height * WIDTH) - 1) < 0.01
     data['format'] = Format(width=WIDTH, height=HEIGHT, fps=timeline.format.fps).model_dump()
     main = next((layer for layer in data['layers'] if layer['kind'] == 'video'), None)
     placed: dict[str, dict] = {}  # Clip id to its new transform, for a Pop-out's person, which moves with its picture.
@@ -162,14 +164,15 @@ def make_short(timeline: Timeline, start: float, end: float, media: Callable[[in
                 facts = media(item['media_id'])
                 # The middle of the shot: a moving camera has taken its subject somewhere else by the end.
                 at = (item.get('in', 0) + item['out']) / 2 if facts.media_type == 'video' else 0.0
-                _fill(item, facts, focus(facts, at) if layer is main else None)
+                if not framed:
+                    _fill(item, facts, focus(facts, at) if layer is main else None)
                 if look and layer is main:
                     _push(item)
                 placed[item['id']] = item['transform']
             items.append(item)
         layer['items'] = items
     for layer in data['layers']:
-        if layer['kind'] != 'video' or layer is main:
+        if layer['kind'] != 'video' or layer is main or framed:
             continue
         for item in layer['items']:
             owner = next((clip for clip in (main or {'items': []})['items'] if (clip.get('popout') or {}).get('person_clip_id') == item['id']), None)

@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { Check, Folder, LoaderCircle, MessageCircle, Play, Share, X, Youtube } from 'lucide-react';
 import { TallOffer } from '../../components/TallVersion';
+import { ReleaseOffer } from '../../components/ReleasePack';
 import { cancelRenderJob, exportProjectTimeline, exportShort, getJobStatus, savePhotoCopy } from '../../api/client';
 import { openInWhatsApp, shareVideo, useSendWays } from '../../api/send';
 import { YouTubeDialog } from '../../publish/YouTubeDialog';
@@ -78,7 +79,7 @@ export function FinishDialog({ timeline, projectId, projectName, onClose, onOpen
         <span><b>{ez(item.label)}</b><small>{ez(item.about)}</small></span>
         <em>{item.id === 'status' ? clock(range[1] - range[0]) : clock(seconds)}<br/>{ez('about {size}', { size: sizeText(fileSize(item.id === 'status' ? range[1] - range[0] : seconds, item.quality)) })}</em></button>)}</div>
       {chosen.id === 'status' && <p className="ez-note">{ez(chorus ? 'The chorus, {from} to {to}. It keeps to the people in each picture, but less of the picture fits: watch it before you send it.' : 'From where you are in the video, {from} to {to}. It keeps to the people in each picture, but less of the picture fits: watch it before you send it.', { from: clock(range[0]), to: clock(range[1]) })}</p>}
-      <TallOffer projectId={projectId} timeline={timeline} onClose={onClose}/>
+      <TallOffer projectId={projectId} timeline={timeline} onClose={onClose}/><ReleaseOffer projectId={projectId} name={projectName} timeline={timeline} onClose={onClose}/>
       <button className="ez-go wide" disabled={starting} onClick={() => { void make(); }}>{starting && <LoaderCircle className="spin" size={16}/>}{ez('Make my video')}</button></>}
     {running && <><progress max={100} value={job.progress} aria-label={ez(title)}/>
       <p className="ez-note" role="status">{job.status === 'queued' ? ez('Waiting for another video to finish…') : `${Math.round(job.progress)}% ·`} {ez('You can close this and keep working. It will be in Exports.')}</p>

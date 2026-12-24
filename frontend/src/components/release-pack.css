@@ -1,0 +1,11 @@
+/* Make a release pack: the parts of its window that the tall version's (tall-version.css) does not have. */
+.studio-dialog.release-pack{width:460px}
+.release-shapes{display:flex;align-items:center;justify-content:center;gap:9px;margin:12px 0 17px}
+.release-shapes img{display:block;object-fit:cover;border-radius:6px;box-shadow:0 4px 14px #0003}.release-shapes .wide{width:142px;height:80px;margin-right:5px}.release-shapes .tall{width:56px;height:100px;margin-right:5px}.release-shapes .short{width:34px;height:60px;opacity:.72}
+.release-name{display:block;margin:0 0 12px}.release-name span{display:block;margin-bottom:5px;font-size:12.5px;line-height:18px;opacity:.75}
+.release-name input{box-sizing:border-box;width:100%;padding:10px 12px;border:0;border-radius:10px;background:#8882;box-shadow:inset 0 0 0 1px #8884;color:inherit;font:inherit;font-size:15px}
+.release-pieces{display:grid;margin-bottom:12px}
+.release-pieces label{display:grid;grid-template-columns:18px 1fr;align-items:start;gap:11px;padding:7px 2px;cursor:pointer}.release-pieces input{width:16px;height:16px;margin:2px 0 0;accent-color:#7c5cf0}
+.release-pieces b{display:block;font-size:14px;line-height:20px;font-weight:600}.release-pieces small{display:block;font-size:12.5px;line-height:18px;opacity:.72}.release-pieces .release-ai{margin-left:29px}
+.release-pack .tall-problem small{display:block;font-size:12.5px;line-height:18px;opacity:.85}
+.release-ready{bottom:74px}
