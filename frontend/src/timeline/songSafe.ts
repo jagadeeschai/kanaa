@@ -12,7 +12,7 @@ const round = (value: number) => Math.round(value * 1000) / 1000;
 export const MIN_SPEED = 0.25;
 
 /** Layers that follow the song, not the pictures: they stay put when main clips are added, removed or trimmed. */
-export const SONG_LAYER_IDS = new Set(['song', 'lyric-titles', 'lyrics-answer']);
+export const SONG_LAYER_IDS = new Set(['song', 'lyric-titles', 'lyrics-answer', 'lyric-titles-clear', 'lyrics-answer-clear']);  // -clear: brought in front of people in a tall version.
 export const isSongVideo = (timeline: Timeline) => timeline.layers.some((layer) => layer.kind === 'audio' && layer.id === 'song' && layer.items.length > 0);
 
 function withMain(timeline: Timeline, items: Clip[]): Timeline {

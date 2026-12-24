@@ -1,0 +1,11 @@
+/* Fix my lyric timing: the lines that would move, each to hear as it is and moved. */
+.ed-card.ed-lyric-timing{width:min(620px,calc(100vw - 24px));max-height:calc(100vh - 48px);display:flex;flex-direction:column;gap:10px;overflow:auto}
+.ed-lyric-timing>*{flex:none;margin:0}.ed-lyric-timing>.ed-lyric-lists{flex:0 1 auto;min-height:120px;overflow:auto;overscroll-behavior:contain}.ed-lyric-lists h3+ul{margin:4px 0 12px}.ed-lyric-timing progress{width:100%;accent-color:var(--accent)}
+.ed-lyric-timing h3{margin-top:4px;font-size:13px;font-weight:600}.ed-lyric-timing h3 small{margin-left:4px;color:var(--muted);font-weight:400}
+.ed-lyric-timing ul{list-style:none;padding:0;display:grid;gap:2px}
+.ed-lyric-timing li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:11px;align-items:center;padding:6px 4px;border-radius:8px}.ed-lyric-timing li:hover{background:var(--well)}
+.ed-lyric-timing li>input{width:16px;height:16px;accent-color:var(--accent)}.ed-lyric-timing li.off>div{opacity:.55}
+.ed-lyric-timing li b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;line-height:21px;font-weight:500}.ed-lyric-timing li small{color:var(--muted);font-size:12px;line-height:17px}
+.ed-lyric-timing li b.waiting{opacity:.18}.ed-lyric-timing li b.sung{color:var(--accent);font-weight:700}
+.ed-lyric-timing li span{display:flex;gap:4px}.ed-lyric-timing li button{display:flex;align-items:center;gap:5px;padding:5px 9px;border:0;border-radius:7px;background:var(--well);color:var(--text);font-size:12px;line-height:16px}.ed-lyric-timing li button.on{background:var(--accent);color:#fff}
+.ed-lyric-timing h2{display:flex;align-items:center;gap:8px}

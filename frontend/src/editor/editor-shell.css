@@ -609,7 +609,7 @@
 .ed-rail-tabs.tight,.ed-rail-tabs.tight .ed-rail-tools{gap:0}.ed-rail-tabs.tight{padding-block:3px}.ed-rail-tabs.tight .ed-rail-tools{padding-top:3px}.ed-rail-tabs.tight .ed-rail-divider{margin:2px auto}
 .ed-rail-tabs.tight>button,.ed-rail-tabs.tight .ed-rail-tools>button,.ed-rail-tabs.tight .ed-top-settings>button,.ed-rail-tabs.tight .ed-jobs>button{height:26px}
 /* Bring all photos to life: the plan, and the chip while it works with the window closed. */
-.ed-card.ed-living-all{width:min(620px,calc(100vw - 24px));display:grid;gap:10px}.ed-living-all progress{width:100%}
+.ed-card.ed-living-all{width:min(620px,calc(100vw - 24px));display:grid;gap:10px}.ed-living-all progress{width:100%;accent-color:var(--accent)}
 .ed-living-plan{list-style:none;margin:0;padding:0;display:grid;gap:6px;max-height:min(320px,36vh);overflow:auto}
 .ed-living-plan li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:center}.ed-living-plan li.off>div,.ed-living-plan li.off img{opacity:.55}
 .ed-living-plan label{display:flex;gap:8px;align-items:center;cursor:pointer}.ed-living-plan img{width:72px;height:44px;object-fit:cover;border-radius:6px}

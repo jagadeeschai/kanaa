@@ -8,6 +8,8 @@ import { TEMPLATES,type Template } from "../../timeline/templates";
 import type { Photo } from "../../types/photo";
 import { type Command } from "../CommandPalette";
 import { openLivingAll } from "../LivingAllDialog";
+import { openLyricTiming } from "../LyricTimingDialog";
+import { SONG_LAYER_IDS } from "../../timeline/songSafe";
 import { type MenuItem } from "../ContextMenu";
 import { type TimeFieldProps } from "../controls";
 import { LEFT_TAB_LABELS,LEFT_TABS,STYLE_NAMES,TAB_TIPS } from "../editor-constants";
@@ -85,7 +87,7 @@ export function createInspectorScopeActions(getInput: () => Input) {
         <p className="ed-tip">{t('Every item on this layer follows, except settings an item sets itself.')} ({layer.items.length})</p>
         <label className="ed-check"><input type="checkbox" checked={layerWins} onChange={(event) => setLayerWins(event.target.checked)}/>{t('Changes here override every clip')}</label>
         {overridden > 0 && <button type="button" className="ed-button wide" title={t("Every item drops its own settings and takes the layer's")} onClick={() => change(overrideLayerItems(timeline, layerSettings))}>{t('Override all ({count} set their own)', { count: overridden })}</button>}
-        {layer.kind === 'text' && layer.items.length > 1 && <details className="ed-sync-fold" open={syncOpen} onToggle={(event) => setSyncOpen((event.currentTarget as HTMLDetailsElement).open)}><summary>{t('Fix lyric timing')}</summary><LyricSyncFix cues={layerLines(timeline, layer.id)} duration={Math.max(duration(timeline), ...layerLines(timeline, layer.id).map((line) => line.end))} position={now}
+        {layer.kind === 'text' && layer.items.length > 1 && <details className="ed-sync-fold" open={syncOpen} onToggle={(event) => setSyncOpen((event.currentTarget as HTMLDetailsElement).open)}><summary>{t('Fix lyric timing')}</summary>{SONG_LAYER_IDS.has(layer.id) && <button type="button" className="ed-button wide" onClick={openLyricTiming}>{t('Listen and fix them for me…')}</button>}<LyricSyncFix cues={layerLines(timeline, layer.id)} duration={Math.max(duration(timeline), ...layerLines(timeline, layer.id).map((line) => line.end))} position={now}
           onSeek={seek} onChange={(lines) => change(retimeLayerLines(timeline, layer.id, lines))}/></details>}
       </div>;
     }
@@ -147,6 +149,7 @@ export function createInspectorScopeActions(getInput: () => Input) {
     add('redo', 'Redo', 'Edit', () => dispatch({ type: 'redo' }), '⇧⌘Z');
     add('full', 'Full screen preview', 'View', () => toggleFullScreen(), 'F');
     if (!busy) add('living-all', 'Bring all photos to life…', 'Video', openLivingAll, undefined, 'living pictures camera move 3d parallax every photo');
+    if (!busy) add('lyric-timing', 'Fix my lyric timing…', 'Text', openLyricTiming, undefined, 'lyrics sync late early sung karaoke listen song');
     add('guide', 'Guide and shortcuts', 'Help', () => setShowingHelp(true), '?');
     add('project', 'Project settings', 'Settings', () => { setLayerSettings(null); setSelectedId(null); updateLayout({ inspectorOpen: true }); }, undefined, 'format shape frame rate loudness brand');
     add('lite', layout.simple ? 'Show all tools' : 'Back to the easy editor', 'Settings', () => updateLayout({ simple: !layout.simple }));

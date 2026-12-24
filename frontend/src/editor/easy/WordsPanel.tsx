@@ -15,6 +15,7 @@ import { ENGLISH_FONTS, TAMIL_FONTS } from '../../timeline/templates';
 import { markMine } from '../../timeline/simple-feel';
 import { t } from '../../i18n';
 import { photoThumbUrl } from '../../api/client';
+import { openLyricTiming } from '../LyricTimingDialog';
 import { ez } from './easy-words';
 import { Part, Said, Seg, Switch, useSaid } from './parts';
 
@@ -90,6 +91,7 @@ function SimpleWords({ onMore }: { onMore: () => void }) {
       const next = setBehindPerson(timeline, text.id, on, newId);
       if (next === timeline) setSaid(ez('There is no room to do that here.')); else apply(next, false, on ? ez('Finding the person. This can take a minute.') : ez('Changed.'));
     }}/>
+    {isLyric && <button className="ez-row" onClick={openLyricTiming}>{t('Fix my lyric timing')}<ChevronRight size={16} strokeWidth={1.6}/></button>}
     <button className="ez-row" onClick={onMore}>{ez('More choices')}<ChevronRight size={16} strokeWidth={1.6}/></button>
     <Said said={said} onUndo={() => { undo?.(); setSaid(null); }}/>
   </div>;

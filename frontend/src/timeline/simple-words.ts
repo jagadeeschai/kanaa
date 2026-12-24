@@ -153,6 +153,13 @@ function coverOf(timeline: Timeline, text: TextItem): VideoLayer | null {
   const above = timeline.layers[index + 1];
   return above?.kind === 'video' && above.name === 'Person' ? above : null;
 }
+/** The people are in front for as long as the title shows, not only for part of it. */
+export function behindThroughout(timeline: Timeline, text: TextItem): boolean {
+  const clips = (coverOf(timeline, text)?.items ?? []).filter((clip) => during(clip, clipLength(clip), text)).sort((a, b) => a.start - b.start);
+  let covered = text.start;
+  for (const clip of clips) if (clip.start <= covered + 0.05) covered = Math.max(covered, clip.start + clipLength(clip));
+  return covered >= text.start + text.length - 0.05;
+}
 export const isBehindPerson = (timeline: Timeline, text: TextItem) => Boolean(coverOf(timeline, text)?.items.some((clip) => during(clip, clipLength(clip), text)));
 
 /**

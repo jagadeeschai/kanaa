@@ -64,7 +64,7 @@ function CloneDialog({ clip, onClose }: { clip: Clip; onClose: () => void }) {
       </> : mode === 'follow' ? <>
         <p className="ed-tip">{t('Copies of the person from a moment earlier follow behind them, each a little further back in time.')}</p>
         <h3 className="ed-sub">{t('Clones')}</h3>{chips('Clones', [[1, '1'], [2, '2'], [3, '3'], [4, '4']], copies, setCopies)}
-        <h3 className="ed-sub">{t('How far behind')}</h3>{chips('How far behind', [[0.4, t('Close')], [0.8, t('Spaced')], [1.5, t('Far apart')]], gap, setGap)}
+        <h3 className="ed-sub">{t('How far behind')}</h3>{chips('How far behind', [[0.4, t('Close by')], [0.8, t('Spaced')], [1.5, t('Far apart')]], gap, setGap)}
       </> : <>
         <p className="ed-tip">{t('Choose other takes of the same scene; the person is cut out of each and they all appear together.')}</p>
         {others.length ? <div className="ed-youtube-pictures ed-clone-takes" role="group" aria-label={t('Takes')}>

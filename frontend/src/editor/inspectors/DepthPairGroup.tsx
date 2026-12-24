@@ -51,7 +51,7 @@ export function DepthPairGroup({ text }: { text: TextItem }) {
     {pair ? <>
       <div className="ed-chips">{[pair.back,pair.front].map(layer => <button key={layer.id} aria-pressed={layer.items[0].id===text.id} onClick={() => select(layer.items[0].id)}>{t(layer===pair.back ? 'Edit back title' : 'Edit front title')}</button>)}</div>
       <div className="ed-chips" aria-label={t('Title spacing')}>{(Object.keys(PAIR_GAPS) as PairGap[]).map(gap =>
-        <button key={gap} aria-pressed={pair.mask.items[0]?.depth_gap === ({Close:1,Comfortable:3,Wide:5}[gap])} onClick={() => change(spacePair(timeline,text.id,gap))}>{t(gap)}</button>)}</div>
+        <button key={gap} aria-pressed={pair.mask.items[0]?.depth_gap === ({Close:1,Comfortable:3,Wide:5}[gap])} onClick={() => change(spacePair(timeline,text.id,gap))}>{t(gap === 'Close' ? 'Close by' : gap)}</button>)}</div>
     </> : <>
       {choices.length > 0 && <label>{t('Front title')} <KanaaSelect aria-label={t('Front title')} value={frontId ?? ''} onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setChoice(e.target.value)}>
         {choices.map(c => <option key={c.id} value={c.id}>{c.text}</option>)}<option value="">{t('New front title')}</option>

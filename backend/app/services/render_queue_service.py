@@ -36,7 +36,7 @@ RenderTarget = Callable[[Callable[[], bool]], dict[str, Any]]
 EXPORT_KINDS = frozenset({'video_export', 'look', 'preview_render'})
 LANES = ('export', 'work', 'build', 'upload')
 # Building a lyric video, its tall version or a release pack waits on other jobs (finding people, effects, 3D, exports), so it runs in a lane of its own.
-BUILD_KINDS = {'lyric_build', 'tall_version', 'release_pack'}
+BUILD_KINDS = {'lyric_build', 'tall_version', 'release_pack', 'lyric_timing'}
 
 
 def lane_of(kind: str) -> str:
