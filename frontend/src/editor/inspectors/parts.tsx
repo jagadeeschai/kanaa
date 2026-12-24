@@ -30,7 +30,7 @@ export const BACKED_DESIGNS = new Set<TitleDesign>(['gradient', 'formal', 'cloud
 
 export const TITLE_PICTURE_PRESETS: { id: Preset; label: string }[] = [{ id: 'blur-sideways', label: 'Horizontal blur' }, { id: 'reveal', label: 'Reveal' }, { id: 'soft-edge', label: 'Soft edge' }, { id: 'ink-reveal', label: 'Ink reveal' }, { id: 'smoke-reveal', label: 'Smoke reveal' }, { id: 'ember-reveal', label: 'Ember reveal' }, { id: 'line', label: 'Line' }, { id: 'chromatic', label: 'Chromatic' }, { id: 'prism', label: 'Prism' }, { id: 'echo', label: 'Echo' }, { id: 'word-rise', label: 'Words rise' }, { id: 'word-pop', label: 'Words pop' }, { id: 'word-fade', label: 'Words fade in' }, { id: 'pop-letters', label: 'Pop-up letters' }, { id: 'gravity', label: 'Gravity' }, { id: 'split', label: 'Split' }, { id: 'expand', label: 'Expand' }];
 
-export const SIMPLE_TITLE_PRESETS: { id: Preset; label: string }[] = [...PRESETS.filter((preset) => preset.id !== 'ground-rise'), { id: 'dust', label: 'Gold dust' }, { id: 'shatter', label: 'Shatter' }, ...TITLE_PICTURE_PRESETS];
+export const SIMPLE_TITLE_PRESETS: { id: Preset; label: string }[] = [...PRESETS.filter((preset) => preset.id !== 'ground-rise'), { id: 'light-write', label: 'Written in light' }, { id: 'dust', label: 'Gold dust' }, { id: 'shatter', label: 'Shatter' }, ...TITLE_PICTURE_PRESETS];
 
 /** Who stays: everyone, or the people or objects chosen from a numbered picture of the clip. */
 /** Each person (or object) found in a clip, numbered, found once in the background. */
@@ -64,7 +64,7 @@ export function Chips<T extends string>({ label, options, value, onPick, onHover
 
 export function AnimationPicker({ label, value, onChange, onShow, presets = PRESETS }: { label: string; value?: Animation | null; onChange: (value: Animation | null, group?: string) => void; onShow: () => void; presets?: { id: Preset; label: string }[] }) {
   const pick = (id: Preset | 'none') => {
-    onChange(id === 'none' ? null : { preset: id, duration: value?.duration ?? 0.5 });
+    onChange(id === 'none' ? null : { preset: id, duration: id === 'light-write' ? Math.max(value?.duration ?? 0, 1.6) : value?.duration ?? 0.5 });
     if (id !== 'none') setTimeout(onShow, 60);
   };
   const { shown, more } = useShort(presets, (preset) => preset.id === value?.preset, 9);

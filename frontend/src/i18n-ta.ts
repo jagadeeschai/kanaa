@@ -1066,7 +1066,7 @@ export const TAMIL: Record<string, string> = {
   'Dust and mist': 'தூசியும் மூடுபனியும்',
   'Floating dust': 'மிதக்கும் தூசி',
   'Light around them': 'அவர்களைச் சுற்றி ஒளி', 'Ribbons': 'நாடாக்கள்', 'Energy': 'ஆற்றல்', 'Its colour': 'அதன் நிறம்', 'Fire': 'நெருப்பு', 'Ribbons of light fly round them, behind and in front. Energy burns along their outline. With several people it goes to the largest, and whoever is close beside them.': 'ஒளி நாடாக்கள் அவர்களுக்குப் பின்னும் முன்னும் சுற்றிப் பறக்கும். ஆற்றல் அவர்களின் விளிம்பில் எரியும். பலர் இருந்தால், பெரிதாகத் தெரிபவருக்கும் அவருக்கு அருகில் இருப்பவருக்கும் வரும்.',
-  'The people in it': 'படத்தில் இருப்பவர்கள்', 'Stay': 'இருக்கட்டும்', 'Blow away': 'பறந்துவிடட்டும்', 'Appear': 'தோன்றட்டும்', 'Gold dust': 'பொன் துகள்கள்',
+  'The people in it': 'படத்தில் இருப்பவர்கள்', 'Stay': 'இருக்கட்டும்', 'Blow away': 'பறந்துவிடட்டும்', 'Appear': 'தோன்றட்டும்', 'Written in light': 'ஒளியால் எழுதும்', 'Gold dust': 'பொன் துகள்கள்',
   'They turn to dust on the wind near the end of the shot, or gather out of it at the start. The scene behind them is already filled in.': 'காட்சியின் முடிவில் அவர்கள் காற்றில் தூசியாகப் பறப்பார்கள், அல்லது தொடக்கத்தில் தூசியிலிருந்து உருவாவார்கள். பின்னால் உள்ள காட்சி ஏற்கெனவே நிரப்பப்பட்டுள்ளது.',
   'Kanaa found no person in this picture to turn to dust.': 'இந்தப் படத்தில் தூசியாக மாற்ற யாரும் இல்லை.',
   'Hold still': 'அசையாமல்', 'The camera stays where it is; only the weather, dust and mist move.': 'கேமரா அசையாது; வானிலை, தூசி, மூடுபனி மட்டும் நகரும்.',

@@ -24,7 +24,7 @@ from app.services.media_probe import MediaFacts
 from app.services.timeline_schema import Timeline, clip_frames, value_at
 
 SOURCE = Path(__file__).resolve().parents[2] / 'native' / 'gpu_render.swift'
-FADES = {'fade', 'slide-up', 'slide-down', 'slide-left', 'slide-right', 'zoom', 'pop', 'blur', 'bounce', 'ground-rise', 'blast', 'magic-form', 'magic-vanish', 'particle-form', 'fly-through', 'rapid-zoom', 'write-on', 'dust', 'shatter'}
+FADES = {'fade', 'slide-up', 'slide-down', 'slide-left', 'slide-right', 'zoom', 'pop', 'blur', 'bounce', 'ground-rise', 'blast', 'magic-form', 'magic-vanish', 'particle-form', 'fly-through', 'rapid-zoom', 'write-on', 'dust', 'shatter', 'light-write'}
 DEFAULT_ADJUST = {'rotation': 0, 'flip_horizontal': False, 'flip_vertical': False, 'brightness': 1, 'contrast': 1, 'saturation': 1, 'gamma': 1, 'temperature': 1, 'tint': 1, 'fade': 0}
 # Drawn by the engine: the stylised ones in gpu_fx (stylised in gpu_render.swift), the rest in the clip's own path.
 DRAWN = ('beat_pulse', 'zoom_blur', 'old_film', 'freeze', 'ramp', 'signal_damage', 'lens_surface', 'colour_splash', 'tone_grade', 'mirror',
@@ -397,7 +397,7 @@ def _title(item, fmt, folder: Path, name: str, pin_at=None) -> dict:
         found['paths'] = paths
         found['shown'] = [max(n for n, (start, _, _) in enumerate(states) if start <= k / fps + 1e-6) for k in range(frames)]
     from app.services import particle_frames
-    if particle_frames.has_particles(item):
+    if particle_frames.particles(item):
         # The engine draws particle-form, magic and write-on itself (particleKernel / penKernel); each frame gets
         # [mode, progress] as particle_frames.moments decides it, [0, 1] where the title is at rest.
         shown = particle_frames.moments(item, fps, frames)
@@ -406,6 +406,11 @@ def _title(item, fmt, folder: Path, name: str, pin_at=None) -> dict:
             from app.services import shatter
             breaking = [round(1 - shown[k][1], 6) if k in shown and shown[k][0] == 5 and shown[k][1] < 0.999 else None for k in range(frames)]
             found['shatter'] = shatter.plan(shatter.mesh(fmt.width, fmt.height, item.position), breaking, folder)
+    from app.services import light_writing
+    if light_writing.handles(item):
+        light = light_writing.plan(item, fmt, fps, frames, folder, f'{name}-light')  # Drawn by the engine (lightSource).
+        if light:
+            found['light'] = light
     if item.graphic and item.graphic.kind=='source':
         # The source roll rounds its overlay offset. Keep it on those same scanlines rather than
         # interpolating the high-contrast panel between scanlines in Core Image.

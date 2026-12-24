@@ -39,6 +39,7 @@ struct Item: Decodable {
     let bars: MusicBars?
     let cinemaBars: [Int]?  // An adjustment span's cinema bars: each bar's height in pixels per frame.
     let particles: [[Double]]?  // Per frame [mode, progress]: 1 particle-form, 2 magic, 3 write-on, 4 dust, 5 shatter (particle_frames).
+    let light: Light?  // A title written in light (light_writing.plan).
     let shatter: Shatter?  // A title breaking like glass (shatter.plan).
     let titleSurface: TitleSurface?
     let colour: Colour?
@@ -299,6 +300,22 @@ kernel vec4 vignette(__sample s, vec2 size, float amount, float from, float to, 
 
 struct SplitPanel: Decodable { let rect: [Double]; let move: [Double] }
 struct ScreenParts: Decodable { let a: [Double]; let b: [Double] }  // Window [x, y, w, h] and move [dx, dy], top-left pixels (split_screen.py).
+/// A title written in light (light_writing.plan): files of floats holding the pen's strokes and its sparks, and each
+/// frame's [which table, seconds on its clock], or empty when the title is at rest.
+struct LightTable: Decodable {
+    let strokes: String
+    let sparks: String
+    let counts: [Int]
+    let end: Double
+    let after: Double
+    let tall: Double
+    let unit: Double
+    let leaving: Bool
+}
+struct Light: Decodable {
+    let tables: [LightTable]
+    let frames: [[Double]]
+}
 /// Shards of glass (shatter.plan): files of floats holding each shard's corners and every pose, and which are each frame's:
 /// [first, how many, how far the cracks have run, the picture behind's size and light], or empty when nothing breaks.
 struct Shatter: Decodable {
@@ -1809,6 +1826,199 @@ func shattered(_ picture: CIImage, _ glass: Shatter, _ frame: [Double]) -> CIIma
     }
 }
 
+// Written in light (light_writing.py holds the maths and says what each number is; the preview's LIGHT shaders in
+// playback.ts are the same). First, once for a title: when the pen reaches each pixel, the nearest stroke winning by its
+// depth. Then each frame: the light in the air, added up from the strokes just written, the pen and its sparks; and the
+// letters under it, still hot where they are new.
+let lightSource = """
+#include <metal_stdlib>
+using namespace metal;
+constant float3 HOT = float3(1.0, 0.96, 0.86), GOLD = float3(1.0, 0.74, 0.32), EMBER = float3(1.0, 0.42, 0.10);
+constant float TRAIL = 0.24, COOL = 0.36, BURN = 0.10, SOFT = 0.3, FALL = 420.0, DRAG = 2.2;
+struct Clock { float2 frame; float t, tall, unit, end, after, leaving; };
+struct Lit { float4 position [[position]]; float2 p; uint row [[flat]]; };
+float lasting(constant Clock &all) { return 1.0 - smoothstep(all.end, all.end + all.after, all.t); }
+float4 placed(float2 p, float2 frame) { return float4(2.0 * p.x / frame.x - 1.0, 2.0 * p.y / frame.y - 1.0, 0.0, 1.0); }  // Core Image keeps the top row last.
+float erfish(float x) {
+    float a = abs(x), v = 1.0 + a * (0.278393 + a * (0.230389 + a * (0.000972 + a * 0.078108)));
+    return sign(x) * (1.0 - 1.0 / (v * v * v * v));
+}
+float2 corner(uint n) { return float2(n % 2, n / 2); }
+// A box round what `one` lights, `room` beyond its stroke; nothing when it lights nothing.
+vertex Lit arrivalPoint(uint n [[vertex_id]], uint one [[instance_id]], constant float4 *rows [[buffer(0)]], constant Clock &all [[buffer(2)]]) {
+    float4 line = rows[2 * one]; float room = rows[2 * one + 1].z + 0.5 * all.tall + 1.0;
+    Lit out;
+    out.p = mix(min(line.xy, line.zw) - room, max(line.xy, line.zw) + room, corner(n));
+    out.position = placed(out.p, all.frame); out.row = one;
+    return out;
+}
+struct Arrived { float2 when [[color(0)]]; float key [[depth(any)]]; };
+fragment Arrived arrivalDrawn(Lit in [[stage_in]], constant float4 *rows [[buffer(0)]], constant Clock &all [[buffer(2)]]) {
+    float4 line = rows[2 * in.row], more = rows[2 * in.row + 1];
+    float2 e = line.zw - line.xy;
+    float along = clamp(dot(in.p - line.xy, e) / max(dot(e, e), 1e-6), 0.0, 1.0);
+    float far = distance(in.p, line.xy + e * along), reach = 0.5 * all.tall, when = mix(more.x, more.y, along);
+    if (far >= more.z + reach) discard_fragment();
+    Arrived out;
+    out.when = float2(when, clamp((far - more.z) / reach, 0.0, 1.0));
+    out.key = far < more.z ? 0.5 * when / max(all.end, 1e-6) : 0.5 + 0.5 * far / (more.z + reach);
+    return out;
+}
+float nibOf(float4 more, constant Clock &all) { return all.t < more.x ? 0.0 : all.t < more.y ? 1.0 : more.w > 0.5 ? exp(-(all.t - more.y) / 0.07) * lasting(all) : 0.0; }
+float2 reached(float4 line, float4 more, float t) { return mix(line.xy, line.zw, more.y > more.x ? clamp((t - more.x) / (more.y - more.x), 0.0, 1.0) : 1.0); }
+vertex Lit glowPoint(uint n [[vertex_id]], uint one [[instance_id]], constant float4 *rows [[buffer(0)]], constant Clock &all [[buffer(2)]]) {
+    float4 line = rows[2 * one], more = rows[2 * one + 1];
+    float warm = exp(-max(0.0, all.t - more.y) / TRAIL) * lasting(all), nib = nibOf(more, all);
+    float2 to = reached(line, more, all.t);
+    float room = nib > 0.01 ? 1.4 * all.tall : 0.72 * all.tall + more.z;
+    Lit out;
+    out.p = mix(min(line.xy, to) - room, max(line.xy, to) + room, corner(n));
+    out.position = all.t < more.x || max(warm, nib) <= 0.01 ? float4(2.0, 2.0, 0.0, 1.0) : placed(out.p, all.frame);
+    out.row = one;
+    return out;
+}
+fragment float4 glowDrawn(Lit in [[stage_in]], constant float4 *rows [[buffer(0)]], constant Clock &all [[buffer(2)]]) {
+    float4 line = rows[2 * in.row], more = rows[2 * in.row + 1];
+    float2 to = reached(line, more, all.t), e = to - line.xy;
+    float len = length(e); float2 u = len > 1e-4 ? e / len : float2(1.0, 0.0), q = in.p - line.xy;
+    float s = dot(q, u), d = q.y * u.x - q.x * u.y, tight = 1.5 * more.z + all.unit, wide = 0.30 * all.tall;
+    float warm = exp(-max(0.0, all.t - more.y) / TRAIL) * lasting(all);
+    float3 light = GOLD * (0.8 * warm * exp(-d * d / (tight * tight)) * 0.5 * (erfish(s / tight) - erfish((s - len) / tight)))
+                 + EMBER * (0.34 * warm * exp(-d * d / (wide * wide)) * 0.5 * (erfish(s / wide) - erfish((s - len) / wide)));
+    float nib = nibOf(more, all);
+    if (nib > 0.01) {
+        float2 o = in.p - to; float d2 = dot(o, o), core = 1.4 * more.z + all.unit, thin = 1.1 * all.unit;
+        float rays = exp(-abs(o.x) / (0.32 * all.tall) - o.y * o.y / (thin * thin)) + exp(-abs(o.y) / (0.11 * all.tall) - o.x * o.x / (thin * thin));
+        light += nib * (HOT * (2.2 * exp(-d2 / (core * core)) + 1.1 * rays) + GOLD * 0.65 * exp(-sqrt(d2) / (0.168 * all.tall)));
+    }
+    return float4(light, 0.0);
+}
+struct Spark { float2 at, u; float len, shine; float3 colour; };
+Spark sparkAt(float4 from, float4 more, constant Clock &all) {
+    float age = all.t - more.x, slow = exp(-DRAG * age), q = clamp(age / more.y, 0.0, 1.0);
+    float2 v = from.zw * slow + float2(0.0, FALL * all.unit * age);
+    Spark s;
+    s.at = from.xy + from.zw * (1.0 - slow) / DRAG + float2(0.0, 0.5 * FALL * all.unit * age * age);
+    float fast = length(v);
+    s.u = fast > 1e-3 ? v / fast : float2(1.0, 0.0); s.len = min(0.02 * fast, 9.0 * all.unit);
+    s.shine = age < 0.0 || age >= more.y ? 0.0 : pow(1.0 - q, 1.3) * (0.75 + 0.25 * sin(age * 40.0 + more.w * 20.0)) * 1.5 * lasting(all);
+    s.colour = mix(GOLD, HOT, more.w * (1.0 - q));
+    return s;
+}
+vertex Lit sparkPoint(uint n [[vertex_id]], uint one [[instance_id]], constant float4 *rows [[buffer(0)]], constant Clock &all [[buffer(2)]]) {
+    float4 more = rows[2 * one + 1];
+    Spark s = sparkAt(rows[2 * one], more, all);
+    Lit out;
+    out.p = s.at + (corner(n) * 2.0 - 1.0) * (9.0 * more.z + s.len);
+    out.position = s.shine <= 0.0 ? float4(2.0, 2.0, 0.0, 1.0) : placed(out.p, all.frame);
+    out.row = one;
+    return out;
+}
+fragment float4 sparkDrawn(Lit in [[stage_in]], constant float4 *rows [[buffer(0)]], constant Clock &all [[buffer(2)]]) {
+    float4 more = rows[2 * in.row + 1];
+    Spark s = sparkAt(rows[2 * in.row], more, all);
+    float2 o = in.p - s.at; float a = max(abs(dot(o, s.u)) - 0.5 * s.len, 0.0), d = o.y * s.u.x - o.x * s.u.y;
+    float d2 = (a * a + d * d) / (more.z * more.z);
+    return float4(s.colour * s.shine * (exp(-d2) + 0.16 * exp(-d2 / 14.0)), 0.0);
+}
+vertex Lit wholePoint(uint n [[vertex_id]], constant Clock &all [[buffer(2)]]) {
+    Lit out; out.p = corner(n) * all.frame; out.position = placed(out.p, all.frame); out.row = 0;
+    return out;
+}
+fragment float4 writtenDrawn(Lit in [[stage_in]], constant Clock &all [[buffer(2)]], texture2d<float> picture [[texture(0)]],
+                             texture2d<float> arrival [[texture(1)]], texture2d<float> air [[texture(2)]]) {
+    uint2 at = uint2(in.position.xy);
+    float4 c = picture.read(at); float2 when = arrival.read(at).xy;
+    float age = all.t - when.x, since = max(age, 0.0), last = lasting(all), cover, heat;
+    if (all.leaving > 0.5) { cover = age < 0.0 ? 1.0 : exp(-since / BURN) * last; heat = age < 0.0 ? 0.0 : 1.0 - exp(-since / 0.03); }
+    else { cover = smoothstep(-0.012, 0.012 + SOFT * min(1.0, 5.0 * when.y), age); heat = exp(-since / COOL) * last; }
+    float3 own = c.a > 0.0 ? c.rgb / c.a : float3(0.0);
+    float amount = heat * smoothstep(0.12, 0.5, max(own.r, max(own.g, own.b)));
+    float3 hot = all.leaving > 0.5 ? mix(EMBER, HOT, exp(-since / BURN)) : mix(GOLD, HOT, smoothstep(0.45, 0.95, heat));
+    float3 rgb = mix(own, hot, amount), light = 1.0 - exp(-air.read(at).rgb);
+    float seen = max(light.r, max(light.g, light.b)), alpha = c.a * cover;
+    return float4(light + rgb * alpha * (1.0 - seen), seen + alpha * (1.0 - seen));
+}
+"""
+struct LightPipelines { let arrival, glow, sparks, whole: MTLRenderPipelineState; let nearest: MTLDepthStencilState }
+let lightPipelines: LightPipelines = {
+    do {
+        let library = try device.makeLibrary(source: lightSource, options: nil)
+        func made(_ vertex: String, _ fragment: String, _ format: MTLPixelFormat, depth: Bool = false, adding: Bool = false) throws -> MTLRenderPipelineState {
+            let description = MTLRenderPipelineDescriptor()
+            description.vertexFunction = library.makeFunction(name: vertex)
+            description.fragmentFunction = library.makeFunction(name: fragment)
+            description.colorAttachments[0].pixelFormat = format
+            if depth { description.depthAttachmentPixelFormat = .depth32Float }
+            if adding {
+                description.colorAttachments[0].isBlendingEnabled = true
+                description.colorAttachments[0].destinationRGBBlendFactor = .one; description.colorAttachments[0].destinationAlphaBlendFactor = .one
+            }
+            return try device.makeRenderPipelineState(descriptor: description)
+        }
+        let depth = MTLDepthStencilDescriptor()
+        depth.depthCompareFunction = .less; depth.isDepthWriteEnabled = true
+        return LightPipelines(arrival: try made("arrivalPoint", "arrivalDrawn", .rg32Float, depth: true), glow: try made("glowPoint", "glowDrawn", .rgba16Float, adding: true),
+                              sparks: try made("sparkPoint", "sparkDrawn", .rgba16Float, adding: true), whole: try made("wholePoint", "writtenDrawn", .rgba16Float),
+                              nearest: device.makeDepthStencilState(descriptor: depth)!)
+    } catch { fail("Could not build the light shaders: \(error)") }
+}()
+var lightArrivals: [String: MTLTexture] = [:]  // When the pen reaches each pixel, for the titles on now.
+
+/// `picture`, a title, being written in light at one moment.
+func writtenInLight(_ picture: CIImage, _ table: LightTable, _ t: Double) -> CIImage {
+    let whole = picture.cropped(to: frameRect)
+    return keptTexture { texture, commands in
+        func canvas(_ format: MTLPixelFormat) -> MTLTexture {
+            let description = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: W, height: H, mipmapped: false)
+            description.usage = format == .depth32Float ? .renderTarget : [.shaderRead, .shaderWrite, .renderTarget]
+            description.storageMode = .private
+            guard let made = device.makeTexture(descriptor: description) else { fail("Could not write in light on the GPU") }
+            return made
+        }
+        func pass(_ target: MTLTexture, clear: MTLClearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0), depth: MTLTexture? = nil, _ draw: (MTLRenderCommandEncoder) -> Void) {
+            let description = MTLRenderPassDescriptor()
+            description.colorAttachments[0].texture = target
+            description.colorAttachments[0].loadAction = .clear
+            description.colorAttachments[0].clearColor = clear
+            description.colorAttachments[0].storeAction = .store
+            if let depth { description.depthAttachment.texture = depth; description.depthAttachment.loadAction = .clear; description.depthAttachment.clearDepth = 1; description.depthAttachment.storeAction = .dontCare }
+            guard let encoder = commands.makeRenderCommandEncoder(descriptor: description) else { fail("Could not write in light on the GPU") }
+            var all = [Float(W), Float(H), Float(t), Float(table.tall), Float(table.unit), Float(table.end), Float(table.after), table.leaving ? 1 : 0]
+            encoder.setVertexBytes(&all, length: 32, index: 2); encoder.setFragmentBytes(&all, length: 32, index: 2)
+            draw(encoder)
+            encoder.endEncoding()
+        }
+        func rows(_ encoder: MTLRenderCommandEncoder, _ path: String, _ count: Int, _ pipeline: MTLRenderPipelineState) {
+            guard count > 0 else { return }
+            encoder.setRenderPipelineState(pipeline)
+            let buffer = shatterTable(path)
+            encoder.setVertexBuffer(buffer, offset: 0, index: 0); encoder.setFragmentBuffer(buffer, offset: 0, index: 0)
+            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: count)
+        }
+        if lightArrivals[table.strokes] == nil {
+            if lightArrivals.count >= 6 { lightArrivals.removeAll() }
+            let arrival = canvas(.rg32Float)
+            pass(arrival, clear: MTLClearColor(red: table.end, green: 1, blue: 0, alpha: 0), depth: canvas(.depth32Float)) { encoder in
+                encoder.setDepthStencilState(lightPipelines.nearest)
+                rows(encoder, table.strokes, table.counts[0], lightPipelines.arrival)
+            }
+            lightArrivals[table.strokes] = arrival
+        }
+        let source = canvas(.rgba16Float), air = canvas(.rgba16Float)
+        context.render(whole, to: source, commandBuffer: commands, bounds: frameRect, colorSpace: CGColorSpaceCreateDeviceRGB())
+        pass(air) { encoder in
+            rows(encoder, table.strokes, table.counts[0], lightPipelines.glow)
+            rows(encoder, table.sparks, table.counts[1], lightPipelines.sparks)
+        }
+        pass(texture) { encoder in
+            encoder.setRenderPipelineState(lightPipelines.whole)
+            for (index, read) in [source, lightArrivals[table.strokes]!, air].enumerated() { encoder.setFragmentTexture(read, index: index) }
+            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+        }
+    }
+}
+
 /// One state's layers (16 numbers each) and segments drawn by the stroke kernel into a frame-sized texture.
 func strokeLayers(_ layers: [Double], _ segments: [Double]) -> CIImage {
     return keptTexture { texture, commands in
@@ -2373,6 +2583,9 @@ func posed(_ index: Int, _ k: Int) -> CIImage? {
     guard var shown = picture, item.opacity[k] > 0.001 else { return nil }
     if let turn = item.turn { shown = turned(shown, turn) }
     if let around = item.around { return knockoutPosed(shown, around, item, k) }
+    if let light = item.light, k < light.frames.count, light.frames[k].count == 2 {
+        shown = writtenInLight(shown, light.tables[Int(light.frames[k][0])], light.frames[k][1])
+    }
     if let moment = item.particles?[min(k, item.particles!.count-1)], moment[0] > 0, moment[1] < 0.999 {
         let size = CIVector(x: shown.extent.width, y: shown.extent.height)
         if moment[0] == 3 {

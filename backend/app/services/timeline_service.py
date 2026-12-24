@@ -1584,7 +1584,7 @@ class Builder:
                     state = max(n for n, (start, _, _) in enumerate(states) if start <= t + 1e-6)
                     return pictures.get(state, image) if states[state][2] is not None else image
 
-                pattern = particle_frames.sequence(item, fps, frames, picture_at, self.folder, f'text-{position}-{number}')
+                pattern = particle_frames.sequence(item, fps, frames, picture_at, self.folder, f'text-{position}-{number}', self.fmt)
                 index = self.add_input('-framerate', str(fps), '-i', str(pattern))
                 self.graph.append(f'[{index}:v]format=gbrap,trim=end_frame={frames},setpts=PTS-STARTPTS,settb=AVTB[{label}]')
                 shown = self.pose(label, item.transform, item.enter, item.exit, item.length, frames, 1, 0, label, pixel_snap=bool(item.graphic and item.graphic.kind=='source'))

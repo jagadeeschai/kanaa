@@ -195,36 +195,52 @@ def moments(item, fps: int, frames: int) -> dict[int, tuple[int, float]]:
 
 
 def has_particles(item) -> bool:
+    """Whether the fallback draws this title frame by frame: its particles, or its writing in light."""
+    from app.services import light_writing
+    return light_writing.handles(item) or particles(item)
+
+
+def particles(item) -> bool:
     return bool((item.enter and item.enter.preset in ENTERS) or (item.exit and item.exit.preset in EXITS))
 
 
-def sequence(item, fps: int, frames: int, picture_at: Callable[[float], Path], folder: Path, name: str) -> Path:
+def sequence(item, fps: int, frames: int, picture_at: Callable[[float], Path], folder: Path, name: str, fmt=None) -> Path:
     """A numbered picture for every frame of the title (links, so the still frames cost nothing), read with -framerate
     exactly frame by frame. Returns the pattern for ffmpeg's -i."""
     target = folder / f'{name}-frames'
     target.mkdir(exist_ok=True)
     k = 0
-    for path, count in listing(item, fps, frames, picture_at, folder, name):
+    for path, count in listing(item, fps, frames, picture_at, folder, name, fmt):
         for _ in range(count):
             (target / f'{k:05d}.png').symlink_to(path.resolve())
             k += 1
     return target / '%05d.png'
 
 
-def listing(item, fps: int, frames: int, picture_at: Callable[[float], Path], folder: Path, name: str) -> list[tuple[Path, int]]:
+def listing(item, fps: int, frames: int, picture_at: Callable[[float], Path], folder: Path, name: str, fmt=None) -> list[tuple[Path, int]]:
     """The title's pictures in order, each with how many frames it shows: its particle frames drawn into `folder`, and
     between them the picture it shows at that moment (`picture_at`, which changes for a karaoke title)."""
+    from app.services import light_writing
     shown = moments(item, fps, frames)
+    light = light_writing.writing(item, fmt) if fmt else {}
+    arrives = {way: light_writing.arrival(table, (fmt.width, fmt.height)) for way, table in light.items()}
     rows: list[tuple[Path, int]] = []
     loaded: dict[Path, np.ndarray] = {}
     for k in range(frames):
         base = picture_at(k / fps)
-        if k in shown:
+        writes = light_writing.moment(item, light, k / fps)
+        if k in shown or writes:
             if base not in loaded:
                 loaded[base] = np.asarray(Image.open(base).convert('RGBA'))
-            mode, progress = shown[k]
             path = folder / f'{name}-particle{k}.png'
-            Image.fromarray(particle_frame(loaded[base], progress, mode, item.position)).save(path, compress_level=1)
+            drawn = loaded[base]
+            if k in shown:
+                mode, progress = shown[k]
+                drawn = particle_frame(drawn, progress, mode, item.position)
+            if writes:
+                way, clock = writes
+                drawn = light_writing.written(drawn, light[way], clock, arrives[way])
+            Image.fromarray(drawn).save(path, compress_level=1)
             rows.append((path, 1))
         elif rows and rows[-1][0] == base:
             rows[-1] = (base, rows[-1][1] + 1)

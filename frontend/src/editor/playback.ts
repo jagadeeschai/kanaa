@@ -8,6 +8,7 @@ import { dipColour, animatedLook, cardCorners, CROSS_BLUR, dipWeights, LETTER_PR
 import { keyChroma, keyKind, toHex } from '../timeline/chroma';
 import { valueAt } from '../timeline/evaluate';
 import { shutterTaps } from '../timeline/shutter';
+import { LightWriter } from './light-writing';
 import { is3d as isTitle3d } from '../timeline/title3d';
 import { AudioMixer } from './audio';
 import { blurGrid, BLUR_FEATHER, BLUR_REACH } from '../timeline/blur';
@@ -709,6 +710,7 @@ export class PlaybackEngine {
   private shatterUniforms: Record<string, WebGLUniformLocation | null> = {};
   private shatterTables: { shards: WebGLTexture; poses: WebGLTexture; of: Mesh | null } | null = null;
   private titleUniforms: Record<string, WebGLUniformLocation | null> = {};
+  private light: LightWriter;
   private timeline: Timeline | null = null;
   private sources: (mediaId: number, clip?: Clip) => PlaybackSource | undefined = () => undefined;
   private time = 0;
@@ -725,6 +727,7 @@ export class PlaybackEngine {
     const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, preserveDrawingBuffer: true });
     if (!gl) throw new Error('This browser cannot show the preview. Try the latest Chrome.');
     this.gl = gl;
+    this.light = new LightWriter(gl, () => this.requestDraw());
     const shader = (type: number, source: string) => { const s = gl.createShader(type)!; gl.shaderSource(s, source); gl.compileShader(s); return s; };
     const program = gl.createProgram()!;
     gl.attachShader(program, shader(gl.VERTEX_SHADER, VERTEX));
@@ -808,6 +811,7 @@ export class PlaybackEngine {
 
   setTimeline(timeline: Timeline, sources: (mediaId: number, clip?: Clip) => PlaybackSource | undefined, soundUrl: (sound: Sound) => string | undefined, textUrl: (text: TextItem, lit?: number | null, graphicFrame?: number | null) => string | undefined = () => undefined, captionUrl: (layer: CaptionLayer, caption: Caption, lit: number | null) => string | undefined = () => undefined) {
     this.timeline = timeline;
+    this.light.prepare(timeline);
     if ((timeline.lut ?? null) !== this.lutId) this.loadLut(timeline.lut ?? null);
     this.textUrl = textUrl;
     this.captionUrl = captionUrl;
@@ -1378,6 +1382,8 @@ export class PlaybackEngine {
     // Keep the ordinary title visible while its letter bounds are being measured. Once ready, redraw it through the
     // perspective path. A failed measurement must not make a perfectly valid title disappear.
     if (!item.graphic && is3d(item) && image.box) { this.drawTitle3d(item, local, image.box, image.texture); return; }
+    const writing = this.light.draw(item, this.timeline!.format, local, image.texture, this.canvas);  // Written in light: the words so far, and the light on them.
+    if (writing) gl.bindTexture(gl.TEXTURE_2D, writing);
     const entrance = item.graphic && item.enter?.preset === 'reveal' ? null : item.enter;
     const at = local + this.poseShift;  // Motion blur samples the pose across the shutter; the rest stays at this frame.
     const look = animatedLook(entrance, item.exit, at, item.length);

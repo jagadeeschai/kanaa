@@ -1,5 +1,5 @@
 /** Enter and exit presets and looks. backend/app/services/animation.py holds the same math. */
-export type Preset = 'fade' | 'dust' | 'shatter' | 'slide-up' | 'slide-down' | 'slide-left' | 'slide-right' | 'zoom' | 'pop' | 'blur' | 'bounce' | 'ground-rise' | 'blast' | 'magic-form' | 'magic-vanish' | 'particle-form' | 'rise-behind' | 'push-through'
+export type Preset = 'fade' | 'dust' | 'shatter' | 'light-write' | 'slide-up' | 'slide-down' | 'slide-left' | 'slide-right' | 'zoom' | 'pop' | 'blur' | 'bounce' | 'ground-rise' | 'blast' | 'magic-form' | 'magic-vanish' | 'particle-form' | 'rise-behind' | 'push-through'
   | 'ink-reveal' | 'smoke-reveal' | 'ember-reveal' | 'reveal' | 'soft-edge' | 'line' | 'chromatic' | 'prism' | 'echo' | 'pop-letters' | 'gravity' | 'split' | 'expand' | 'blur-sideways' | 'fly-through' | 'rapid-zoom' | 'fly-reveal' | 'fly-through-3d' | 'word-rise' | 'word-pop' | 'word-fade' | 'write-on';
 export type Animation = { preset: Preset; duration: number };
 export type TransitionKind = 'crossfade' | 'wipe' | 'slide' | 'zoom' | 'flash' | 'dip' | 'whip' | 'circle-open' | 'circle-close' | 'cross-blur'
@@ -148,7 +148,7 @@ export function dipWeights(p: number): [number, number, number] {
   const q = 1 - p; const before = smooth(0.8, 1, q); const after = smooth(0.2, 1, q);
   return [q * before, (1 - q) * (1 - after), q * (1 - before) + (1 - q) * after];
 }
-const OPACITY_SPAN: Partial<Record<Preset, number>> = { 'fly-through': 0.55, fade: 1, zoom: 1, pop: 1 / 3, blur: 1, bounce: 1 / 3, blast: 0.22, 'magic-form': 0.7, 'magic-vanish': 0.8, 'particle-form': 0.9, dust: 0.2, shatter: 0.2, 'rise-behind': 0.25, 'push-through': 0.35, chromatic: 0.4, prism: 0.4, echo: 0.5, 'blur-sideways': 0.6 };
+const OPACITY_SPAN: Partial<Record<Preset, number>> = { 'fly-through': 0.55, fade: 1, zoom: 1, pop: 1 / 3, blur: 1, bounce: 1 / 3, blast: 0.22, 'magic-form': 0.7, 'magic-vanish': 0.8, 'particle-form': 0.9, dust: 0.2, shatter: 0.2, 'light-write': 0.1, 'rise-behind': 0.25, 'push-through': 0.35, chromatic: 0.4, prism: 0.4, echo: 0.5, 'blur-sideways': 0.6 };
 const SLIDES: Partial<Record<Preset, [number, number]>> = { 'slide-up': [0, 1], 'slide-down': [0, -1], 'slide-left': [1, 0], 'slide-right': [-1, 0] };
 export const LOOKS: Record<LookName, [number, number, number, number, number]> = { none: [1, 1, 1, 1, 1], warm: [1.08, 1, 0.9, 1.02, 1.05], cool: [0.92, 1, 1.1, 1.02, 1], mono: [1, 1, 1, 1.1, 0], vivid: [1, 1, 1, 1.1, 1.35], film: [1.03, 1, 0.96, 0.88, 0.85] };
 export const REST: Look = { dx: 0, dy: 0, scale: 1, opacity: 1, blur: 0 };

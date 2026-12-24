@@ -99,3 +99,10 @@ test('a line out of broken glass breaks again as it leaves', () => {
   const text = get(setEntrance(song(), ids, 'glass'), 'l1');
   assert.deepEqual([entranceOf(text), text.enter.preset, text.exit.preset], ['glass', 'shatter', 'shatter']);
 });
+
+test('a line written in light gets half its time for the pen, and goes softly', () => {
+  const timeline = { layers: [{ id: 'words', kind: 'text', role: 'lyrics', items: [{ id: 'a', start: 0, length: 3, text: 'வா', size: 40, color: '#ffffff', style: 'shadow', position: 'bottom' }, { id: 'b', start: 4, length: 9, text: 'வா', size: 40, color: '#ffffff', style: 'shadow', position: 'bottom' }] }] };
+  const [short, long] = setEntrance(timeline, ['a', 'b'], 'light').layers[0].items;
+  assert.deepEqual([entranceOf(short), short.enter, short.exit.preset], ['light', { preset: 'light-write', duration: 1.5 }, 'fade']);
+  assert.equal(long.enter.duration, 2);
+});

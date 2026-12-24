@@ -1430,6 +1430,17 @@ def text_letters(body: dict):
     return {'boxes': json.loads(found.read_text()), 'labels': 'data:image/png;base64,' + base64.b64encode(picture.read_bytes()).decode(), 'words': word_numbers(item)}
 
 
+@router.post('/text-light')
+def text_light(body: dict):
+    """The pen's path over a title written in light (light_writing.py), so the preview follows the export's own hand."""
+    from app.services import light_writing
+    try:
+        item, fmt = Text.model_validate(body['text']), Format.model_validate(body['format'])
+    except (KeyError, ValidationError) as exc:
+        raise HTTPException(400, 'This text is not valid.') from exc
+    return light_writing.for_page(item, fmt)
+
+
 def voice_source(media_id: int | None, asset_id: str | None) -> tuple[Path, str]:
     try:
         if asset_id:
