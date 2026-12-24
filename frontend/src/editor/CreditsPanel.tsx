@@ -33,7 +33,8 @@ function remembered(): Saved | null {
 /** What is being typed for each project, kept while other tabs are open. */
 const drafts = new Map<number, CreditDetails>();
 
-function firstDetails(projectId: number, timeline: Parameters<typeof readCredits>[0], projectName: string): CreditDetails {
+/** The names this video's credits start from: its own, else those typed for the last one. */
+export function firstDetails(projectId: number, timeline: Parameters<typeof readCredits>[0], projectName: string): CreditDetails {
   const saved = remembered(), found = drafts.get(projectId) ?? readCredits(timeline);
   if (!found) return { title: projectName, roles: saved?.roles.length ? saved.roles : START, rights: saved?.rights ?? '' };
   // The video's own names, with the pictures these people were given before.

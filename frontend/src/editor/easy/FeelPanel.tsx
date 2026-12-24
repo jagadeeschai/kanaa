@@ -3,7 +3,7 @@
  * at once; the camera moves take minutes to make, so they are asked for separately. The themes are under More choices.
  */
 import { useContext, useMemo, useState } from 'react';
-import { ArrowLeft, ChevronRight, LoaderCircle } from 'lucide-react';
+import { ArrowLeft, ChevronRight, LoaderCircle, Sparkles } from 'lucide-react';
 import { photoThumbUrl } from '../../api/client';
 import { livingSource } from '../../timeline/living';
 import { mainLayer } from '../../timeline/model';
@@ -16,6 +16,8 @@ import { ThemesTabSection1 } from '../panels/tabs/ThemesTab';
 import { useEditor, useEditorPanel } from '../state/EditorContext';
 import { makeFeelMoves, stopFeelMoves, useFeelMoves } from './feel-moves';
 import { ez } from './easy-words';
+import { useMagic } from './magic';
+import { MagicPanel } from './MagicPanel';
 import { Said, useSaid } from './parts';
 
 const BEFORE = 1.5, AFTER = 3.5;  // Seconds played round a change of picture, long enough for a line to appear too.
@@ -23,18 +25,19 @@ const BEFORE = 1.5, AFTER = 3.5;  // Seconds played round a change of picture, l
 export function FeelPanel() {
   const simple = useContext(SimpleContext);
   const { leftTab, timeline } = useEditorPanel<EditorLeftRailBindings>('left');
-  const [more, setMore] = useState(false);
+  const [more, setMore] = useState(false), [magic, setMagic] = useState(false);
   if (leftTab !== 'themes' || !timeline) return null;
   if (!simple) return <ThemesTabSection1/>;
   if (more) return <><button className="ez-more-back" onClick={() => setMore(false)}><ArrowLeft size={16} strokeWidth={1.6}/>{ez('Simple choices')}</button><ThemesTabSection1/></>;
-  return <SimpleFeel onMore={() => setMore(true)}/>;
+  if (magic) return <MagicPanel onBack={() => setMagic(false)}/>;
+  return <SimpleFeel onMore={() => setMore(true)} onMagic={() => setMagic(true)}/>;
 }
 
-function SimpleFeel({ onMore }: { onMore: () => void }) {
+function SimpleFeel({ onMore, onMagic }: { onMore: () => void; onMagic: () => void }) {
   const { timeline, change, undo, mediaById, now } = useEditor();
   const { engineRef } = useEditorPanel<EditorLeftRailBindings>('left');
   const [said, setSaid] = useSaid();
-  const making = useFeelMoves();
+  const making = useFeelMoves(), magic = useMagic();
   const feel = feelOf(timeline);
   const pictures = mainLayer(timeline).items;
   const nothing = !arrivingPictures(timeline).length && !feelWords(timeline).length;
@@ -53,6 +56,8 @@ function SimpleFeel({ onMore }: { onMore: () => void }) {
   };
 
   return <div className="ez-words-panel">
+    {!nothing && <button className="ez-magic-card" onClick={onMagic}><i style={{ backgroundImage: second ?? first }}/>
+      <span><b><Sparkles size={15}/>{ez('Movie magic')}</b><small>{magic && 'done' in magic ? ez('Being made now…') : ez('Titles, weather, light and glass, placed to the song')}</small></span><ChevronRight size={17} strokeWidth={1.6}/></button>}
     <p className="ez-lead">{ez('How should the whole video move?')}</p>
     {nothing ? <p className="ez-note">{ez('Add a few pictures or words first.')}</p>
       : <div className="ez-feels">{FEELS.map(({ id, label, about }) => <button key={id} className={`ez-feel${feel?.id === id ? ' on' : ''}`} aria-pressed={feel?.id === id} onClick={() => pick(id)}>

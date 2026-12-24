@@ -158,7 +158,7 @@
 @keyframes ez-light{from{-webkit-mask-position:120% 0;mask-position:120% 0;-webkit-mask-size:300% 100%;mask-size:300% 100%}to{-webkit-mask-position:0 0;mask-position:0 0;-webkit-mask-size:300% 100%;mask-size:300% 100%}}
 
 /* Behind a door, the panel round it already has its margins. */
-.ed-easy .ed-panel-content>.ez-words-panel{overflow:visible;padding:4px 0 18px}.ed-easy .ed-panel-content>.ez-more-back{margin:0 0 4px}
+.ed-easy .ed-panel-content>.ez-words-panel{overflow:visible;padding:4px 0 18px}.ed-easy .ed-panel-content>.ez-more-back,.ed-easy .ez-words-panel>.ez-more-back{margin:0 0 4px}
 /* Feel: four ways for the whole video, each shown by one picture arriving after another. */
 .ez-words-panel p.ez-lead{margin:0 0 12px;font-size:14px;color:var(--text-2)}
 .ez-feels{display:grid;gap:10px}.ed-easy .ez-feel{display:grid;grid-template-columns:128px 1fr;align-items:center;gap:14px;padding:7px;border-radius:13px;text-align:left;background:var(--well);color:var(--text)}
@@ -177,6 +177,18 @@
 .ed-easy .ez-soft.wide,.ed-easy .ez-go.wide{display:flex;align-items:center;justify-content:center;gap:9px;width:100%;margin-top:14px}
 .ed-easy .ez-plain{height:34px;padding:0 12px;border:0;background:none;color:var(--text-2);font-size:13.5px}.ed-easy .ez-plain:hover{color:var(--text)}
 .ed-easy progress{appearance:none;display:block;width:100%;height:6px;margin:0 0 12px;border:0;border-radius:3px;overflow:hidden;background:var(--ez-lift)}.ed-easy progress::-webkit-progress-bar{background:none}.ed-easy progress::-webkit-progress-value{border-radius:3px;background:var(--text);transition:width .4s}
+
+/* Movie magic. */
+.ez-magic-name{display:flex;align-items:center;gap:8px;margin:2px 0 14px;font-size:20px;line-height:26px;font-weight:600}.ez-magic-name svg{color:#e8a93c}
+.ed-easy .ez-magic-card{position:relative;display:grid;grid-template-columns:1fr auto;align-items:end;width:100%;min-height:104px;margin-bottom:20px;padding:14px;border-radius:14px;overflow:hidden;color:#fff;text-align:left;background:#15101c}
+.ez-magic-card i{position:absolute;inset:0;background:center/cover;transition:transform 1.4s ease-out}.ez-magic-card i::after{content:"";position:absolute;inset:0;background:linear-gradient(200deg,#0000 20%,#0c0812d9 78%),radial-gradient(circle at 78% 20%,#ffcf7a66,#0000 55%)}
+.ez-magic-card:is(:hover,:focus-visible) i{transform:scale(1.07)}.ez-magic-card>:not(i){position:relative}.ez-magic-card b{display:flex;align-items:center;gap:7px;font-size:17px;line-height:24px;font-weight:600}.ez-magic-card b svg{color:#ffd98f}.ez-magic-card small{display:block;font-size:12.5px;line-height:17px;color:#e9e3f0}
+.ez-magic{display:grid;gap:4px;margin:14px 0 0;padding:0;list-style:none}.ez-magic li{display:grid;grid-template-columns:112px 1fr;align-items:center;gap:12px}.ez-magic li:not(.on)>*{opacity:.45}
+.ez-magic .ez-tile-picture{margin:0;aspect-ratio:16/9;border-radius:8px}.ez-magic .ez-tile-picture>*{grid-area:1/1}.ez-magic .ez-shot{width:100%;height:100%;background:center/cover}
+.ez-magic em{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#000a;color:#fff;opacity:0;transition:opacity .15s}.ez-tile:is(:hover,:focus-visible) em{opacity:1}
+.ez-magic label{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:63px;cursor:pointer}.ez-magic label b{display:block;font-size:13.5px;line-height:18px;font-weight:600}.ez-magic label small{display:block;margin-top:2px;font-size:12px;line-height:16px;color:var(--muted)}
+.ez-magic input{flex:none;width:18px;height:18px;accent-color:var(--ez-ring)}
+.ez-magic-light path{fill:none;stroke:#ffdf9a;stroke-width:1.3;stroke-linecap:round;filter:drop-shadow(0 0 2px #ffb03c)}.ez-magic-dust circle{fill:#ffd47c}.ez-magic-sequence{background-blend-mode:multiply;background-color:#5b4322!important}.ez-magic-sequence b{color:#ffe2a6;font-size:11cqw;white-space:normal;text-align:center;line-height:1.25}
 
 /* The song. */
 .ez-song-now{display:flex;align-items:center;gap:13px;min-height:60px;padding:0 16px;border-radius:13px;background:var(--well)}.ez-song-now svg{flex:none;color:var(--muted)}.ez-song-now span{min-width:0}.ez-song-now b{display:block;font-weight:600;line-height:24px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ez-song-now small{color:var(--muted);font-size:12.5px}
