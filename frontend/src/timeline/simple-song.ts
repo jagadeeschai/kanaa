@@ -1,6 +1,6 @@
 /** The simple editor's song: which sound it is, another one in its place, and what becomes of the lyrics. */
 import { needsLoop, pictureEnd } from './loop.ts';
-import { audioLayers, findSound, MUSIC_VOLUME, removeSound, updateSound, type Sound, type Timeline } from './model.ts';
+import { audioLayers, findSound, isEffectSounds, MUSIC_VOLUME, removeSound, updateSound, type Sound, type Timeline } from './model.ts';
 import { allLyrics } from './simple-words.ts';
 import { themeMusic } from './themes.ts';
 
@@ -13,7 +13,7 @@ export type NewSong = { asset_id: string; duration: number; name: string };
 export function songOf(timeline: Timeline): Sound | null {
   const own = audioLayers(timeline).find((layer) => layer.id === 'song')?.items.find((sound) => sound.asset_id);
   if (own) return own;
-  const music = audioLayers(timeline).filter((layer) => !/narrat|voice/i.test(layer.name ?? '')).flatMap((layer) => layer.items)
+  const music = audioLayers(timeline).filter((layer) => !isEffectSounds(layer) && !/narrat|voice/i.test(layer.name ?? '')).flatMap((layer) => layer.items)
     .filter((sound) => sound.asset_id && !/narrat|voice/i.test(sound.name) && (sound.out - sound.in) / sound.speed >= LEAST_SONG);
   return themeMusic(timeline) ?? music.sort((a, b) => (b.out - b.in) / b.speed - (a.out - a.in) / a.speed)[0] ?? null;
 }

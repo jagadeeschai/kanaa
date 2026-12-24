@@ -35,12 +35,13 @@ def _store(asset_id: str) -> Path:
 
 
 def _write_wav(path: Path, samples: np.ndarray) -> None:
+    """`samples`: one row a moment; two columns when the ears hear different things."""
     path.parent.mkdir(parents=True, exist_ok=True)
     data = (np.clip(samples, -1, 1) * 32767).astype('<i2')
     temporary = path.with_suffix('.tmp')
     with wave.open(str(temporary), 'wb') as output:
         output.setnchannels(2); output.setsampwidth(2); output.setframerate(RATE)
-        output.writeframes(np.repeat(data[:, None], 2, axis=1).tobytes())
+        output.writeframes((data if data.ndim == 2 else np.repeat(data[:, None], 2, axis=1)).tobytes())
     temporary.replace(path)
 
 

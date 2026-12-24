@@ -35,7 +35,7 @@ def register(server, api, media, timeline_of, save, find, look_up, list_media, R
 
     def song_of(timeline: dict) -> dict | None:
         """The song the beats come from: the longest sound with a song file on an audible track (beats.ts beatSound)."""
-        sounds = [sound for layer in timeline['layers'] if layer['kind'] == 'audio' and not layer.get('muted')
+        sounds = [sound for layer in timeline['layers'] if layer['kind'] == 'audio' and not layer.get('muted') and not str(layer.get('id')).startswith('effect-sounds')
                   for sound in layer['items'] if not sound.get('muted') and sound.get('asset_id')]
         return max(sounds, key=lambda sound: (sound['out'] - sound['in']) / sound.get('speed', 1), default=None)
 

@@ -8,7 +8,7 @@ import { t } from '../../i18n';
 import { BRAND_SIZES, brandClip, fadeBrand, moveBrand, resizeBrand } from '../../timeline/brand';
 import { CINEMATIC_PRESETS, activeCinematicPreset, applyCinematicPreset, clearCinematicPreset } from '../../timeline/cinematic';
 import { BarsPicker } from './BarsPicker';
-import { type Adjust, CINEMATIC, type Corner, FORMATS, type Finish, type Format, type Sound, type Timeline, audioLayers, duration, mainLayer, soundLength, timecode } from '../../timeline/model';
+import { type Adjust, CINEMATIC, type Corner, FORMATS, type Finish, type Format, type Sound, type Timeline, audioLayers, duration, isEffectSounds, mainLayer, soundLength, timecode } from '../../timeline/model';
 import { activeTheme } from '../../timeline/themes';
 import { type Photo } from '../../types/photo';
 import { ValueSlider } from '../controls';
@@ -115,7 +115,7 @@ export function ProjectInspector() {
       </Group>
       <Group title="Loudness" tab="sound" startOpen changed={Boolean(timeline.normalize_audio)} keywords="loudness normalize volume level even out audio" tip="Makes the whole video as loud as social apps expect." help="music-volume-ducking">
         {(() => {
-          const ends = audioLayers(timeline).flatMap((layer) => layer.items.filter((sound) => !sound.muted).map((sound) => sound.start + soundLength(sound)));
+          const ends = audioLayers(timeline).filter((layer) => !isEffectSounds(layer)).flatMap((layer) => layer.items.filter((sound) => !sound.muted).map((sound) => sound.start + soundLength(sound)));
           if (!ends.length) return null;
           const silentTail = Math.max(0, duration(timeline) - Math.max(...ends));
           return silentTail > 1

@@ -5,7 +5,7 @@ import threading
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Body, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import ValidationError
 
@@ -2051,6 +2051,16 @@ def use_sound_effect(effect_id: str):
         return sound_effect_service.use(effect_id)
     except ValueError as exc:
         raise HTTPException(404, str(exc)) from exc
+
+
+@router.post('/effect-sounds')
+def make_effect_sounds(sounds: list[dict] = Body(max_length=300, embed=True)):
+    """The sounds of the film effects, in the order asked for; each is made on this Mac the first time (about a second)."""
+    from app.services import effect_sounds
+    try:
+        return {'sounds': [effect_sounds.made(str(sound['kind']), float(sound['seconds']), float(sound.get('lands', 0))) for sound in sounds]}
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(422, 'This effect sound is not possible.') from exc
 
 
 @router.get('/travel-map/status')

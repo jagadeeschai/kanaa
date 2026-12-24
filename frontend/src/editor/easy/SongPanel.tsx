@@ -13,6 +13,7 @@ import { t } from '../../i18n';
 import { SimpleContext, useShort } from '../layout';
 import type { EditorLeftRailBindings } from '../panels/EditorLeftRail';
 import { AudioTabSection1 } from '../panels/tabs/AudioTab';
+import { EffectSoundsPart } from '../effect-sounds';
 import { useEditor, useEditorPanel } from '../state/EditorContext';
 import { clock } from './EasyShell';
 import { ez } from './easy-words';
@@ -104,6 +105,7 @@ function SimpleSong({ onMore }: { onMore: () => void }) {
             <button className="ez-use" aria-label={`${ez('Use')}: ${track.name}`} disabled={bringing !== null} onClick={() => use(track)}>{bringing === track.id ? <LoaderCircle className="spin" size={13}/> : ez('Use')}</button></li>)}</ul>
           {!found.length && <p className="ez-note">{ez('No song found.')}</p>}{list.more}</>}
       </Part></>}
+    {!asking && <EffectSoundsPart/>}
     <button className="ez-row" onClick={onMore}>{ez('More choices')}<ChevronRight size={16} strokeWidth={1.6}/></button>
     <Said said={said} onUndo={() => { undo?.(); setSaid(null); }}/>
   </div>;

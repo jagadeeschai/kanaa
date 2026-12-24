@@ -2,7 +2,7 @@
  * What the simple editor's strip shows: the pictures of the main track, one line of words under them, and the sound.
  * It only reads the timeline. Words sit at their own times, so a lyric may run across two pictures.
  */
-import { clipLength, mainLayer, type AudioLayer, type Clip, type Sound, type Timeline } from './model.ts';
+import { clipLength, isEffectSounds, mainLayer, type AudioLayer, type Clip, type Sound, type Timeline } from './model.ts';
 
 /** Pixels a second on the strip: a 5 second scene is about as wide as its picture. */
 export const STRIP_SCALE = 24;
@@ -89,9 +89,9 @@ export function momentOf(item: { start: number; length: number }, t: number, set
 /** How far into a scene its transition from the one before lasts. */
 export const sceneSettle = (clip: Clip) => (clip.transition_in?.duration ?? 0) / 2 + 0.05;
 
-const heard = (layer: AudioLayer, sound: Sound) => !layer.muted && !layer.hidden && !sound.muted && sound.volume > 0;
+const heard = (layer: AudioLayer, sound: Sound) => !isEffectSounds(layer) && !layer.muted && !layer.hidden && !sound.muted && sound.volume > 0;
 
-/** The sounds heard, music and voice together, each with its own times. */
+/** The sounds heard, music and voice together, each with its own times. The film effects' own are left out: they belong to their effects. */
 export function stripSounds(timeline: Timeline): { sound: Sound; start: number; end: number; volume: number }[] {
   return timeline.layers.flatMap((layer) => (layer.kind === 'audio' ? layer.items.filter((sound) => heard(layer, sound)).map((sound) => ({
     sound, start: sound.start, end: sound.start + (sound.out - sound.in) / (sound.speed || 1), volume: Math.min(1, sound.volume * (layer.volume ?? 1)) })) : []));

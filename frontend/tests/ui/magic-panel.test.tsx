@@ -40,6 +40,7 @@ const kanaa = (empty: number, fails?: number) => (url: string, body: any) => {
   const id = Number(url.match(/photos\/(\d+)/)?.[1]);
   if (url.includes('/focus')) return { x: 0.5, y: 0.5, faces: 1, people: id === empty ? [] : [[0.3, 0.2, 0.6, 0.9]] };
   if (url.includes('/living')) return id === fails ? new Error('There are no people in this picture.') : { status: 'ready', output_photo_id: 1000 + id };
+  if (url.includes('/effect-sounds')) return { sounds: body.sounds.map((_: unknown, at: number) => ({ asset_id: String(at).padStart(32, '0'), duration: 9 })) };
   if (url.includes('/title-sequence')) return { media_id: 2000 };
   return { id, media_type: 'video', duration: 9.2, width: 2560, height: 1440 };
 };
@@ -77,6 +78,7 @@ describe('Movie magic', () => {
     expect(titles.roles).toEqual([{ label: 'Music', name: 'Raja' }]);
     expect(mainLayer(titles.timeline).items.some((item: any) => item.media_id > 1000)).toBe(true);  // It comes out into the pictures as they now are.
     expect(given[0].layers.some((layer) => layer.id === 'credits-sequence')).toBe(true);
+    expect(given[0].layers.find((layer) => layer.id === 'effect-sounds')!.items.map((item: any) => item.name)).toContain('Title sequence');  // Heard, in the same step.
     expect(mainLayer(given[0]).items.map((item) => item.start)).toEqual([0, 8, 16, 24, 32, 40]);
     await userEvent.click(screen.getByRole('button', { name: 'Take it all back' }));
     expect(undo).toHaveBeenCalledOnce();
@@ -92,5 +94,16 @@ describe('Movie magic', () => {
     const items = mainLayer(given[0]).items;
     expect(items[3].media_id).toBe(303);
     expect(items.filter((item) => item.living).length).toBeGreaterThan(0);
+  });
+
+  it('is silent when asked to be, and does not ask again once sounds are on', async () => {
+    answers = kanaa(0);
+    const { given } = show(400, 4);
+    await open();
+    await userEvent.click(screen.getByRole('switch', { name: /With sound/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add the magic' }));
+    await screen.findByText(/in your video/);
+    expect(given[0].effect_sounds ?? null).toBeNull();
+    expect(calls.some(([url]) => url.includes('/effect-sounds'))).toBe(false);
   });
 });

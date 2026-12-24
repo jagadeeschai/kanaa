@@ -447,7 +447,8 @@
    "lut": null,
    "lut_amount": 1.0,
    "shutter_blur": false,
-   "feel": null
+   "feel": null,
+   "effect_sounds": null
   },
   "baked": {
    "back": [
@@ -1011,7 +1012,8 @@
    "lut": null,
    "lut_amount": 1.0,
    "shutter_blur": false,
-   "feel": null
+   "feel": null,
+   "effect_sounds": null
   },
   "baked": {
    "back": [
@@ -1598,7 +1600,8 @@
    "lut": null,
    "lut_amount": 1.0,
    "shutter_blur": false,
-   "feel": null
+   "feel": null,
+   "effect_sounds": null
   },
   "baked": {
    "back": [
@@ -2108,7 +2111,8 @@
    "lut": null,
    "lut_amount": 1.0,
    "shutter_blur": false,
-   "feel": null
+   "feel": null,
+   "effect_sounds": null
   },
   "baked": {
    "back": [

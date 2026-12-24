@@ -123,7 +123,7 @@ export type Finish = { letterbox: boolean; /** The shape between the bars; none 
 export const CINEMATIC: Finish = { letterbox: false, grade: 0.7, glow: 0.35, vignette: 0.55, grain: 0.3 };
 /** One camera over the whole picture (camera.ts): pan, push in and focus; keys in timeline seconds. */
 export type Camera = { move?: 'push' | 'left' | 'right' | 'drift' | 'custom' | null; x?: number; y?: number; zoom?: number; focus?: number; depth_blur?: number; keyframes?: Partial<Record<'x' | 'y' | 'zoom' | 'focus', Keyframe[]>> };
-export type Timeline = { version: 2; format: Format; layers: (VideoLayer | AudioLayer | TextLayer | CaptionLayer | BlurLayer | AdjustLayer)[]; normalize_audio?: boolean; sources_roll?:boolean; documentary_sound?: {enabled:boolean;asset_id:string;duration:number;peak:number}|null; camera?: Camera | null; finish?: Finish | null; lut?: string | null; lut_amount?: number; shutter_blur?: boolean; /** How the whole video moves (simple-feel.ts): only remembered, so what was set by hand can be told apart. */ feel?: 'calm' | 'romantic' | 'grand' | 'lively' | null };
+export type Timeline = { version: 2; format: Format; layers: (VideoLayer | AudioLayer | TextLayer | CaptionLayer | BlurLayer | AdjustLayer)[]; normalize_audio?: boolean; sources_roll?:boolean; documentary_sound?: {enabled:boolean;asset_id:string;duration:number;peak:number}|null; camera?: Camera | null; finish?: Finish | null; lut?: string | null; lut_amount?: number; shutter_blur?: boolean; /** How the whole video moves (simple-feel.ts): only remembered, so what was set by hand can be told apart. */ feel?: 'calm' | 'romantic' | 'grand' | 'lively' | null; /** The film effects have sounds (effect-sounds.ts): every effect given one so far. None: without. */ effect_sounds?: string[] | null };
 
 /** Each letterbox bar's height as a share of the frame: bars to 2.39:1, only on a landscape or square frame. Matches bar_share in finish_service.py. */
 export function barShare(format: { width: number; height: number }): number {
@@ -178,6 +178,9 @@ export function mainLayer(timeline: Timeline): VideoLayer {
   return found;
 }
 
+/** The layers the film effects' sounds are on (effect-sounds.ts): never the video's music. */
+export const EFFECT_SOUNDS = 'effect-sounds';
+export const isEffectSounds = (layer: Timeline['layers'][number]): layer is AudioLayer & { id: `effect-sounds${string}` } => layer.kind === 'audio' && layer.id.startsWith(EFFECT_SOUNDS);
 export const audioLayers = (timeline: Timeline) => timeline.layers.filter((layer): layer is AudioLayer => layer.kind === 'audio');
 
 export const textLayers = (timeline: Timeline) => timeline.layers.filter((layer): layer is TextLayer => layer.kind === 'text');

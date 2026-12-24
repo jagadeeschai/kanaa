@@ -1,6 +1,6 @@
 /** Music visualiser on the timeline: one Screen layer, its clip spanning the song, so the light moves with the music.
  * The style and colour live in the clip's name, so the panel can show what is on and change or remove it. */
-import { MAX_VIDEO_LAYERS, newClip, type Clip, type Sound, type Timeline, type VideoLayer } from './model.ts';
+import { isEffectSounds, MAX_VIDEO_LAYERS, newClip, type Clip, type Sound, type Timeline, type VideoLayer } from './model.ts';
 
 export const VISUALISER_LAYER = 'Visualiser';
 export type VisualiserStyle = 'bars' | 'circle' | 'wave';
@@ -9,7 +9,7 @@ export const VISUALISER_COLOURS = ['#7dd3fc', '#ffd54a', '#f472b6', '#a78bfa', '
 
 /** The song the visualiser follows: the longest uploaded song on an audio layer. */
 export function songOf(timeline: Timeline): Sound | null {
-  const songs = timeline.layers.flatMap((layer) => layer.kind === 'audio' && !layer.muted ? layer.items.filter((sound) => sound.asset_id && !sound.muted) : []);
+  const songs = timeline.layers.flatMap((layer) => layer.kind === 'audio' && !layer.muted && !isEffectSounds(layer) ? layer.items.filter((sound) => sound.asset_id && !sound.muted) : []);
   return songs.sort((a, b) => (b.out - b.in) / b.speed - (a.out - a.in) / a.speed)[0] ?? null;
 }
 

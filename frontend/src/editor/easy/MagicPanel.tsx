@@ -9,6 +9,7 @@ import { t } from '../../i18n';
 import { clean } from '../../timeline/film-credits';
 import { livingSource } from '../../timeline/living';
 import { levelFor, magicTakes, planMagic, prepareMagic, type MagicIdea, type MagicLevel, type MagicWhy } from '../../timeline/magic';
+import { soundsOn } from '../../timeline/effect-sounds';
 import { mainLayer } from '../../timeline/model';
 import { songName } from '../../timeline/release';
 import { beforeIt } from '../../timeline/flights';
@@ -19,7 +20,7 @@ import { useEditor, useEditorPanel } from '../state/EditorContext';
 import { AirPicture } from './AirPicture';
 import { ez } from './easy-words';
 import { factsFrom, orderMagic, stopMagic, useMagic } from './magic';
-import { Seg } from './parts';
+import { Seg, Switch } from './parts';
 
 const LEVELS: [MagicLevel, string][] = [['gentle', 'A little'], ['cinematic', 'Like a film'], ['big', 'Grand show']];
 const LOOKERS = 3;  // Pictures looked at side by side.
@@ -73,6 +74,7 @@ export function MagicPanel({ onBack }: { onBack: () => void }) {
   const making = useMagic(), busy = making && 'done' in making ? making : null;
   const [level, setLevel] = useState<MagicLevel>(() => levelFor(timeline.feel));
   const [off, setOff] = useState<ReadonlySet<string>>(new Set());
+  const [sound, setSound] = useState(true), heard = soundsOn(timeline);  // Already settled for this video: nothing to ask.
   const facts = useMemo(() => factsFrom(mediaById), [mediaById]);
   const pictures = useMemo(() => [...new Set(mainLayer(timeline).items.map(livingSource))].filter((id) => facts(id)?.media_type === 'image'), [timeline, facts]);
   const looked = usePeople(pictures);
@@ -103,7 +105,8 @@ export function MagicPanel({ onBack }: { onBack: () => void }) {
             : <><ul className="ez-magic">{ideas.map((idea) => { const on = !off.has(idea.id), name = ez(nameOf(idea)); return <li key={idea.id} className={on ? 'on' : ''}>
               <button className="ez-tile" aria-label={ez('Play {name} at {time}', { name, time: clock(idea.at) })} onClick={() => play(idea)}><MagicPicture idea={idea} before={idea.kind === 'fly' || idea.kind === 'shatter' ? livingSource(beforeIt(timeline, idea.clips[0])!) : null}/></button>
               <label><span><b>{name}</b><small>{clock(idea.at)} · {whyOf(idea.why)}</small></span><input type="checkbox" checked={on} onChange={() => flip(idea.id)}/></label></li>; })}</ul>
-            <button className="ez-go wide" disabled={!chosen.length} onClick={() => orderMagic(timeline, chosen)}><Sparkles size={15}/>{ez('Add the magic')}</button>
+            {!heard && <Switch label="With sound" note="Each effect is heard, low under the song." on={sound} onChange={setSound}/>}
+            <button className="ez-go wide" disabled={!chosen.length} onClick={() => orderMagic(timeline, chosen, sound && !heard)}><Sparkles size={15}/>{ez('Add the magic')}</button>
             {chosen.length > 0 && <p className="ez-note">{ez('About {minutes} min. You can keep working.', { minutes })}</p>}</>}
       </>}
   </div>;

@@ -9,17 +9,20 @@ import { landMagic, prepareMagic, type MagicIdea } from '../../timeline/magic';
 import { mainLayer, type SourceFacts, type Timeline } from '../../timeline/model';
 import { laySequence } from '../../timeline/title-sequence';
 import type { Photo } from '../../types/photo';
+import { withSounds } from '../effect-sounds';
+import { switchSounds } from '../../timeline/effect-sounds';
 import { EditorContext } from '../state/EditorContext';
 
 export type MagicMaking = { done: number; total: number; part: number; titles: boolean } | { finished: number; problem: string | null; /** The video as it was left, so it is taken back only while nothing has been done since. */ after: Timeline | null };
-type Order = { asked: Timeline; ideas: MagicIdea[] };
+type Order = { asked: Timeline; ideas: MagicIdea[]; sound: boolean };
 const OPEN = 'kanaa:magic';
 let state: MagicMaking | null = null;
 let work = { stopped: true, job: null as string | null };
 const watchers = new Set<() => void>();
 const tell = (next: MagicMaking | null) => { state = next; watchers.forEach((watcher) => watcher()); };
 
-export const orderMagic = (asked: Timeline, ideas: MagicIdea[]) => window.dispatchEvent(new CustomEvent<Order>(OPEN, { detail: { asked, ideas } }));
+/** `sound`: the effects are heard as well, unless the video had that settled already. */
+export const orderMagic = (asked: Timeline, ideas: MagicIdea[], sound: boolean) => window.dispatchEvent(new CustomEvent<Order>(OPEN, { detail: { asked, ideas, sound } }));
 /** Nothing is changed; what was already made is kept, so asking again is quicker. */
 export function stopMagic() { work.stopped = true; if (work.job) void cancelRenderJob(work.job).catch(() => {}); if (state) tell(null); }
 export const useMagic = () => useSyncExternalStore((watcher) => { watchers.add(watcher); return () => { watchers.delete(watcher); }; }, () => state);
@@ -30,7 +33,7 @@ export function MagicHost() {
   const store = useContext(EditorContext), live = useRef(store);
   live.current = store;
   useEffect(() => {
-    const make = async ({ asked, ideas }: Order) => {
+    const make = async ({ asked, ideas, sound }: Order) => {
       stopMagic();
       const mine: typeof work = work = { stopped: false, job: null as string | null }, project = live.current?.projectId;
       const todo = prepareMagic(asked, ideas, factsFrom(live.current?.mediaById)), { jobs } = todo.plan, total = jobs.length + Number(Boolean(todo.sequence));
@@ -64,11 +67,16 @@ export function MagicHost() {
         titles = await ask('/api/title-sequence', { timeline: landMagic(here()!.timeline!, asked, todo, made, newId).timeline, title, roles, style, start, length }, 'media_id', jobs.length, true);
         if (mine.stopped) return;
       }
+      const land = (timeline: Timeline) => { const { timeline: next, done } = landMagic(timeline, asked, todo, made, newId); return { next: titles !== null ? laySequence(next, todo.sequence!, titles) : next, done }; };
+      const lengths = new Map(videos.map((video) => [video.id, video.duration ?? null])), heard = (timeline: Timeline) => withSounds(sound ? switchSounds(timeline, true) : timeline, (id) => lengths.get(id) ?? here()?.mediaById?.get(id)?.duration);
+      const before = here()?.timeline;
+      if (before) { try { await heard(land(before).next); } catch (error) { problem ??= (error as Error).message; } }  // Made now, so that they go in together below.
+      if (mine.stopped) return;
       mine.stopped = true;
       const now = here();
       if (!now) { tell(null); return; }  // Another video is open: never touch it.
       videos.forEach((video) => now.addMedia(video));
-      const landed = landMagic(now.timeline!, asked, todo, made, newId), next = titles !== null ? laySequence(landed.timeline, todo.sequence!, titles) : landed.timeline;
+      const landed = land(now.timeline!), next = await heard(landed.next).catch(() => landed.next);
       const finished = landed.done.length + Number(titles !== null);
       if (finished) now.change(next);
       tell({ finished, problem, after: finished ? next : null });

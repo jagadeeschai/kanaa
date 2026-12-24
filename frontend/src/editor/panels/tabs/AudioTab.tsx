@@ -7,6 +7,7 @@ import { removeEffects } from "../../../timeline/sfx";
 import { useEditorPanel } from "../../state/EditorContext";
 import type { EditorLeftRailBindings } from '../EditorLeftRail';
 import NarratePanel from '../../NarratePanel';
+import { EffectSoundsPart } from '../../effect-sounds';
 import DocumentarySoundPanel from '../../DocumentarySoundPanel';
 import LyricSectionsPanel from '../../LyricSectionsPanel';
 import SectionLightsPanel from '../../SectionLightsPanel';
@@ -61,6 +62,7 @@ export function AudioTabSection1() {
                 {placed && <button className="ed-icon small" aria-label={`Remove the ${kind === 'whoosh' ? 'whooshes' : 'hits'}`} title="Remove them" onClick={() => { if (timeline) change(removeEffects(timeline, kind)); }}><X size={13}/></button>}</div></div>; })}
             {sfxNote && <p className="ed-tip" role="status">{sfxNote}</p>}
             {soundEffects && soundEffects.every((effect) => effect.own) && <InfoLine>Whooshes and hits in your music library (by name, under 30 seconds) show here too.</InfoLine>}</section>}
+          <EffectSoundsPart/>
           <DocumentarySoundPanel/>
           </>}
         </>}</>);

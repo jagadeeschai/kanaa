@@ -2,7 +2,7 @@
  * Cut to the beat: each clip on the main track ends on the music's beat nearest to where it ends now.
  * Uses the same beat finder as lyric videos (backend beat_service.py), on the song already in the video.
  */
-import { audioLayers, mainLayer, type Clip, type Sound, type SourceFacts, type Timeline } from './model.ts';
+import { audioLayers, isEffectSounds, mainLayer, type Clip, type Sound, type SourceFacts, type Timeline } from './model.ts';
 
 /** Shorter than this and a cut feels like a flash. */
 export const MIN_BEAT_CLIP = 0.5;
@@ -11,7 +11,7 @@ const round = (value: number) => Math.round(value * 1000) / 1000;
 
 /** The song the cuts follow: the longest song (not a clip's own sound) on an audible audio track. */
 export function beatSound(timeline: Timeline): (Sound & { asset_id: string }) | null {
-  const sounds = audioLayers(timeline).filter((layer) => !layer.muted).flatMap((layer) => layer.items).filter((sound) => !sound.muted && Boolean(sound.asset_id));
+  const sounds = audioLayers(timeline).filter((layer) => !layer.muted && !isEffectSounds(layer)).flatMap((layer) => layer.items).filter((sound) => !sound.muted && Boolean(sound.asset_id));
   return (sounds.sort((a, b) => (b.out - b.in) / b.speed - (a.out - a.in) / a.speed)[0] as (Sound & { asset_id: string }) | undefined) ?? null;
 }
 

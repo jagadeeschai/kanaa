@@ -197,7 +197,7 @@ def read(timeline: dict, name_of: Callable[[int], str]) -> dict:
     """The style of a lyric video. name_of(media id) -> its file's name, '' when it is gone. Raises NoStyle."""
     words, pictures, lights = _words(timeline), _pictures(timeline, name_of), _lights(timeline, name_of)
     ids = [item['id'] for layer in timeline['layers'] for item in layer['items']]
-    songs = [item.get('fade_out', 0) for layer in timeline['layers'] if layer['kind'] == 'audio' for item in layer['items']]
+    songs = [item.get('fade_out', 0) for layer in timeline['layers'] if layer['kind'] == 'audio' and not layer['id'].startswith('effect-sounds') for item in layer['items']]
     entrances = {(each or {}).get('preset') for each in words['enter']}
     near = max(LOOKS, key=lambda look: (len(set(LOOKS[look]['light']) & set((lights or {}).get('effects', []))), len(entrances & set(LOOKS[look]['enter'])), look == 'romantic'))
     return {'version': VERSION, 'mood': FEELS.get(timeline.get('feel') or '', near), 'words': words, 'pictures': pictures, 'lights': lights,

@@ -1163,6 +1163,9 @@ class Timeline(Strict):
     shutter_blur: bool = False
     # How the whole video moves (simple-feel.ts). Only remembered: the items hold the movement itself.
     feel: Optional[Literal['calm', 'romantic', 'grand', 'lively']] = None
+    # The film effects have sounds of their own (effect-sounds.ts), on layers called effect-sounds. The list is every effect given one so
+    # far, so a sound the person took off stays off; none means the video goes without them.
+    effect_sounds: Optional[List[str]] = Field(default=None, max_length=MAX_ITEMS)
 
     @model_validator(mode='after')
     def limits(self):
