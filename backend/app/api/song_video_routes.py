@@ -1,11 +1,11 @@
 """Song to video (song_video_service.py): listen, plan, pictures, make. Each is asked for by the page, one after another.
-And the styles it can be made in (song_style_service.py)."""
+And the styles it can be made in (song_style_service.py), and several songs in one go (song_batch_service.py)."""
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, model_validator
 
-from app.services import song_story_service as story, song_style_service as styles, song_video_service as service
+from app.services import song_story_service as story, song_batch_service as batches, song_style_service as styles, song_video_service as service
 from app.services.ai_settings_service import read_settings
 from app.services.job_service import JobCancelled, update_job
 from app.services.media_service import get_media
@@ -215,8 +215,16 @@ def draw(data: PicturesRequest):
     return {'job_id': job_id}
 
 
+def api_base(request: Request) -> str:
+    return str(request.base_url).rstrip('/') + '/api'
+
+
 @router.post('/song-video/make')
 def make(data: MakeRequest, request: Request):
+    return start_make(data, api_base(request))
+
+
+def start_make(data: MakeRequest, base: str) -> dict[str, str]:
     import httpx
     from kanaa_mcp import server as mcp, song_style
     the_song(data.asset_id)
@@ -227,7 +235,6 @@ def make(data: MakeRequest, request: Request):
     if data.like:
         style = the_style(lambda: styles.find(data.like.project_id, data.like.style_id))
         build = {**build, **song_style.choices(style), 'style': style, 'brand_intro': style['credits']['brand_intro'] and bool(build.get('logo_media_id'))}
-    base = str(request.base_url).rstrip('/') + '/api'
 
     def run(should_cancel):
         def say(phase, percent):
@@ -241,3 +248,81 @@ def make(data: MakeRequest, request: Request):
 
     job_id = enqueue_render('song_video', f'Making {name}', run, total=100)
     return {'job_id': job_id}
+
+
+class BatchSong(ListenRequest):
+    name: str = Field(min_length=1, max_length=100)
+    feel: story.Feel
+    like: Like | None = None
+    credits: dict[Literal['song_by', 'music', 'singers', 'presented_by'], str] = Field(default_factory=dict)  # Where they are not the same as the others'.
+    photos: list[int] = Field(default_factory=list, max_length=60)
+
+
+class BatchRequest(BaseModel):
+    songs: list[BatchSong] = Field(min_length=1, max_length=batches.MOST_SONGS)
+    ai: bool  # AI pictures for every song; else the photos given with each.
+    who: story.Who = 'couple'
+    where: story.Where = 'song'
+    use_ai: bool = False
+    canvas: Canvas = 'landscape'
+    build: dict[str, Any] = Field(default_factory=dict)
+    pictures_to_make: int = Field(default=0, ge=0, le=story.MOST * batches.MOST_SONGS)  # What the person agreed to pay for, over all the songs.
+
+
+class LookedAt(BaseModel):
+    swapped: dict[int, int] = Field(default_factory=dict)
+    again: dict[int, str] = Field(default_factory=dict)
+
+
+class GoOnRequest(BaseModel):
+    looks: dict[str, LookedAt] = Field(default_factory=dict)
+    pictures_to_make: int = Field(default=0, ge=0, le=story.MOST * batches.MOST_SONGS)
+
+
+def checked(call) -> Any:
+    try:
+        return call()
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.get('/song-batch')
+def batch():
+    return {'batch': batches.latest(), 'room': batches.room()}
+
+
+@router.post('/song-batch')
+def start_batch(data: BatchRequest, request: Request):
+    songs = []
+    for song in data.songs:
+        in_order(song.cues)
+        lines = [line.strip() for line in song.lines if line.strip()]
+        if not song.cues and (not lines or any(len(line) > 500 for line in lines)):
+            raise HTTPException(400, 'Paste between 1 and 500 lyric lines, up to 500 characters each.')
+        for media in song.photos if not data.ai else []:
+            the_scenes(PicturesRequest(name=song.name, scenes=[Scene(start=0, media_id=media)], pictures_to_make=1))
+        songs.append({**song.model_dump(), 'lines': lines})
+    return {'id': checked(lambda: batches.start(songs, ai=data.ai, who=data.who, where=data.where, use_ai=data.use_ai, canvas=data.canvas, build=data.build, pictures_to_make=data.pictures_to_make, base=api_base(request)))}
+
+
+@router.post('/song-batch/go-on')
+def go_on(data: GoOnRequest, request: Request):
+    checked(lambda: batches.go_on({key: look.model_dump() for key, look in data.looks.items()}, data.pictures_to_make, api_base(request)))
+    return {'success': True}
+
+
+@router.post('/song-batch/try-again')
+def try_batch_again(data: GoOnRequest, request: Request):
+    checked(lambda: batches.try_again(data.pictures_to_make, api_base(request)))
+    return {'success': True}
+
+
+@router.post('/song-batch/stop')
+def stop_batch():
+    return {'success': batches.stop()}
+
+
+@router.delete('/song-batch')
+def dismiss_batch():
+    checked(batches.dismiss)
+    return {'success': True}

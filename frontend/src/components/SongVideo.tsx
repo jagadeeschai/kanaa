@@ -7,126 +7,28 @@
  * the style of one the person has finished, or of a style they saved (backend app/services/song_style_service.py).
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Bookmark, Check, CheckCircle2, FileText, Film, ImagePlus, LoaderCircle, Music2, RotateCcw, Sparkles, X } from 'lucide-react';
-import { cancelRenderJob, getAISettings, getJobStatus, listMediaFolders, listPhotos, photoThumbUrl, requestJson, uploadMedia, uploadVideoAudio, type AISettings, type Project } from '../api/client';
+import { Check, CheckCircle2, FileText, ListMusic, LoaderCircle, Music2, X } from 'lucide-react';
+import { cancelRenderJob, getAISettings, getJobStatus, photoThumbUrl, requestJson, uploadVideoAudio, type AISettings, type Project } from '../api/client';
 import { t } from '../i18n';
-import { afterLook, fillScenes, picturesWanted, readSongLyrics, scenesToPlan, songTitle, styleWords, toMake, trust, type Heard, type Like, type Plan, type Rest, type SceneToMake, type SongStyle, type StyleList } from '../timeline/song-video';
-import type { Photo } from '../types/photo';
-import { openAISettings, useAISettingsSaved } from './AISettings';
+import { afterLook, fillScenes, picturesWanted, readSongLyrics, scenesToPlan, songTitle, toMake, trust, type Heard, type Like, type Plan, type Rest, type SceneToMake } from '../timeline/song-video';
+import { useAISettingsSaved } from './AISettings';
 import Dialog from './Dialog';
-import FileButton from './FileButton';
-import KanaaSelect from './KanaaSelect';
 import { rememberedBuild } from './LyricBuildOptions';
+import { openSeveralSongs } from './SeveralSongs';
+import { AIPictures, askedAI, buildChoices, Choice, Cost, CreditNames, FEELS, Looking, LYRICS, PhotoPicker, post, SHAPES, stateOf, styleOf, StylePicker, type Credits, type Feel, type Shape, type Status, type Where, type Who } from './song-parts';
 import { phaseText } from './TallVersion';
 import './song-video.css';
+import './several-songs.css';
 
-const OPEN = 'kanaa:song-video', AI_KEY = 'kanaa-song-ai', LYRICS = '.lrc,.srt,.txt';
+const OPEN = 'kanaa:song-video';
 /** `like`: the video whose style the new one takes. */
 export function openSongVideo(like?: { id: number }) { window.dispatchEvent(new CustomEvent<number | undefined>(OPEN, { detail: like?.id })); }
 
 type Step = 'song' | 'feel' | 'pictures' | 'look' | 'making';
 type Song = { id: string; name: string; seconds: number };
-type Status = { status?: string | null; progress: number; phase?: string | null; error?: string | null };
 type Listening = { id: string; key: string; state: 'on' | 'done' | 'failed'; progress: number; phase: string; heard?: Heard; error?: string };
 type Making = { id: string; name: string; state: 'on' | 'done' | 'failed' | 'stopped'; progress: number; phase: string; error?: string; project?: number };
 type Drawing = { id: string; state: 'on' | 'done' | 'failed' | 'stopped'; progress: number; phase: string; error?: string };
-type Credits = { song_by: string; music: string; singers: string; presented_by: string };
-
-const FEELS = [['romantic', 'Romantic', 'Soft and warm'], ['energetic', 'Lively', 'Bold and bright'], ['calm', 'Calm', 'Slow and peaceful']] as const;
-const SHAPES = [['landscape', 'Wide', 'YouTube and TV'], ['portrait', 'Tall', 'Shorts, Reels and status']] as const;
-const WHO = [['couple', 'A couple'], ['woman', 'A woman'], ['man', 'A man'], ['group', 'A group'], ['nobody', 'Nobody, only places']] as const;
-const WHERE = [['song', 'As the song says'], ['village', 'Village'], ['sea', 'Seaside'], ['hills', 'Hills'], ['garden', 'Garden'], ['temple', 'Temple'], ['town', 'Old town'], ['stage', 'Stage']] as const;
-const CREDITS = [['song_by', 'Lyrics by'], ['music', 'Music by'], ['singers', 'Sung by'], ['presented_by', 'Presented by']] as const;
-const post = <T,>(url: string, body: unknown) => requestJson<T>(url, { method: 'POST', body: JSON.stringify(body) });
-const stateOf = (now: Status) => (now.status === 'done' ? 'done' : now.status === 'failed' ? 'failed' : now.status === 'cancelled' ? 'stopped' : 'on');
-
-function Choice<T extends string>({ label, options, value, onChange, className = '' }: { label: string; options: readonly (readonly [T, string, string?])[]; value: T | null; onChange: (next: T) => void; className?: string }) {
-  return <fieldset className={`song-choice ${className}`}><legend>{t(label)}</legend><div>{options.map(([id, name, about]) => <label key={id} className={value === id ? 'on' : ''}>
-    <input type="radio" name={label} checked={value === id} onChange={() => onChange(id)}/><b>{t(name)}</b>{about && <small>{t(about)}</small>}</label>)}</div></fieldset>;
-}
-
-function PhotoPicker({ chosen, onChange, onProblem }: { chosen: number[]; onChange: (next: number[]) => void; onProblem: (text: string) => void }) {
-  const [folders, setFolders] = useState<string[]>([]);
-  const [folder, setFolder] = useState('');
-  const [photos, setPhotos] = useState<Photo[]>([]);
-  const [adding, setAdding] = useState(false);
-  const now = useRef(chosen);
-  now.current = chosen;
-  useEffect(() => { listMediaFolders().then((index) => setFolders(index.folders.map((each) => each.name))).catch(() => {}); }, []);
-  useEffect(() => {
-    let current = true;
-    listPhotos({ media_type: 'image', limit: 60, folder: folder || undefined }).then((found) => { if (current) setPhotos(found.photos); }).catch((error: Error) => onProblem(error.message));
-    return () => { current = false; };
-  }, [folder, onProblem]);
-  const add = async (files: File[]) => {
-    setAdding(true);
-    for (const file of files) try {
-      const photo = await uploadMedia(file);
-      setPhotos((all) => [photo, ...all.filter((each) => each.id !== photo.id)]);
-      if (!now.current.includes(photo.id)) { now.current = [...now.current, photo.id]; onChange(now.current); }
-    } catch (error) { onProblem((error as Error).message); }
-    setAdding(false);
-  };
-  return <div className="song-photos">
-    <div className="song-photo-bar"><label className="song-file"><input type="file" accept="image/*" multiple disabled={adding} onChange={(event) => { const files = [...event.target.files ?? []]; event.target.value = ''; void add(files); }}/>{adding ? <LoaderCircle className="spin" size={16}/> : <ImagePlus size={16}/>}{t('Add photos')}</label>
-      {folders.length > 0 && <KanaaSelect aria-label={t('Folder')} value={folder} onChange={(event) => setFolder(event.target.value)}><option value="">{t('Newest pictures')}</option>{folders.map((name) => <option key={name} value={name}>{name}</option>)}</KanaaSelect>}</div>
-    <div className="song-grid">{photos.map((photo) => { const at = chosen.indexOf(photo.id); return <button type="button" key={photo.id} aria-pressed={at >= 0} aria-label={photo.filename} onClick={() => onChange(at >= 0 ? chosen.filter((id) => id !== photo.id) : [...chosen, photo.id])}>
-      <img src={photoThumbUrl(photo.id)} alt="" loading="lazy"/>{at >= 0 && <span>{at + 1}</span>}</button>; })}</div>
-  </div>;
-}
-
-/** The styles to choose from beside the feels: the ones saved, and any lyric video already made. */
-function StylePicker({ like, onChange, onProblem }: { like: Like | null; onChange: (next: Like | null) => void; onProblem: (text: string) => void }) {
-  const [list, setList] = useState<StyleList | null>(null);
-  const [choosing, setChoosing] = useState(false);
-  const [removing, setRemoving] = useState('');
-  const [name, setName] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => { requestJson<StyleList>('/api/song-styles').then(setList).catch((error: Error) => onProblem(error.message)); }, [onProblem]);
-  const run = async (work: () => Promise<void>) => { setBusy(true); onProblem(''); try { await work(); } catch (error) { onProblem((error as Error).message); } finally { setBusy(false); } };
-  const fromVideo = (id: number) => run(async () => { onChange(await styleOf(id)); setName(null); setChoosing(false); });
-  const save = () => run(async () => {
-    if (!like || !('project_id' in like.from)) return;
-    const kept = await post<StyleList['saved'][number]>('/api/song-styles', { name: name!.trim(), project_id: like.from.project_id });
-    setList((now) => now && { ...now, saved: [kept, ...now.saved] }); setName(null);
-    onChange({ from: { style_id: kept.id }, name: kept.name, media_id: kept.media_id, style: kept.style });
-  });
-  const remove = (id: string) => run(async () => {
-    await requestJson(`/api/song-styles/${id}`, { method: 'DELETE' });
-    setList((now) => now && { ...now, saved: now.saved.filter((each) => each.id !== id) }); setRemoving('');
-    if (like && 'style_id' in like.from && like.from.style_id === id) onChange(null);
-  });
-  if (!list || (!list.saved.length && !list.videos.length)) return null;
-  const video = like && 'project_id' in like.from ? like : null;
-  const row = (key: string, on: boolean, media: number | null, title: string, about: string, choose: () => void, end?: React.ReactNode) => <div key={key} className={`song-style ${on ? 'on' : ''}`}>
-    <button type="button" aria-pressed={on} disabled={busy} onClick={choose}>{media ? <img src={photoThumbUrl(media)} alt=""/> : <i><Bookmark size={16}/></i>}<span><b>{title}</b><small>{about}</small></span></button>{end}</div>;
-  return <section className="song-styles" aria-label={t('Or like a video you have made')}>
-    <h3>{t('Or like a video you have made')}</h3>
-    {video && row('video', true, video.media_id, video.name, styleWords(video.style).map((each) => t(each)).join(' · '), () => {}, name === null && <button type="button" className="song-style-act" onClick={() => setName('')}><Bookmark size={15}/>{t('Save this style')}</button>)}
-    {video && name !== null && <form className="song-style-name" onSubmit={(event) => { event.preventDefault(); void save(); }}><input autoFocus aria-label={t('Name of the style')} placeholder={t('Romantic night')} value={name} maxLength={60} onChange={(event) => setName(event.target.value)}/><button type="submit" className="secondary small" disabled={busy || !name.trim()}>{t('Save')}</button></form>}
-    {list.saved.map((each) => row(each.id, Boolean(like && 'style_id' in like.from && like.from.style_id === each.id), each.media_id, each.name, styleWords(each.style).map((word) => t(word)).join(' · '),
-      () => onChange({ from: { style_id: each.id }, name: each.name, media_id: each.media_id, style: each.style }),
-      removing === each.id ? <span className="song-style-sure"><button type="button" className="danger" disabled={busy} onClick={() => { void remove(each.id); }}>{t('Remove')}</button><button type="button" onClick={() => setRemoving('')}>{t('Keep')}</button></span>
-        : <button type="button" className="song-style-gone" aria-label={`${t('Remove this style')}: ${each.name}`} title={t('Remove this style')} onClick={() => setRemoving(each.id)}><X size={15}/></button>))}
-    {list.videos.length > 0 && <button type="button" className="song-style-more" aria-expanded={choosing} onClick={() => setChoosing((now) => !now)}><Film size={16}/>{t(video ? 'Choose another video' : 'Choose a video')}</button>}
-    {choosing && <div className="song-style-videos">{list.videos.map((each) => <button type="button" key={each.id} disabled={busy} aria-pressed={Boolean(video && 'project_id' in video.from && video.from.project_id === each.id)} onClick={() => { void fromVideo(each.id); }}><img src={photoThumbUrl(each.media_id)} alt="" loading="lazy"/><span>{each.name}</span></button>)}</div>}
-  </section>;
-}
-const styleOf = async (id: number): Promise<Like> => { const found = await requestJson<{ name: string; media_id: number; style: SongStyle }>(`/api/song-styles/of/${id}`); return { from: { project_id: id }, ...found }; };
-
-/** Every picture beside the words it is shown with. The ones made by AI can be asked for again, and any can give way to the person's own photo. */
-/** `onBusy`: a photo is on its way, and nothing should be paid for or built until it is in its place. */
-function Looking({ scenes, words, again, onAgain, onSwap, onBusy, onProblem }: { onBusy: (now: boolean) => void; scenes: SceneToMake[]; words: string[][]; again: Record<number, string>; onAgain: (next: Record<number, string>) => void; onSwap: (scene: number, media: number) => void; onProblem: (text: string) => void }) {
-  const [adding, setAdding] = useState<number | null>(null);
-  const flip = (n: number) => { const { [n]: was, ...others } = again; onAgain(was === undefined ? { ...again, [n]: scenes[n].visual } : others); };
-  return <ol className="song-look">{scenes.map((scene, n) => <li key={n} className={again[n] !== undefined ? 'again' : ''}>
-    <figure>{scene.media_id !== null && <img src={photoThumbUrl(scene.media_id)} alt={t('Picture {n}', { n: n + 1 })}/>}<figcaption lang="ta">{words[n]?.join(' / ')}</figcaption></figure>
-    <div>{scene.drawn && <button type="button" aria-pressed={again[n] !== undefined} onClick={() => flip(n)}><RotateCcw size={14}/>{t('Make again')}</button>}
-      <FileButton label={t('Use my photo')} name={`${t('Use my photo')} ${n + 1}`} accept="image/*" disabled={adding !== null} icon={adding === n ? <LoaderCircle className="spin" size={14}/> : <ImagePlus size={14}/>} onFile={(file) => {
-        setAdding(n); onBusy(true); uploadMedia(file).then((photo) => onSwap(n, photo.id)).catch((error: Error) => onProblem(error.message)).finally(() => { setAdding(null); onBusy(false); }); }}/></div>
-    {again[n] !== undefined && <label><span>{t('What it should show, in English')}</span><textarea value={again[n]} maxLength={600} rows={3} onChange={(event) => onAgain({ ...again, [n]: event.target.value })}/></label>}
-  </li>)}</ol>;
-}
 
 export function SongVideoHost({ onOpen }: { onOpen: (project: Project) => void }) {
   const [open, setOpen] = useState(false);
@@ -134,15 +36,15 @@ export function SongVideoHost({ onOpen }: { onOpen: (project: Project) => void }
   const [song, setSong] = useState<Song | null>(null);
   const [name, setName] = useState('');
   const [words, setWords] = useState('');
-  const [feel, setFeel] = useState<'romantic' | 'energetic' | 'calm'>('romantic');
+  const [feel, setFeel] = useState<Feel>('romantic');
   const [like, setLike] = useState<Like | null>(null);  // Its style, in place of a feel.
-  const [shape, setShape] = useState<'landscape' | 'portrait'>('landscape');
+  const [shape, setShape] = useState<Shape>('landscape');
   const [credits, setCredits] = useState<Credits>({ song_by: '', music: '', singers: '', presented_by: '' });
   const [from, setFrom] = useState<'photos' | 'ai'>('photos');
   const [photos, setPhotos] = useState<number[]>([]);
   const [rest, setRest] = useState<Rest>('again');
-  const [who, setWho] = useState<(typeof WHO)[number][0]>('couple');
-  const [where, setWhere] = useState<(typeof WHERE)[number][0]>('song');
+  const [who, setWho] = useState<Who>('couple');
+  const [where, setWhere] = useState<Where>('song');
   const [settings, setSettings] = useState<AISettings | null>(null);
   const [askAI, setAskAI] = useState(false);
   const [listening, setListening] = useState<Listening | null>(null);
@@ -163,7 +65,7 @@ export function SongVideoHost({ onOpen }: { onOpen: (project: Project) => void }
       const wanted = (event as CustomEvent<number | undefined>).detail, now = latest.current;
       if (wanted && now.making && now.making.state !== 'on') now.startOver();
       if (wanted && now.making?.state !== 'on') styleOf(wanted).then(setLike).catch((error: Error) => setProblem(error.message));
-      getAISettings().then((found) => { setSettings(found); const kept = localStorage.getItem(AI_KEY); setAskAI(found.text_configured && (kept ? kept === 'on' : found.local)); }).catch(() => setSettings(null));
+      getAISettings().then((found) => { setSettings(found); setAskAI(askedAI(found)); }).catch(() => setSettings(null));
       setCredits((now) => { if (Object.values(now).some(Boolean)) return now; const { song_by, music, singers, presented_by } = rememberedBuild(); return { song_by, music, singers, presented_by }; });
     };
     window.addEventListener(OPEN, show);
@@ -217,6 +119,7 @@ export function SongVideoHost({ onOpen }: { onOpen: (project: Project) => void }
       if (added.embedded_lyrics) setWords((now) => now.trim() ? now : added.embedded_lyrics!);
     } catch (error) { setProblem((error as Error).message); } finally { setBusy(false); }
   };
+  const several = (files: File[] = []) => { setOpen(false); openSeveralSongs(files); };
   const listen = async () => {
     if (!song) return;
     const key = JSON.stringify([song.id, words]);
@@ -275,12 +178,8 @@ export function SongVideoHost({ onOpen }: { onOpen: (project: Project) => void }
   const make = async () => { setBusy(true); setProblem(''); try { await build(looked); } catch (error) { setProblem((error as Error).message); } finally { setBusy(false); } };
   const build = async (ready: SceneToMake[]) => {
     if (!song || !heard) return;
-      const remembered = rememberedBuild();
-      const logo = remembered.logo_media_id ?? (await listPhotos({ folder: 'Brand', media_type: 'image', limit: 1 }).then((found) => found.photos[0]?.id).catch(() => undefined));
-      const { job_id } = await post<{ job_id: string }>('/api/song-video/make', { name: name.trim(), asset_id: song.id, seconds: song.seconds, canvas: shape, cues: heard.cues, scenes: ready, like: like?.from ?? null,
-        build: { ...remembered, ...credits, look: mood, lyric_motion: 'plain', logo_media_id: logo ?? null, brand_intro: Boolean(remembered.brand_intro && logo) } });
-      try { localStorage.setItem('kanaa-lyric-build', JSON.stringify({ ...remembered, ...credits, look: mood, logo_media_id: logo ?? null })); } catch { /* not remembered */ }
-      setMaking({ id: job_id, name: name.trim(), state: 'on', progress: 0, phase: '' }); setStep('making');
+    const { job_id } = await post<{ job_id: string }>('/api/song-video/make', { name: name.trim(), asset_id: song.id, seconds: song.seconds, canvas: shape, cues: heard.cues, scenes: ready, like: like?.from ?? null, build: await buildChoices(credits, mood) });
+    setMaking({ id: job_id, name: name.trim(), state: 'on', progress: 0, phase: '' }); setStep('making');
   };
   const see = async () => {
     if (!making?.project) return;
@@ -306,12 +205,12 @@ export function SongVideoHost({ onOpen }: { onOpen: (project: Project) => void }
     : belief === 'check' ? <p className="tall-small">{heard!.unsure === 1 ? t('1 line was not clear. Check its timing when you review.') : t('{count} lines were not clear. Check their timing when you review.', { count: heard!.unsure })}</p> : null;
   const price = settings?.local ? 'Made on this Mac' : 'Paid, on your own account';
   const said = problem && <p role="alert" className="tall-problem">{t(problem)}</p>;
-  const cost = (number: number) => settings && !settings.local && <p className="song-cost"><Sparkles size={16}/><span>{number === 1 ? t('1 picture will be made and paid for on your AI account ({model}).', { model: settings.model ?? '' }) : t('{count} pictures will be made and paid for on your AI account ({model}).', { count: number, model: settings.model ?? '' })}</span></p>;
   return <Dialog title={t(title)} onClose={close} className={`tall-version song-video ${step === 'look' && drawing?.state !== 'on' ? 'wide' : ''}`}>
     {step !== 'making' && <ol className="song-steps" aria-label={t('Step {n} of {total}', { n: place + 1, total: 3 })}>{(['Your song', 'Its feel', 'Pictures'] as const).map((label, n) => <li key={label} aria-current={n === place ? 'step' : undefined} className={n < place ? 'past' : ''}>{t(label)}</li>)}</ol>}
     {step === 'song' && <>
+      {!song && !like && <button type="button" className="song-several" onClick={() => several()}><ListMusic size={18}/><span><b>{t('Several songs')}</b><small>{t('A whole album, made one after another')}</small></span></button>}
       {like && <div className="song-like">{like.media_id && <img src={photoThumbUrl(like.media_id)} alt=""/>}<span><small>{t('In the style of')}</small><b>{like.name}</b></span><button type="button" aria-label={t('Not in this style')} onClick={() => setLike(null)}><X size={15}/></button></div>}
-      <label className={`song-drop ${song ? 'has' : ''}`} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const file = event.dataTransfer.files[0]; if (file && !busy) void takeSong(file); }}>
+      <label className={`song-drop ${song ? 'has' : ''}`} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const files = [...event.dataTransfer.files]; if (busy || !files.length) return; if (files.length > 1) several(files); else void takeSong(files[0]); }}>
         <input type="file" accept="audio/*" aria-label={t('Choose a song')} disabled={busy} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void takeSong(file); }}/>
         {busy ? <LoaderCircle className="spin" size={20}/> : song ? <Check size={20}/> : <Music2 size={20}/>}<span><b>{song ? song.name : t('Choose a song')}</b><small>{song ? `${Math.floor(song.seconds / 60)}:${String(Math.floor(song.seconds % 60)).padStart(2, '0')} · ${t('Click to change')}` : t('Or drop it here')}</small></span></label>
       {song && <label className="release-name"><span>{t('Name of the song')}</span><input value={name} maxLength={100} onChange={(event) => setName(event.target.value)}/></label>}
@@ -323,19 +222,14 @@ export function SongVideoHost({ onOpen }: { onOpen: (project: Project) => void }
       <Choice label="How does it feel?" options={FEELS} value={like ? null : feel} onChange={(next) => { setFeel(next); setLike(null); }}/>
       <StylePicker like={like} onChange={setLike} onProblem={setProblem}/>
       <Choice label="What shape?" options={SHAPES} value={shape} onChange={setShape} className="shapes"/>
-      <details className="song-credits"><summary>{t('Names in the credits')}<small>{Object.values(credits).filter(Boolean).join(' · ') || t('None yet')}</small></summary><div>{CREDITS.map(([id, label]) => <label key={id}><span>{t(label)}</span><input value={credits[id]} maxLength={120} onChange={(event) => setCredits((now) => ({ ...now, [id]: event.target.value }))}/></label>)}</div></details>
+      <CreditNames credits={credits} onChange={setCredits}/>
       {said}<div className="song-nav"><button className="secondary" onClick={() => setStep('song')}>{t('Back')}</button><button className="primary" onClick={() => { setProblem(''); setStep('pictures'); }}>{t('Next')}</button></div></>}
     {step === 'pictures' && <>
       <Choice label="Where do the pictures come from?" options={[['photos', 'My photos', 'No cost'], ['ai', 'AI pictures', settings?.configured ? price : 'Needs a key in AI settings']]} value={from} onChange={setFrom} className="shapes"/>
       {from === 'photos' && <PhotoPicker chosen={photos} onChange={setPhotos} onProblem={setProblem}/>}
       {from === 'photos' && own.length === 0 && <p className="tall-small">{t('Choose about {count} photos, in the order they should be shown. Fewer is fine.', { count: wanted })}</p>}
       {from === 'photos' && own.length > 0 && short > 0 && <Choice label={t('This song wants about {count} pictures. For the rest:', { count: wanted })} options={[['again', 'Show my photos again', 'No cost'], ['ai', short === 1 ? 'Let AI make 1' : t('Let AI make {count}', { count: short }), price]]} value={rest} onChange={setRest} className="shapes"/>}
-      {withAI && <>
-        <Choice label="Who is in them?" options={WHO} value={who} onChange={setWho} className="chips"/>
-        <Choice label="Where are they?" options={WHERE} value={where} onChange={setWhere} className="chips"/>
-        {settings?.text_configured && <label className="song-ai"><input type="checkbox" checked={askAI} onChange={(event) => { setAskAI(event.target.checked); localStorage.setItem(AI_KEY, event.target.checked ? 'on' : 'off'); }}/><span><b>{t('Let AI plan the scenes from the words')}</b><small>{t(settings.local ? 'On this Mac.' : 'The words of your song are sent to your AI provider.')}</small></span></label>}
-        {settings && !settings.configured ? <div className="ai-connect song-connect"><span><b>{t('AI pictures are not set up')}</b><small>{t('They need a service and its key.')}</small></span><button type="button" className="secondary small" onClick={() => openAISettings()}>{t('Set up')}</button></div>
-          : count > 0 && <>{cost(count)}<p className="tall-small">{t('You see them before the video is made.')}</p></>}</>}
+      {withAI && <AIPictures {...{ settings, who, where, askAI, count }} onWho={setWho} onWhere={setWhere} onAskAI={setAskAI}/>}
       {listening?.state === 'failed' && <p role="alert" className="tall-problem">{t(listening.error ?? 'Kanaa could not listen to this song.')}</p>}
       {check}{said}
       <div className="song-nav">{listening?.state === 'on' && <div className="song-listening"><progress max={100} value={listening.progress} aria-label={t('Listening to your song')}/><p role="status" className="tall-small">{listening.phase ? phaseText(listening.phase) : t('Listening to your song')}</p></div>}
@@ -352,7 +246,7 @@ export function SongVideoHost({ onOpen }: { onOpen: (project: Project) => void }
       <p className="tall-small">{t('Each picture with the words it is shown with. Only the ones you turn down are made again.')}</p>
       <Looking scenes={scenes.map((scene, n) => (swapped[n] !== undefined ? { ...scene, media_id: swapped[n], drawn: false } : scene))} words={planned.scenes.map((scene) => scene.lines)} again={again} onAgain={setAgain} onBusy={setBusy} onProblem={setProblem}
         onSwap={(n, media) => { setSwapped((now) => ({ ...now, [n]: media })); setAgain(({ [n]: _gone, ...others }) => others); }}/>
-      {missing > 0 && cost(missing)}{said}
+      {missing > 0 && <Cost count={missing} settings={settings}/>}{said}
       <div className="song-nav"><button className="secondary" onClick={() => setStep('pictures')}>{t('Back')}</button>
         <button className="primary" disabled={busy} onClick={() => { void (missing ? drawAgain() : make()); }}>{busy && <LoaderCircle className="spin" size={16}/>}{missing === 0 ? t('Make my video') : missing === 1 ? t('Make 1 picture') : t('Make {count} pictures', { count: missing })}</button></div></>}
     {step === 'making' && making?.state === 'on' && <>

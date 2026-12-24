@@ -21,8 +21,9 @@ async def lifespan(app):
     init_db()
     recover_after_restart()
     recover_scene_jobs()
-    from app.services import cache_service, export_batch_service
+    from app.services import cache_service, export_batch_service, song_batch_service
     export_batch_service.recover_after_restart()
+    song_batch_service.recover_after_restart()
     threading.Thread(target=cache_service.trim_redrawn, daemon=True, name='cache-trim').start()
     from app.services import agent_studio
     if os.getenv('KANAA_AGENT_STUDIO', '1') == '1':

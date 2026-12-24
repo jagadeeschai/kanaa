@@ -138,6 +138,20 @@ describe('Song to video', () => {
     await waitFor(() => expect(screen.queryByText('Quiet evening')).toBeNull());
   });
 
+  it('hands several songs over to their own window', () => {
+    const several = vi.fn();
+    window.addEventListener('kanaa:several-songs', several);
+    render(<SongVideoHost onOpen={vi.fn()}/>);
+    act(() => openSongVideo());
+    const files = [new File(['x'], 'a.mp3'), new File(['x'], 'b.mp3')];
+    fireEvent.drop(screen.getByText('Choose a song').closest('label')!, { dataTransfer: { files } });
+    expect((several.mock.calls[0][0] as CustomEvent).detail).toEqual(files);
+    act(() => openSongVideo());
+    click(/Several songs/);
+    expect(several).toHaveBeenCalledTimes(2);
+    window.removeEventListener('kanaa:several-songs', several);
+  });
+
   it('cannot make AI pictures without a key', async () => {
     vi.mocked(getAISettings).mockResolvedValue({ ...paid, configured: false } as never);
     render(<SongVideoHost onOpen={vi.fn()}/>);
