@@ -229,10 +229,10 @@ export function SongVideoHost({ onOpen }: { onOpen: (project: Project) => void }
         {settings?.text_configured && <label className="song-ai"><input type="checkbox" checked={askAI} onChange={(event) => { setAskAI(event.target.checked); localStorage.setItem(AI_KEY, event.target.checked ? 'on' : 'off'); }}/><span><b>{t('Let AI plan the scenes from the words')}</b><small>{t(settings.local ? 'On this Mac.' : 'The words of your song are sent to your AI provider.')}</small></span></label>}
         {settings && !settings.configured ? <p className="tall-problem">{t('AI pictures need a key first: press the AI settings button at the top of Studio.')}</p>
           : !settings?.local && <p className="song-cost"><Sparkles size={16}/><span>{count === 1 ? t('1 picture will be made and paid for on your AI account ({model}).', { model: settings?.model ?? '' }) : t('{count} pictures will be made and paid for on your AI account ({model}).', { count, model: settings?.model ?? '' })}</span></p>}</>}
-      {listening?.state === 'on' && <div className="song-listening"><progress max={100} value={listening.progress} aria-label={t('Listening to your song')}/><p role="status" className="tall-small">{listening.phase ? phaseText(listening.phase) : t('Listening to your song')}</p></div>}
       {listening?.state === 'failed' && <p role="alert" className="tall-problem">{t(listening.error ?? 'Kanaa could not listen to this song.')}</p>}
       {check}{said}
-      <div className="song-nav"><button className="secondary" onClick={() => setStep('feel')}>{t('Back')}</button>
+      <div className="song-nav">{listening?.state === 'on' && <div className="song-listening"><progress max={100} value={listening.progress} aria-label={t('Listening to your song')}/><p role="status" className="tall-small">{listening.phase ? phaseText(listening.phase) : t('Listening to your song')}</p></div>}
+        <button className="secondary" onClick={() => setStep('feel')}>{t('Back')}</button>
         {listening?.state === 'failed' ? <button className="primary" onClick={() => { void listen(); }}>{t('Listen again')}</button>
           : <button className="primary" disabled={busy || !ready} onClick={() => { void make(); }}>{busy && <LoaderCircle className="spin" size={16}/>}{count === 0 ? t('Make my video') : count === 1 ? t('Make 1 picture and my video') : t('Make {count} pictures and my video', { count })}</button>}</div></>}
     {step === 'making' && making?.state === 'on' && <>
