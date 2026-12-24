@@ -7,7 +7,7 @@ import subprocess
 
 from kanaa_mcp.lyrics import FRONTEND
 
-KINDS = ('whole', 'opening', 'corner', 'ending', 'rolling', 'people', 'poster')
+KINDS = ('whole', 'opening', 'corner', 'ending', 'rolling', 'people', 'poster')  # What a person can ask for; 'tall' is tall_version.py's.
 
 
 def cameo(api, media_id: int, drawing: bool, frame: str = 'round') -> dict:

@@ -509,6 +509,18 @@ def figures(folder: Path) -> np.ndarray | None:
     return cv2.dilate(np.isin(labels, kept).astype(np.uint8) * 255, np.ones((soft, soft), np.uint8))
 
 
+def version_of(video: Path, picture: Path, seconds: float, fps: float, choice: tuple) -> int | None:
+    """Which layers (LAYERS) this living picture was drawn from, when it is `picture` with these choices (move, strength,
+    dust, mist): its file name is made from all of them. None when it is not."""
+    if not picture.is_file():
+        return None
+    for version in range(LAYERS, 1, -1):  # Videos made before the layers got better still play in people's projects.
+        for step in (0, -1, 1, -2, 2):  # The video's length is whole frames; what was asked for may be a little either side.
+            if target_path(picture, round(seconds + step / 100, 2), round(fps), *choice, version).name == video.name:
+                return version
+    return None
+
+
 def recipe_of(video: Path, seconds: float, fps: float) -> dict | None:
     """How a living picture was made, from the clips that use it: its photo, move and settings. Its file name is made
     from all of them, so a link that gives this name is the right one."""
@@ -539,13 +551,9 @@ def recipe_of(video: Path, seconds: float, fps: float) -> dict | None:
             picture = Path(get_media(choice[0])['absolute_path'])
         except Exception:  # noqa: BLE001  The photo is no longer in Kanaa.
             continue
-        if not picture.is_file():
-            continue
-        for version in range(LAYERS, 1, -1):  # Videos made before the layers got better still play in people's projects.
-            for step in (0, -1, 1, -2, 2):  # The video's length is whole frames; what was asked for may be a little either side.
-                asked = round(seconds + step / 100, 2)
-                if target_path(picture, asked, round(fps), *choice[1:], version).name == video.name:
-                    return {'picture': picture, 'move': choice[1], 'strength': choice[2], 'version': version}
+        version = version_of(video, picture, seconds, fps, choice[1:])
+        if version:
+            return {'picture': picture, 'move': choice[1], 'strength': choice[2], 'version': version}
     return None
 
 

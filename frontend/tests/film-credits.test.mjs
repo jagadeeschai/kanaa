@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addPeople, addPoster, creditTimes, filmCredits, peopleShown, placeCredits, readCredits, removeCredits } from '../src/timeline/film-credits.ts';
+import { addPeople, addPoster, creditTimes, filmCredits, peopleShown, placeCredits, readCredits, removeCredits, turnCredits } from '../src/timeline/film-credits.ts';
 import { lyricLines } from '../src/timeline/song-sections.ts';
 
 const transform = { x: 0.5, y: 0.5, scale: 1, opacity: 1, rotation: 0 };
@@ -119,9 +119,10 @@ test('the opening follows the record label: the song’s name over its makers, o
   // On a tall frame: under the person's feet, smaller if it must be, and never as low as an app's own buttons.
   const phone = (focus) => { const film = song([], { width: 1080, height: 1920, fps: 30 }); film.layers[0].items.find((clip) => !clip.id.startsWith('brand-intro')).transform = { x: 0.5, y: 0.5, scale: 2.6 }; return byId(filmCredits(film, details, { focus }).timeline, 'credit-open-1'); };
   const wide = { x: 0.45, width: 1536, height: 1024 }, feet = (y) => 0.5 + (y - 0.5) * (1024 * (1080 / 1536) / 1920) * 2.6;
-  const below = phone({ ...wide, people: [[0.4, 0.2, 0.5, 0.62]], face_boxes: [] });
-  assert.ok(below.transform.y > 0.7 && below.size < tall.size, 'lower and a little smaller'); assert.ok(below.size >= tall.size * 0.62); assert.equal(below.text.split('\n\n').length, 3, 'two makers clear of them, not three across them');
-  assert.ok(feet(0.62) < below.transform.y - 0.05);
+  const below = phone({ ...wide, people: [[0.4, 0.2, 0.5, 0.6]], face_boxes: [] });
+  assert.ok(below.transform.y > 0.7 && below.size < tall.size, 'lower and a little smaller'); assert.ok(below.size >= tall.size * 0.88); assert.equal(below.text.split('\n\n').length, 3, 'two makers clear of them, not three across them');
+  assert.ok(feet(0.6) < below.transform.y - 0.05);
+  assert.equal(phone({ ...wide, people: [[0.4, 0.2, 0.5, 0.7]], face_boxes: [] }).size, tall.size, 'with hardly any room under them it stays large enough to read');
   const face = phone({ ...wide, people: [[0, 0, 1, 1]], face_boxes: [[0.3, 0.2, 0.7, 0.72]] });
   assert.ok(face.transform.y >= 0.7 && face.size === tall.size, 'a face that fills the frame: full size, as low as it may');
   // A title already there says the name: the makers follow it one at a time.
@@ -132,6 +133,30 @@ test('the opening follows the record label: the song’s name over its makers, o
 test('a name without a role is a name, not the film’s title', () => {
   const timeline = placeCredits(song(), 'opening', { ...details, title: '', roles: [{ label: '', name: 'கவின்' }] });
   assert.equal(byId(timeline, 'credit-open-1').color, '#f5efe6');
+});
+
+test('the credits of a wide video turned tall: the same words and times, at a tall film’s size and place', () => {
+  const three = { ...details, roles: details.roles.map((role, n) => ({ ...role, picture: 7 + n })) };
+  const all = new Map([7, 8, 9].map((id) => [id, { media_id: id * 10, width: 960, height: 960 }]));
+  const wide = addPeople(filmCredits(song(), details).timeline, three, all, [30, 36], 'credit-people-x'), from = wide.format, tallFormat = { width: 1080, height: 1920, fps: 30 };
+  const opened = byId(wide, 'credit-open-1');
+  opened.text = `${opened.text}!`; opened.color = '#ffffff';  // Changed by hand.
+  const ends = byId(wide, 'credit-end-names'); ends.size = Math.round(ends.size * 1.3);
+  const tall = turnCredits({ ...wide, format: tallFormat }, from, null);
+  const again = byId(tall, 'credit-open-1'), template = byId(addPeople(filmCredits(song([], tallFormat), details).timeline, three, all, [30, 36], 'credit-people-x'), 'credit-people-x-picture-2');
+  assert.deepEqual([again.text, again.color, again.start, again.length, again.transform.x], [opened.text, '#ffffff', opened.start, opened.length, 0.5]);
+  assert.ok(again.size > opened.size && again.transform.y >= 0.6);
+  const plain = byId(turnCredits({ ...filmCredits(song(), details).timeline, format: tallFormat }, from, null), 'credit-end-names');
+  assert.ok(Math.abs(byId(tall, 'credit-end-names').size / plain.size - 1.3) < 0.05, 'made larger by hand, larger still');
+  assert.deepEqual([byId(tall, 'credit-people-x-picture-2').transform.x, byId(tall, 'credit-people-x-picture-2').transform.y], [template.transform.x, template.transform.y]);
+  assert.ok(Math.abs(byId(tall, 'credit-people-x-picture-2').transform.scale - template.transform.scale) < 0.002);
+  const ys = [1, 2, 3].map((n) => byId(tall, `credit-people-x-name-${n}`).transform.y);
+  assert.ok(ys[0] < ys[1] && ys[1] < ys[2]);
+  const count = (timeline) => timeline.layers.flatMap((layer) => layer.items).length;
+  assert.equal(count(tall), count(wide), 'nothing lost, nothing added');
+  const rolling = filmCredits(song(), details, { rolling: true }).timeline, rolled = turnCredits({ ...rolling, format: tallFormat }, from, null);
+  const words = (timeline) => timeline.layers.flatMap((layer) => layer.items).filter((item) => item.id.startsWith('credit-roll-')).map((item) => item.text).join('\n\n');
+  assert.equal(words(rolled), words(rolling));
 });
 
 test('a tall video stacks people and keeps every block inside the frame', () => {

@@ -11,7 +11,7 @@
 import { clipLength, duration, mainLayer, MAX_VIDEO_LAYERS, type AdjustLayer, type BlurLayer, type Clip, type Format, type TextItem, type TextLayer, type Timeline, type TrackLayer, type VideoLayer } from './model.ts';
 import { defocusBox } from './templates.ts';
 import { newAdjust } from './adjust.ts';
-import { DEFAULT_ADJUST } from './model.ts';
+import { DEFAULT_ADJUST, REST_TRANSFORM } from './model.ts';
 
 /** `picture`: the person's photo in the library, before it is made round (portrait_service.py). */
 export type CreditRole = { label: string; name: string; picture?: number | null };
@@ -173,7 +173,7 @@ export type Focus = { x: number | null; people?: number[][]; face_boxes?: number
 const OPENING_MOST = 8, ROLE_SECONDS = 2;
 // On a tall video the credits stay between these: Shorts and Reels lay their own words and buttons over the bottom.
 const TALL_TOP = 0.1, TALL_BOTTOM = 0.84, TALL_MIDDLE = 0.7, AIR = 0.02;
-const SMALLEST = 0.62;  // Of their full size, before they would rather cross someone's feet.
+const SMALLEST = 0.88;  // Of their full size, before they would rather cross someone's feet: small credits can't be read on a phone.
 
 /** The highest and lowest these boxes of the picture reach on the frame, over the clip's whole move. */
 function reach(boxes: number[][], clip: Clip, focus: Focus, format: Format): [number, number] {
@@ -243,25 +243,31 @@ export function addCorner(timeline: Timeline, details: CreditDetails, [start, fi
 
 const breathe = (length: number, x = 0.5, y = 0.5): TextItem['transform'] => ({ x, y, scale: 1, opacity: 1, rotation: 0, keyframes: { scale: [{ t: 0, v: 1, ease: 'linear' }, { t: round(length), v: 1.025, ease: 'linear' }] } });
 
-function people(timeline: Timeline, roles: CreditRole[], pictures: Map<number, ReadyPicture>, id: string, start: number, finish: number): Timeline {
-  const shown = roles.filter((role) => role.picture && pictures.has(role.picture)).slice(0, Math.min(MAX_PEOPLE, roomForPictures(timeline) + timeline.layers.filter((layer) => layer.id.startsWith(`${LAYER}pictures-`)).length));
-  const { format } = timeline, across = format.width >= format.height, count = shown.length;
-  let next = timeline;
-  // Side by side on a wide frame, one under another on a tall one, as large as the row allows.
+/** Side by side on a wide frame, one under another on a tall one, as large as the row allows. `texts`: a role and a name each. */
+function peoplePlaces(texts: string[], format: Format): { letters: number; places: { x: number; pictureY: number; scale: number; nameY: number }[] } {
+  const across = format.width >= format.height, count = texts.length;
   const size = across ? [0.42, 0.36, 0.32][count - 1] : [0.36, 0.24, 0.17][count - 1];  // Of the frame's height.
-  const column = across ? [0.8, 0.42, 0.29][count - 1] : 0.84;
-  const names = shown.map((role) => role.name.split('\n').flatMap((row) => (row.length * LETTER * 30 * SHARE.name > column && row.includes(' ') ? halves(row) : [row])).join('\n'));
-  const letters = Math.min(...shown.map((role, n) => sizeFor(`${role.label || 'x'}\n${names[n]}`, format, count === 1 ? 44 : 34, 0.24, column)));  // One size for everyone.
-  shown.forEach((role, n) => {
-    const place = n - (count - 1) / 2, name = names[n], text = `${role.label || 'x'}\n${name}`;
-    const tall = heightShare(text, letters, format), whole = size + 0.045 + tall;
-    const x = across ? 0.5 + place * (count === 2 ? 0.42 : 0.3) : 0.5;
+  const letters = Math.min(...texts.map((text) => sizeFor(text, format, count === 1 ? 44 : 34, 0.24, columnFor(count, format))));  // One size for everyone.
+  const fitted = across ? 1 : format.width / format.height;  // A square's height when fitted, of the frame.
+  return { letters, places: texts.map((text, n) => {
+    const place = n - (count - 1) / 2, tall = heightShare(text, letters, format), whole = size + 0.045 + tall;
     // Names of one or two lines hang from the same line under the pictures.
     const top = across ? 0.5 - (size + 0.045 + 0.13) / 2 : 0.5 + place * (0.9 / count) - whole / 2;
-    const at = start + 0.3 * n;
-    const fitted = format.width >= format.height ? 1 : format.width / format.height;  // A square's height when fitted, of the frame.
-    next = layPicture(next, still(`${id}-picture-${n + 1}`, pictures.get(role.picture!)!, at, finish - at, x, top + size / 2, size / fitted));
-    next = layWords(next, words({ id: `${id}-name-${n + 1}`, start: at + 0.4, length: finish - at - 0.4, ...alone(role, letters, name), transform: { x: round(x), y: round(top + size + 0.045 + tall / 2), scale: 1, opacity: 1, rotation: 0 } }));
+    return { x: across ? 0.5 + place * (count === 2 ? 0.42 : 0.3) : 0.5, pictureY: top + size / 2, scale: size / fitted, nameY: top + size + 0.045 + tall / 2 };
+  }) };
+}
+const columnFor = (count: number, format: Format) => (format.width >= format.height ? [0.8, 0.42, 0.29][count - 1] : 0.84);
+
+function people(timeline: Timeline, roles: CreditRole[], pictures: Map<number, ReadyPicture>, id: string, start: number, finish: number): Timeline {
+  const shown = roles.filter((role) => role.picture && pictures.has(role.picture)).slice(0, Math.min(MAX_PEOPLE, roomForPictures(timeline) + timeline.layers.filter((layer) => layer.id.startsWith(`${LAYER}pictures-`)).length));
+  const { format } = timeline, count = shown.length;
+  let next = timeline;
+  const names = shown.map((role) => role.name.split('\n').flatMap((row) => (row.length * LETTER * 30 * SHARE.name > columnFor(count, format) && row.includes(' ') ? halves(row) : [row])).join('\n'));
+  const { letters, places } = peoplePlaces(shown.map((role, n) => `${role.label || 'x'}\n${names[n]}`), format);
+  shown.forEach((role, n) => {
+    const { x, pictureY, scale, nameY } = places[n], at = start + 0.3 * n;
+    next = layPicture(next, still(`${id}-picture-${n + 1}`, pictures.get(role.picture!)!, at, finish - at, x, pictureY, scale));
+    next = layWords(next, words({ id: `${id}-name-${n + 1}`, start: at + 0.4, length: finish - at - 0.4, ...alone(role, letters, names[n]), transform: { x: round(x), y: round(nameY), scale: 1, opacity: 1, rotation: 0 } }));
   });
   return next;
 }
@@ -275,19 +281,21 @@ export function addPeople(timeline: Timeline, details: CreditDetails, pictures: 
   return people(darken(timeline, id, start, finish), clean(details).roles, pictures, id, start + 0.4, finish);
 }
 
+/** One picture beside the names, or over them on a tall frame. */
+const posterBox = (format: Format) => (format.width >= format.height ? { x: 0.27, y: 0.5, w: 0.38, h: 0.68 } : { x: 0.5, y: 0.28, w: 0.82, h: 0.4 });
+const posterWords = (text: string, format: Format) => (format.width >= format.height ? { size: sizeFor(text, format, 36, 0.72, 0.42), x: 0.71, y: 0.5 } : { size: sizeFor(text, format, 36, 0.4, 0.84), x: 0.5, y: 0.74 });
+
 export function addPoster(timeline: Timeline, details: CreditDetails, picture: ReadyPicture, [start, finish]: [number, number], id: string): Timeline {
-  const { format } = timeline, across = format.width >= format.height, given = clean(details), text = blockOf(given);
-  const box = across ? { x: 0.27, y: 0.5, w: 0.38, h: 0.68 } : { x: 0.5, y: 0.28, w: 0.82, h: 0.4 };
+  const { format } = timeline, given = clean(details), text = blockOf(given), box = posterBox(format), { size, x, y } = posterWords(text, format);
   const fit = Math.min(format.width / picture.width, format.height / picture.height);
   const scale = Math.min((box.w * format.width) / (picture.width * fit), (box.h * format.height) / (picture.height * fit));
   const next = layPicture(darken(timeline, id, start, finish), still(`${id}-picture`, picture, start + 0.4, finish - start - 0.4, box.x, box.y, scale));
-  return layWords(next, words({ id: `${id}-names`, start: start + 0.9, length: finish - start - 0.9, text, size: sizeFor(text, format, 36, across ? 0.72 : 0.4, across ? 0.42 : 0.84),
-    transform: { x: across ? 0.71 : 0.5, y: across ? 0.5 : 0.74, scale: 1, opacity: 1, rotation: 0 } }));
+  return layWords(next, words({ id: `${id}-names`, start: start + 0.9, length: finish - start - 0.9, text, size, transform: { x, y, scale: 1, opacity: 1, rotation: 0 } }));
 }
 
 /** Names that roll up the frame at one speed: pieces no taller than the frame follow each other. */
-function roll(timeline: Timeline, details: CreditDetails, start: number, finish: number): Timeline {
-  const { format } = timeline, blocks = [details.title, ...details.roles.map(credit), rightsLine(details.rights)].filter(Boolean);
+function roll(timeline: Timeline, blocks: string[], start: number, finish: number): Timeline {
+  const { format } = timeline;
   const size = sizeFor(blocks.join('\n\n'), format, 42, 99);
   const pieces: string[] = [];
   for (const block of blocks) {
@@ -330,7 +338,7 @@ export function addEnding(timeline: Timeline, given: CreditDetails, [start, fini
   const at = from + (showFaces ? facesFor : 0), until = at + namesFor;
   const names = showLogo ? { ...details, rights: '' } : details, text = blockOf(names);
   const size = sizeFor(text, format, 42);
-  if (options.rolling || size < 24) next = roll(next, names, at, until);
+  if (options.rolling || size < 24) next = roll(next, [names.title, ...names.roles.map(credit), rightsLine(names.rights)].filter(Boolean), at, until);
   else next = layWords(next, words({ id: 'credit-end-names', start: at, length: until - at - (showLogo ? 0.2 : 0), text, size, transform: breathe(until - at) }));
   if (logo) {
     if (showLogo && roomForPictures(next) + next.layers.filter((layer) => layer.id.startsWith(`${LAYER}pictures-`)).length > 0) {
@@ -341,6 +349,64 @@ export function addEnding(timeline: Timeline, given: CreditDetails, [start, fini
     }
   }
   return next;
+}
+
+// ---- The same credits on a tall frame ------------------------------------------------------------------------------
+
+/** The credits of a wide video whose frame has just been made tall (kanaa_mcp/tall_version.py): the same words, colours
+ *  and times, at the size and place these templates give them there. A block somebody made larger or smaller stays so. */
+export function turnCredits(timeline: Timeline, from: Format, focus?: Focus | null): Timeline {
+  const { format } = timeline;
+  const film = timeline.layers.flatMap((layer) => (layer.kind === 'text' && layer.id.startsWith(LAYER) ? layer.items.filter((item) => item.layout === 'film' || item.layout === 'corner') : []));
+  // How far from the template's own size it was set by hand. Within a tenth is the template's own.
+  const own = (item: TextItem, ...sizes: number[]) => { const nearest = sizes.map((size) => item.size / size).sort((a, b) => Math.abs(Math.log(a)) - Math.abs(Math.log(b)))[0]; return Math.abs(nearest - 1) < 0.1 ? 1 : nearest; };
+  const set = (item: TextItem, size: number, place?: { x: number; y: number }): TextItem => {
+    const { x: _x, y: _y, ...keyframes } = item.transform?.keyframes ?? {};
+    return { ...item, size: Math.max(12, Math.min(100, Math.round(size))), transform: place ? { ...REST_TRANSFORM, ...item.transform, ...place, keyframes } : item.transform };
+  };
+  const same = (item: TextItem, most: number, tall: number, wide: number, tallWide = wide) => set(item, sizeFor(item.text, format, most, tall, tallWide) * own(item, sizeFor(item.text, from, most, tall, wide)));
+  const turned = new Map<string, TextItem>(), clips = new Map<string, Clip>();
+  const pictures = timeline.layers.flatMap((layer) => (layer.kind === 'video' ? layer.items : []));
+  for (const item of film) {
+    if (item.id === 'credit-open-1' && item.position === 'center') {
+      const at = tallPlace(item.text, format, openingPicture(timeline), focus);
+      turned.set(item.id, set(item, at.size * own(item, sizeFor(item.text, from, 42, 0.6, 0.43), sizeFor(item.text, from, 42, 0.6, 0.86)), { x: 0.5, y: at.y }));
+    } else if (item.id.startsWith('credit-open-')) turned.set(item.id, same(item, 46, 0.3, 0.88));
+    else if (item.layout === 'corner') turned.set(item.id, same(item, 26, 0.3, 0.6));
+    else if (item.id === 'credit-end-rights') turned.set(item.id, set(item, sizeFor(item.text, format, 42) * 1.5 * own(item, sizeFor(item.text, from, 42) * 1.5)));
+    else if (/-name-\d$/.test(item.id) || item.id.startsWith('credit-roll-')) continue;  // Together, below.
+    else if (item.id.endsWith('-names') && pictures.some((clip) => clip.id === item.id.replace(/-names$/, '-picture'))) {
+      const { size, x, y } = posterWords(item.text, format), clip = pictures.find((each) => each.id === item.id.replace(/-names$/, '-picture'))!, box = posterBox(format), was = posterBox(from);
+      turned.set(item.id, set(item, size * own(item, posterWords(item.text, from).size), { x, y }));
+      const grow = Math.min((box.w * format.width) / (was.w * from.width), (box.h * format.height) / (was.h * from.height));
+      clips.set(clip.id, scaled(clip, clip.transform.scale * grow, box.x, box.y));
+    } else turned.set(item.id, same(item, 42, 0.8, 0.88));
+  }
+  const cards = new Map<string, TextItem[]>();
+  for (const item of film) { const card = /^(.*)-name-\d$/.exec(item.id)?.[1]; if (card) cards.set(card, [...(cards.get(card) ?? []), item]); }
+  for (const [card, names] of cards) {
+    // A name without a role is one line at a name's size: it is measured as if it had one.
+    const texts = names.map((item) => (item.text.includes('\n') ? item.text : `x\n${item.text}`)), { letters, places } = peoplePlaces(texts, format);
+    names.forEach((item, n) => {
+      turned.set(item.id, set(item, item.text.includes('\n') ? letters : letters * SHARE.name, { x: round(places[n].x), y: round(places[n].nameY) }));
+      const clip = pictures.find((each) => each.id === `${card}-picture-${n + 1}`);
+      if (clip) clips.set(clip.id, scaled(clip, places[n].scale, places[n].x, places[n].pictureY));
+    });
+  }
+  const rolled = film.filter((item) => item.id.startsWith('credit-roll-')).sort((a, b) => a.start - b.start);
+  let next: Timeline = { ...timeline, layers: timeline.layers.map((layer) => (layer.kind === 'text' ? { ...layer, items: layer.items.filter((item) => !rolled.includes(item)).map((item) => turned.get(item.id) ?? item) }
+    : layer.kind === 'video' ? { ...layer, items: layer.items.map((clip) => clips.get(clip.id) ?? clip) } : layer)) };
+  if (rolled.length) {
+    next = roll(next, rolled.map((item) => item.text), rolled[0].start, Math.max(...rolled.map(end)));
+    const looks = rolled[0];
+    next = { ...next, layers: next.layers.map((layer) => (layer.kind === 'text' ? { ...layer, items: layer.items.map((item) => (item.id.startsWith('credit-roll-') ? { ...item, color: looks.color, subtitle_color: looks.subtitle_color, font: looks.font, tamil_font: looks.tamil_font } : item)) } : layer)) };
+  }
+  return { ...next, layers: next.layers.filter((layer) => layer.kind !== 'text' || !layer.id.startsWith(LAYER) || layer.items.length) };
+}
+/** The clip at this size and place, its slow growth kept. */
+function scaled(clip: Clip, scale: number, x: number, y: number): Clip {
+  const keys = clip.transform.keyframes?.scale, first = keys?.[0]?.v ?? clip.transform.scale;
+  return { ...clip, transform: { ...clip.transform, x: round(x), y: round(y), scale: round(scale), keyframes: keys?.length ? { scale: keys.map((key) => ({ ...key, v: round((key.v / first) * scale) })) } : {} } };
 }
 
 // ---- A whole video's credits ---------------------------------------------------------------------------------------

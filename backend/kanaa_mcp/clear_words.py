@@ -102,16 +102,16 @@ def enlarge(line: dict, fmt: dict, measure: Callable[[dict, dict], Box | None] =
         line.update(size=max(min(line['size'], SMALLEST), best[0]), text=best[1])
 
 
-def covered(place: Box, people: list[Box], faces: list[Box]) -> float:
-    """How much of these words lies over people, 0 to 1, and a face's share again FACE times."""
+def covered(place: Box, people: list[Box], faces: list[Box], face: float = FACE) -> float:
+    """How much of these words lies over people, 0 to 1, and a face's share again `face` times."""
     area = (place[2] - place[0]) * (place[3] - place[1])
 
     def share(boxes: list[Box]) -> float:
         return min(1.0, sum(max(0.0, min(place[2], b[2]) - max(place[0], b[0])) * max(0.0, min(place[3], b[3]) - max(place[1], b[1])) for b in boxes) / area)
-    return share(people) + FACE * share(faces)
+    return share(people) + face * share(faces)
 
 
-def spot(size: tuple[float, float], own: tuple[float, float], moments: list[tuple[list[Box], list[Box]]], room: tuple[float, float]) -> tuple[float, float]:
+def spot(size: tuple[float, float], own: tuple[float, float], moments: list[tuple[list[Box], list[Box]]], room: tuple[float, float], face: float = FACE) -> tuple[float, float]:
     """The middle of the clearest place for words of this size: their own when it is clear, else the best near it.
     moments: the people and the faces on screen at a few times while the line is sung; the worst of them counts most."""
     wide, tall = size[0] + 2 * AIR, size[1] + 2 * AIR
@@ -121,7 +121,7 @@ def spot(size: tuple[float, float], own: tuple[float, float], moments: list[tupl
 
     def cost(x: float, y: float) -> float:
         box = (x - wide / 2, y - tall / 2, x + wide / 2, y + tall / 2)
-        each = [covered(box, people, faces) for people, faces in moments]
+        each = [covered(box, people, faces, face) for people, faces in moments]
         return (max(each) * 0.6 + sum(each) / len(each) * 0.4) if each else 0.0
     own = (min(right, max(left, own[0])), min(bottom, max(top, own[1])))
     if cost(*own) <= CLEAR:
@@ -141,16 +141,19 @@ def shift(line: dict, by: tuple[float, float]) -> None:
 
 
 def place(timeline: dict, people_in: Callable[[int, float], dict | None], original: Callable[[dict], int | None] = lambda clip: (clip.get('living') or {}).get('original_media_id'),
-          measure: Callable[[dict, dict], Box | None] = ink) -> int:
+          measure: Callable[[dict, dict], Box | None] = ink, chosen: Callable[[dict], bool] = lambda item: item['id'].startswith('lyric-line'),
+          larger: bool = True, move: Callable[[dict, tuple[float, float]], None] = shift, face: float = FACE, hidden: dict[str, float] | None = None) -> int:
     """Enlarges the lyric lines of a tall video, then puts every line clear of the people behind it. people_in(media id,
-    source seconds) -> focus_service.find_people's answer, or None. Returns how many lines moved."""
+    source seconds) -> focus_service.find_people's answer, or None. `chosen`: which titles (the lyrics); `larger`: whether they
+    grow; `move`: how one is moved; `face`: what a face counts; `hidden`: filled with how much of each lies over people
+    even so, 0 to 1 at the worst moment. Returns how many moved."""
     fmt = timeline['format']
     tall = is_tall(fmt)
-    lines = [item for layer in timeline['layers'] if layer['kind'] == 'text' for item in layer['items'] if item['id'].startswith('lyric-line')]
+    lines = [item for layer in timeline['layers'] if layer['kind'] == 'text' for item in layer['items'] if chosen(item)]
     clips = [clip for clip in timeline['layers'][0]['items'] if not clip['id'].startswith('brand-intro')]
     for line in lines:
         line.setdefault('transform', {'x': 0.5, 'y': 0.5, 'scale': 1, 'opacity': 1, 'rotation': 0})
-        if tall:
+        if tall and larger:
             enlarge(line, fmt, measure)
     looks: dict[str, list[tuple[dict, float]]] = {}
     for line in lines:
@@ -180,14 +183,18 @@ def place(timeline: dict, people_in: Callable[[int, float], dict | None], origin
         letters = measure(line, fmt)
         if letters is None:
             continue
-        move = line['transform']
-        scale = move.get('scale', 1)
-        middle = tuple(move.get(name, 0.5) + ((letters[n] + letters[n + 2]) / 2 - 0.5) * scale for n, name in enumerate(('x', 'y')))
+        rest = line['transform']
+        # Where it comes to rest: a line moved by hand has its place in its keys.
+        scale = value(rest, 'scale', line['length'], 1)
+        middle = tuple(value(rest, name, line['length'], 0.5) + ((letters[n] + letters[n + 2]) / 2 - 0.5) * scale for n, name in enumerate(('x', 'y')))
         size = ((letters[2] - letters[0]) * scale, (letters[3] - letters[1]) * scale)
-        best = spot(size, middle, moments, ROOM['tall' if tall else 'wide'])
+        best = spot(size, middle, moments, ROOM['tall' if tall else 'wide'], face)
+        if hidden is not None:
+            box = (best[0] - size[0] / 2, best[1] - size[1] / 2, best[0] + size[0] / 2, best[1] + size[1] / 2)
+            hidden[line['id']] = max((covered(box, people, [], 0) for people, _ in moments), default=0.0)
         by = (best[0] - middle[0], best[1] - middle[1])
         if max(map(abs, by)) > 0.002:
-            shift(line, by)
+            move(line, by)
             moved += 1
     return moved
 
