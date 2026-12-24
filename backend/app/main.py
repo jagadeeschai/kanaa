@@ -102,6 +102,8 @@ app.include_router(timeline_router, prefix='/api')
 app.include_router(lights_router, prefix='/api')
 app.include_router(signature_router, prefix='/api')
 app.include_router(still_router, prefix='/api')
+from app.api.tall_routes import router as tall_router
+app.include_router(tall_router, prefix='/api')
 from app.api.voice_routes import router as voice_router
 app.include_router(voice_router, prefix='/api')
 from app.api.visualiser_routes import router as visualiser_router

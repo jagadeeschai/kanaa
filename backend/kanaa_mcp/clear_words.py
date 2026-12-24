@@ -5,10 +5,10 @@ this Mac), and the line keeps its own place when nobody is there. Otherwise it g
 face costs far more than a sleeve. Used by the lyric builder once every shot has its final picture, size and length."""
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
 from itertools import combinations
 from typing import Callable
 
+from kanaa_mcp.framing import look_all
 from kanaa_mcp.lyrics import length_of
 
 Box = tuple[float, float, float, float]  # Left, top, right, bottom, as shares of the frame.
@@ -142,7 +142,8 @@ def shift(line: dict, by: tuple[float, float]) -> None:
 
 def place(timeline: dict, people_in: Callable[[int, float], dict | None], original: Callable[[dict], int | None] = lambda clip: (clip.get('living') or {}).get('original_media_id'),
           measure: Callable[[dict, dict], Box | None] = ink, chosen: Callable[[dict], bool] = lambda item: item['id'].startswith('lyric-line'),
-          larger: bool = True, move: Callable[[dict, tuple[float, float]], None] = shift, face: float = FACE, hidden: dict[str, float] | None = None) -> int:
+          larger: bool = True, move: Callable[[dict, tuple[float, float]], None] = shift, face: float = FACE, hidden: dict[str, float] | None = None,
+          heard: Callable[[int, int], None] = lambda done, total: None) -> int:
     """Enlarges the lyric lines of a tall video, then puts every line clear of the people behind it. people_in(media id,
     source seconds) -> focus_service.find_people's answer, or None. `chosen`: which titles (the lyrics); `larger`: whether they
     grow; `move`: how one is moved; `face`: what a face counts; `hidden`: filled with how much of each lies over people
@@ -162,8 +163,7 @@ def place(timeline: dict, people_in: Callable[[int, float], dict | None], origin
         looks[line['id']] = [(clip, at - clip['start']) for at in times for clip in clips if clip['start'] <= at < clip['start'] + length_of(clip)][:6]
     source = lambda clip, at: round(clip.get('in', 0) + at * clip.get('speed', 1), 1)
     asked = {(int(clip['media_id']), source(clip, at)) for found in looks.values() for clip, at in found}
-    with ThreadPoolExecutor(3) as pool:
-        answers = dict(zip(asked, pool.map(lambda ask: people_in(*ask), asked)))
+    answers = look_all(asked, people_in, heard)
     # A made video whose people were missed: where they are in its own photo is close enough.
     spare: dict[int, dict | None] = {}
     moved = 0
@@ -203,7 +203,7 @@ def finder(api) -> Callable[[int, float], dict | None]:
     """people_in for place(), asking Kanaa. None when it can't tell: the line then stays where it is."""
     def people_in(media_id: int, at: float) -> dict | None:
         try:
-            found = api.get(f'/photos/{media_id}/focus?at={at:.1f}&people=true')
+            found = api.get(f'/photos/{media_id}/focus?at={at:.1f}&people=true&point=false')
             return found if isinstance(found.get('people'), list) and found.get('width') and found.get('height') else None
         except Exception:  # Only a nicer place for the words: never a reason to fail the build.
             return None

@@ -1,3 +1,4 @@
+import { TallOffer } from '../../components/TallVersion';
 import { useEditorPanel } from '../state/EditorContext';
 import { useEditor } from '../state/EditorContext';
 import { type LutInfo, listLuts } from '../../api/client';
@@ -25,7 +26,7 @@ export type ProjectInspectorBindings = {  introBusy: number | null; onBrandIntro
 
 export function ProjectInspector() {
   const { introBusy, onBrandIntro, clipFormat, logos, logo, onBrand, onImported, onRemoveBrand, onThemes } = useEditorPanel<ProjectInspectorBindings>('project');
-  const { timeline, change: onChange, pause: onPause, openGuide } = useEditor();
+  const { timeline, change: onChange, pause: onPause, openGuide, projectId } = useEditor();
   const onGuide = () => openGuide();
   const format = timeline.format;
   const finish = timeline.finish ?? null;
@@ -51,6 +52,7 @@ export function ProjectInspector() {
         <div className="ed-shapes">{shapes.map((item) => { const on = item.width === format.width && item.height === format.height; return <button key={item.id} className={on ? 'on' : ''} aria-pressed={on} onClick={() => setFormat({ width: item.width, height: item.height })} title={`${item.width} × ${item.height}`}>
           <i style={{ aspectRatio: `${item.width} / ${item.height}` }}/><span><b>{item.label}</b><small>{ratio(item.width, item.height)} · {item.width} × {item.height}</small></span></button>; })}</div>
         <Hint>Export can still make it 720p, 1080p or 4K; this sets the shape.</Hint>
+        <TallOffer projectId={projectId} timeline={timeline}/>
       </Group>
       <Group pro title="Frame rate" tab="format" startOpen keywords="fps frame rate frames per second smooth 24 25 30 50 60" tip="How many pictures a second. Clips keep their timing when you change it." help="project-settings">
         <Chips label="Frame rate" options={FRAME_RATES.map((rate) => ({ id: String(rate), label: `${rate} fps` }))} value={String(format.fps)} onPick={(id) => setFormat({ fps: Number(id) })}/>

@@ -31,7 +31,7 @@ export const startLyricSync = (id: string, lyrics: string, language: string | nu
 export const getVideoProject = <T,>(id: number, _kind: string) => requestJson<{ recipe: T | null }>(`/api/projects/${id}`);
 export const saveVideoProject = (id: number, _kind: string, recipe: unknown) => requestJson(`/api/projects/${id}/recipe`, { method: 'PUT', body: JSON.stringify({ recipe }) });
 export const deleteVideoProject = (id: number, kind: string) => saveVideoProject(id, kind, null);
-export type Project = { id: number; name: string; kind: 'edit' | 'lyric'; media_id: number; media_type?: 'image' | 'video'; updated_at: string; /** When its last finished export was asked for; none if it was never exported. */ exported_at?: string | null; recipe?: unknown };
+export type Project = { id: number; name: string; kind: 'edit' | 'lyric'; media_id: number; media_type?: 'image' | 'video'; updated_at: string; /** When its last finished export was asked for; none if it was never exported. */ exported_at?: string | null; /** A wide lyric video, which a tall version can be made of. */ can_be_tall?: boolean; recipe?: unknown };
 export const listProjects = () => requestJson<Project[]>('/api/projects');
 export const createProject = (name: string, kind: 'edit' | 'lyric', mediaIds: number[]) => requestJson<Project>('/api/projects', { method: 'POST', body: JSON.stringify({ name, kind, media_id: mediaIds[0], media_ids: mediaIds }) });
 export const renameProject = (id: number, name: string) => requestJson(`/api/projects/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) });

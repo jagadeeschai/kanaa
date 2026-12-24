@@ -679,6 +679,19 @@ def build_server(api: KanaaApi) -> MCPServer:
         return {'shown': made['shown']}
 
     @server.tool(annotations=CHANGES)
+    def make_tall_version(project_id: int) -> dict:
+        """A tall (9:16) version of a finished wide lyric video, as a new project; this one is not changed. Every shot
+        keeps its people in the frame, the lyrics are larger and clear of faces, and the credits, lights, logo and
+        whatever the person changed come along. Moving pictures made by an older Kanaa are made again, which can take
+        minutes. Look at the new project afterwards; it is never exported. Returns its id, its name and what was done:
+        `let_go` titles no longer follow somebody, `kept_whole` cards have bars, `graphics` keep their old places."""
+        from kanaa_mcp import tall_version
+        problem = tall_version.why_not(timeline_of(project_id))
+        if problem:
+            raise ToolError(problem)
+        return tall_version.create(api, project_id)
+
+    @server.tool(annotations=CHANGES)
     def virtual_background(project_id: int, clip_id: str, background_media_id: int) -> dict:
         """Puts the person in a main-track clip on a new background, as right-click > Virtual background does: the
         background takes the clip's place (same time, silent), the person moves to a layer just above, keyed out of their

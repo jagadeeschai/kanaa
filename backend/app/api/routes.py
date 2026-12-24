@@ -1,5 +1,6 @@
 import json
 import mimetypes
+import re
 import shutil
 import sqlite3
 import threading
@@ -386,7 +387,13 @@ def project_row(identifier):
 def list_projects():
     with get_connection() as conn:
         rows = conn.execute('SELECT p.*, m.filename, m.media_type FROM projects p JOIN photos m ON m.id=p.media_id ORDER BY p.updated_at DESC,p.id DESC').fetchall()
-    return [{**dict(row), 'recipe': None} for row in rows]
+    return [{**dict(row), 'recipe': None, 'can_be_tall': can_be_tall(row['recipe'])} for row in rows]
+
+
+def can_be_tall(recipe: str | None) -> bool:
+    """Whether this looks like a wide lyric video (tall_routes.py checks properly), without reading the whole of every recipe."""
+    shape = re.search(r'"format":\s*\{\s*"width":\s*(\d+),\s*"height":\s*(\d+)', recipe or '')
+    return bool(shape) and int(shape[1]) > int(shape[2]) and ('"lyric-line' in recipe or '"lyric-titles"' in recipe)
 
 
 @router.post('/projects')

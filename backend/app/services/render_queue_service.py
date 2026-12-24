@@ -35,8 +35,8 @@ RenderTarget = Callable[[Callable[[], bool]], dict[str, Any]]
 # Exports and renders to watch go in one lane; finding people, 3D pictures, preview copies, effects and the rest in the other.
 EXPORT_KINDS = frozenset({'video_export', 'look', 'preview_render'})
 LANES = ('export', 'work', 'build', 'upload')
-# A lyric video build waits on work jobs (finding people, effects, 3D), so it runs in a lane of its own.
-BUILD_KINDS = {'lyric_build'}
+# Building a lyric video, or its tall version, waits on work jobs (finding people, effects, 3D), so it runs in a lane of its own.
+BUILD_KINDS = {'lyric_build', 'tall_version'}
 
 
 def lane_of(kind: str) -> str:
@@ -196,7 +196,8 @@ def describe_job(row: Any) -> dict[str, Any]:
 
 def list_render_jobs() -> list[dict[str, Any]]:
     with get_connection() as conn:
-        rows = conn.execute('SELECT * FROM render_jobs ORDER BY created_at DESC, rowid DESC LIMIT ?', (RECENT_JOB_LIMIT,)).fetchall()
+        # What is running stays listed, however many newer jobs wait behind it.
+        rows = conn.execute("SELECT * FROM render_jobs WHERE status = 'running' OR id IN (SELECT id FROM render_jobs ORDER BY created_at DESC, rowid DESC LIMIT ?) ORDER BY created_at DESC, rowid DESC", (RECENT_JOB_LIMIT,)).fetchall()
     return [describe_job(row) for row in rows]
 
 

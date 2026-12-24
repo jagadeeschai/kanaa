@@ -25,7 +25,7 @@ FULL = 0.98  # Covering this much of the frame both ways is filling it.
 TITLE_GROWS, TITLE_LARGEST = 1.5, 100
 CLOSING_LOGO = 1.5
 EDGE = 0.03  # Words never come closer to the frame's edge than this.
-HIDDEN = 0.35  # A title behind people with more of it covered than this can't be read: it comes in front of them, off their faces.
+HIDDEN = {'title': 0.35, 'lyric': 0.2}  # Words behind people with more of them covered than this can't be read: they come in front, off their faces.
 LETTERING = 0.9  # How wide words drawn as a picture may be on the frame.
 SOFT_BALLS = ('bokeh',)  # Large pale discs: on a tall frame people fill the picture, and these cover their faces.
 LYRIC_LAYERS = ('lyric-titles', 'lyrics-answer')
@@ -418,7 +418,7 @@ def turn(timeline: dict, *, size_of: Callable[[int], Size | None], people_in: Ca
     # 1. The pictures themselves. An older living picture is made again: its cut-outs were rougher, and show more this close.
     living = [clip for clip in main['items'] if clip.get('living')]
     for number, clip in enumerate(living):
-        say('Making the moving pictures', 5 + 60 * number // len(living))
+        say(f'Making the moving pictures, {number + 1} of {len(living)}', 5 + 60 * number // len(living))
         again = remake(clip)
         if again is None:
             continue
@@ -434,6 +434,7 @@ def turn(timeline: dict, *, size_of: Callable[[int], Size | None], people_in: Ca
             done['plain'] += 1
             start = clip['transform'].get('scale', 1)
             clip['transform'].setdefault('keyframes', {})['scale'] = [{'t': 0, 'v': start, 'ease': 'linear'}, {'t': round(length_of(clip), 3), 'v': round(start * ZOOM, 4), 'ease': 'linear'}]
+    counted = lambda phase, start, end: lambda number, total: say(f'{phase}, {number} of {total}', start + (end - start) * number // total)
     say('Framing the people', 66)
     whole = []  # Cards and intros drawn for a wide frame, which cropping would cut.
     for clip in main['items']:
@@ -451,7 +452,7 @@ def turn(timeline: dict, *, size_of: Callable[[int], Size | None], people_in: Ca
             cover(clip, size(clip['media_id']), old, new)
     kept_ids = {clip['id'] for clip in whole} | {clip['id'] for clip in main['items'] if clip['id'].startswith('brand-intro')}
     framed = {**main, 'items': [clip for clip in main['items'] if clip['id'] not in kept_ids]}
-    done['framed'] = framing.frame_people({'format': new, 'layers': [framed]}, {media_id: found for media_id, found in known.items() if found}, people_in)
+    done['framed'] = framing.frame_people({'format': new, 'layers': [framed]}, {media_id: found for media_id, found in known.items() if found}, people_in, counted('Framing the people', 66, 74))
 
     # 2. What lies over them.
     say('Placing everything over the pictures', 74)
@@ -503,36 +504,37 @@ def turn(timeline: dict, *, size_of: Callable[[int], Size | None], people_in: Ca
         titles.remove(item)
     for group in together([item for item in titles if not (follows(item) and pictures.path(item))]):
         turn_titles(group, old, new, measure)
-    # A title somebody stands in front of would be hidden by them on the narrower frame.
-    fronts = [item for layer in timeline['layers'] if layer['kind'] == 'video' for item in layer['items'] if item.get('cutout') == 'remove']
-    behind = {item['id'] for item in titles if not item.get('knockout') and any(front['start'] < item['start'] + item['length'] / 2 < front['start'] + length_of(front) for front in fronts)}
+    behind = behind_people(timeline) & (lyric_ids | {item['id'] for item in titles})
     timeline = credits(timeline, old)
     main = main_layer(timeline)
-    texts = [layer for layer in timeline['layers'] if layer['kind'] == 'text']
     say('Placing the lyrics clear of people', 86)
     done['lines'] = len(lyric_ids)
-    shown = {'format': new, 'layers': [{**main, 'items': [clip for clip in main['items'] if clip['id'] not in kept_ids]}, *texts]}
-    done['moved'] = clear_words.place(shown, people_in, measure=measure, chosen=lambda item: item['id'] in lyric_ids)
+    texts = [layer for layer in timeline['layers'] if layer['kind'] == 'text']
+    shown = {'format': new, 'layers': [{**main, 'items': [clip for clip in main['items'] if clip['id'] not in kept_ids]}, *copy_of_items(texts)]}
+    # On the narrower frame somebody can stand in front of words that were clear of them.
     hidden: dict[str, float] = {}
-    clear_words.place(shown, people_in, measure=measure, chosen=lambda item: item['id'] in behind, larger=False, move=move_by, hidden=hidden)
-    unread = {name for name, share in hidden.items() if share > HIDDEN}
+    done['moved'] = clear_words.place(shown, people_in, measure=measure, chosen=lambda item: item['id'] in lyric_ids, hidden=hidden, heard=counted('Placing the lyrics clear of people', 86, 97))
+    clear_words.place(shown, people_in, measure=measure, chosen=lambda item: item['id'] in behind - lyric_ids, larger=False, move=move_by, hidden=hidden)
+    unread = {name for name, share in hidden.items() if name in behind and share > HIDDEN['lyric' if name in lyric_ids else 'title']}
     if unread:
-        come_forward(timeline, titles, unread)
-        clear_words.place(shown, people_in, measure=measure, chosen=lambda item: item['id'] in unread, larger=False, move=move_by, face=4 * clear_words.FACE)
+        come_forward(timeline, unread)
+        clear_words.place(shown, people_in, measure=measure, chosen=lambda item: item['id'] in unread - lyric_ids, larger=False, move=move_by, face=4 * clear_words.FACE)
     for item in titles:
         keep_inside(item, new, measure)
-    for layer in texts:
+    for layer in [layer for layer in timeline['layers'] if layer['kind'] == 'text']:
         style, sizes = layer.get('style') or {}, [item['size'] for item in layer['items'] if item['id'] in lyric_ids]
         if sizes and style.get('size'):  # The layer's own size, which new lines take.
             style['size'] = max(set(sizes), key=sizes.count)
     return Timeline.model_validate(timeline).model_dump(by_alias=True, mode='json'), done
 
 
-def same_place(item: dict, size: Size, clip: dict, under: Size) -> bool:
-    """Whether this lies exactly on the picture under it, and moves with it: a copy of it, or a light drawn for it."""
+def same_shape(item: dict, size: Size, clip: dict, under: Size) -> bool:
     a, b = shape(item, size), shape(clip, under)
-    if abs(a[0] / a[1] - b[0] / b[1]) > 0.02 * b[0] / b[1]:
-        return False
+    return abs(a[0] / a[1] - b[0] / b[1]) <= 0.02 * b[0] / b[1]
+
+
+def same_place(item: dict, clip: dict) -> bool:
+    """Whether this lies exactly on the picture under it, and moves with it."""
     later = item['start'] - clip['start']
     last = min(length_of(item), length_of(clip) - later)
     return all(abs(value(item['transform'], name, t) - value(clip['transform'], name, max(0.0, later + t))) < 0.02 for t in (0.0, last / 2, last) for name in ('x', 'y', 'scale'))
@@ -562,8 +564,9 @@ def turn_overlays(layers: list[dict], before: list[dict], after: list[dict], pic
             if not shown:
                 continue
             pair = pictures.at(item['start'] + 1e-3)
-            if pair and same_place(item, shown, pair[0], size(pair[0]['media_id'])) and (item['media_id'] == pair[1]['media_id'] or not effect(item['media_id'])):
-                item['transform'] = _with_picture(item, pair[1])  # Someone in front of the words, the ground, the glow of a lamp.
+            # A copy of the picture (someone in front of the words, the ground), or a light drawn for it (the glow of a lamp).
+            if pair and same_place(item, pair[0]) and (item['media_id'] == pair[1]['media_id'] or (same_shape(item, shown, pair[0], size(pair[0]['media_id'])) and not effect(item['media_id']))):
+                item['transform'] = _with_picture(item, pair[1])
                 continue
             if fills(item, shown, old):
                 made = effect(item['media_id'])
@@ -583,14 +586,36 @@ def turn_overlays(layers: list[dict], before: list[dict], after: list[dict], pic
     return left_out
 
 
-def come_forward(timeline: dict, titles: list[dict], unread: set[str]) -> None:
-    """Takes away the copies of people standing in front of these titles, where no other words are behind them too."""
-    words = [item for layer in timeline['layers'] if layer['kind'] == 'text' for item in layer['items']]
-    meets = lambda a, b: a['start'] < b['start'] + length_of(b) and b['start'] < a['start'] + length_of(a)
-    for layer in timeline['layers']:
-        if layer['kind'] == 'video':
-            layer['items'] = [item for item in layer['items'] if item.get('cutout') != 'remove' or not any(word['id'] in unread and meets(item, word) for word in words)
-                              or any(word['id'] not in unread and meets(item, word) for word in words)]
+def copy_of_items(layers: list[dict]) -> list[dict]:
+    """The layers with lists of their own, holding the same items: taking one out of a layer leaves these as they were."""
+    return [{**layer, 'items': list(layer['items'])} for layer in layers]
+
+
+def stands_in_front(layer: dict) -> list[dict]:
+    return [item for item in layer['items'] if item.get('cutout') == 'remove'] if layer['kind'] == 'video' else []
+
+
+def behind_people(timeline: dict) -> set[str]:
+    """The words with somebody cut out on a layer over them. A knocked-out title is a card, not words behind anyone."""
+    found = set()
+    for n, layer in enumerate(timeline['layers']):
+        if layer['kind'] == 'text':
+            fronts = [item for above in timeline['layers'][n + 1:] for item in stands_in_front(above)]
+            found |= {item['id'] for item in layer['items'] if not item.get('knockout') and any(front['start'] < item['start'] + item['length'] / 2 < front['start'] + length_of(front) for front in fronts)}
+    return found
+
+
+def come_forward(timeline: dict, unread: set[str]) -> None:
+    """These words go to a layer over the people who stood in front of them; the others stay behind them."""
+    layers = timeline['layers']
+    for layer in [layer for layer in layers if layer['kind'] == 'text' and any(item['id'] in unread for item in layer['items'])]:
+        moved = [item for item in layer['items'] if item['id'] in unread]
+        layer['items'] = [item for item in layer['items'] if item['id'] not in unread]
+        top = max(n for n, other in enumerate(layers) if stands_in_front(other))
+        # The second lyric layer, when it is free: the editor treats what is on it as lyrics.
+        name = LYRIC_LAYERS[1] if layer['id'] == LYRIC_LAYERS[0] and all(other['id'] != LYRIC_LAYERS[1] for other in layers) else f"{layer['id'][:40]}-clear"
+        layers.insert(top + 1, {**layer, 'id': name, 'name': f"{(layer.get('name') or 'Words')[:40]} (in front)", 'items': moved})
+    timeline['layers'] = [layer for layer in layers if layer['items'] or layer['kind'] != 'text']
 
 
 # ---- With Kanaa running --------------------------------------------------------------------------------------------

@@ -63,6 +63,17 @@ class RenderQueueTests(unittest.TestCase):
         self.assertEqual(wait_until_done(prep)['status'], 'done')
         self.assertTrue(both.is_set(), 'the two lanes ran at the same time')
 
+    def test_a_running_job_stays_listed_however_many_wait_behind_it(self):
+        started, leave = threading.Event(), threading.Event()
+        running = render_queue.enqueue_render('cutout', 'the long one', lambda _: (started.set(), leave.wait(5), {})[2])
+        self.assertTrue(started.wait(5))
+        waiting = [render_queue.enqueue_render('cutout', f'later {n}', lambda _: {}) for n in range(render_queue.RECENT_JOB_LIMIT + 5)]
+        listed = [job['job_id'] for job in render_queue.list_render_jobs()]
+        leave.set()
+        for job in waiting:
+            wait_until_done(job)
+        self.assertEqual((len(listed), listed[-1]), (render_queue.RECENT_JOB_LIMIT + 1, running))
+
     def test_two_exports_still_take_turns(self):
         running, overlapped = [0], [False]
 

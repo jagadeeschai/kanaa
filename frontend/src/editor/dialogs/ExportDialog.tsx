@@ -10,6 +10,7 @@ import { FinishDialog } from "../easy/FinishDialog";
 import { SimpleContext } from "../layout";
 import { fileSize, sizeText } from "../../timeline/simple-finish";
 import { missingSources } from "../../timeline/sources";
+import { TallOffer } from "../../components/TallVersion";
 
 const QUALITIES = [{ id: 720, label: '720p', note: 'Smallest file' }, { id: 1080, label: '1080p', note: 'Best for most posts' }, { id: 2160, label: '4K', note: 'Slower, larger file' }];
 
@@ -59,7 +60,8 @@ function FullExportDialog({ timeline, projectId, projectName, withSound, onNorma
       <label className="ed-check"><input type="checkbox" checked={hardware} onChange={(event) => setHardware(event.target.checked)}/><span>Fast export<small>Uses this Mac's hardware encoder — several times faster, same resolution. Off gives the smallest file.</small></span></label>
       <label className="ed-check"><input type="checkbox" checked={Boolean(timeline.normalize_audio)} onChange={(event) => onNormalize(event.target.checked)}/><span>Even out loudness<small>{t('The same setting as Project settings › Sound.')} Matches the level social apps expect. Applied to the export, not the preview.</small></span></label>
       {error && <p role="alert" className="ed-bad">{error}</p>}
-      <button className="ed-primary wide" onClick={() => { void start(); }}><Download size={16}/>Export MP4</button></>}
+      <button className="ed-primary wide" onClick={() => { void start(); }}><Download size={16}/>Export MP4</button>
+      <TallOffer projectId={projectId} timeline={timeline} onClose={onClose}/></>}
     {running && <><div className="ed-progress"><i style={{ width: `${job.progress}%` }}/></div><p>{job.status === 'queued' ? 'Waiting for another job to finish…' : `Exporting… ${job.progress}%`}</p>
       <p className="ed-tip">You can keep editing. This continues in the background and appears in Exports.</p>
       <div className="ed-pair"><button className="ed-button" onClick={onClose}>Keep editing</button><button className="ed-button" onClick={() => { void cancelRenderJob(job.id); }}>Cancel export</button></div></>}

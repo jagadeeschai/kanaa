@@ -22,6 +22,7 @@ import ProjectsPage, { ProjectCard, StateBadge } from './components/ProjectsPage
 import { listExports, markDownloaded, isCollection, projectState, shelve, type ExportItem } from './api/shelf';
 import ExportManyDialog from './components/ExportManyDialog';
 import StorageDialog from './components/StorageDialog';
+import { openTallVersion, TallVersionHost } from './components/TallVersion';
 import PhoneAccessFields from './components/PhoneAccessFields';
 import AgentStudioPanel from './components/AgentStudioPanel';
 import { BulkFolderDialog, CreateFolderDialog, DeleteMediaDialog, FolderDialog, ManageFolderDialog } from './components/MediaDialogs';
@@ -96,6 +97,7 @@ export default function App() {
     setMenu({ x: fromButton ? rect.left : event.clientX, y: fromButton ? rect.bottom + 4 : event.clientY, items: [
       { label: 'Open', onSelect: () => { void open(project); } },
       { label: 'Rename', onSelect: () => { setEditing({ project, action: 'rename' }); setName(project.name); } },
+      ...(project.can_be_tall ? [{ label: 'Make a tall version…', onSelect: () => openTallVersion({ id: project.id, picture: project.media_id }) }] : []),
       { label: 'Duplicate', onSelect: () => { void duplicateProject(project.id).then(() => refresh()).catch((problem) => setError(problem.message)); } },
       'divider', { label: 'Delete', danger: true, onSelect: () => setEditing({ project, action: 'delete' }) },
     ] });
@@ -152,5 +154,5 @@ export default function App() {
     {bulkFiling && <BulkFolderDialog ids={[...selectedMedia]} folders={folders} onClose={() => setBulkFiling(false)} onSaved={(saved) => { setSelectedMedia(new Set()); void refresh(); setMessage(saved ? `Moved items to ${saved}` : 'Moved items to Unfiled'); }}/>}
     {deleting && <DeleteMediaDialog item={deleting} onClose={() => setDeleting(null)} onDeleted={() => { setMessage('Deleted from Kanaa'); void refresh(); }}/>}
     {message && <div role="status" className="studio-toast"><CheckCircle2 size={17}/>{message}</div>}
-  </div>{active && (active.project.kind === 'edit' ? <Editor key={active.project.id} projectId={active.project.id} projectName={active.project.name} photo={active.photo} onClose={() => { setActive(null); void refresh(); }} onOpenOutput={(id) => { void openOutput(id); }} theme={theme} themeChoice={themeChoice} nextTheme={nextTheme} setTheme={setTheme}/> : <LyricalVideoCreator key={active.project.id} projectId={active.project.id} projectName={active.project.name} photo={active.photo} onClose={() => { setActive(null); void refresh(); }} onOpenOutput={(id) => { void openOutput(id); }} onContinueInEditor={(project) => { void refresh(); void open(project); }}/>)}</>;
+  </div>{active && (active.project.kind === 'edit' ? <Editor key={active.project.id} projectId={active.project.id} projectName={active.project.name} photo={active.photo} onClose={() => { setActive(null); void refresh(); }} onOpenOutput={(id) => { void openOutput(id); }} theme={theme} themeChoice={themeChoice} nextTheme={nextTheme} setTheme={setTheme}/> : <LyricalVideoCreator key={active.project.id} projectId={active.project.id} projectName={active.project.name} photo={active.photo} onClose={() => { setActive(null); void refresh(); }} onOpenOutput={(id) => { void openOutput(id); }} onContinueInEditor={(project) => { void refresh(); void open(project); }}/>)}<TallVersionHost onOpen={(project) => { void refresh(); void open(project); }}/></>;
 }

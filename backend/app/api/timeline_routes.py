@@ -1814,9 +1814,9 @@ def colour_match(request: dict):
 
 
 @router.get('/photos/{identifier}/focus')
-def photo_focus(identifier: int, at: float = 0.0, people: bool = False):
+def photo_focus(identifier: int, at: float = 0.0, people: bool = False, point: bool = True):
     """Where the main faces are in a photo, or in a video at `at` seconds, so a push-in aims at them. x and y are null when there are none.
-    `people`: also each person's and face's box (find_people), so words can stand clear of them."""
+    `people`: also each person's and face's box (find_people), so words can stand clear of them; without `point`, only those."""
     from app.services.face_service import MODEL_NAME
     from app.services.focus_service import cached_focus, cached_people
     # The face finder is fetched once by Blur faces; moves never download it, and aim at the picture's subject without it.
@@ -1827,7 +1827,7 @@ def photo_focus(identifier: int, at: float = 0.0, people: bool = False):
         raise HTTPException(404, f"{row['filename']} is no longer readable.")
     try:
         asked = (str(path), row['media_type'], int(row['width'] or 1920), int(row['height'] or 1080), 0.0 if row['media_type'] == 'image' else round(max(0.0, at), 2), path.stat().st_mtime, model)
-        found = {**cached_focus(*asked), **(cached_people(*asked) if people else {})}
+        found = {**(cached_focus(*asked) if point else {}), **(cached_people(*asked) if people else {})}
         return found if model else {**found, 'model': False}
     except Exception as exc:  # The face finder's first use downloads it; say so plainly if that fails.
         raise HTTPException(503, f'Could not look for faces: {exc}') from exc

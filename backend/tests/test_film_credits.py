@@ -86,6 +86,20 @@ class Portraits(unittest.TestCase):
             self.assertEqual((whole.size, whole.convert('RGBA').getpixel((0, 0))[3]), ((640, 480), 255))
 
 
+class WhereThePersonIs(unittest.TestCase):
+    def test_a_lantern_taken_for_somebody_in_a_moving_picture_does_not_count(self):
+        from kanaa_mcp.film_credits import opening_focus
+        singer, lantern = [0.4165, 0.2701, 0.4988, 0.6373], [0.3461, 0.5469, 0.4049, 0.6936]  # As the finder really gave them.
+        frame = {'x': 0.41, 'y': 0.45, 'people': [singer, lantern], 'face_boxes': [[0.37, 0.57, 0.39, 0.6], [0.43, 0.29, 0.45, 0.32]], 'width': 2560, 'height': 1706}
+        ask = lambda photo, living=True: opening_focus(Mock(get=lambda path: frame if '/photos/7/' in path else photo),
+                                                       {'layers': [{'kind': 'video', 'items': [{'id': 'brand-intro', 'media_id': 1}, {'id': 'a', 'media_id': 7, 'in': 0, **({'living': {'original_media_id': 8}} if living else {})}]}]})
+        found = ask({'people': [singer]})
+        self.assertEqual((found['people'], found['face_boxes'], round(found['x'], 2)), ([singer], [[0.43, 0.29, 0.45, 0.32]], 0.46))
+        self.assertEqual(ask({'people': [singer, lantern]})['people'], [singer, lantern], 'the photo shows them too')
+        self.assertEqual(ask({'people': []})['people'], [singer, lantern], 'nothing to compare with')
+        self.assertEqual(ask({}, living=False)['people'], [singer, lantern])
+
+
 @unittest.skipUnless(shutil.which('node'), 'node places the credits')
 class InAVideo(unittest.TestCase):
     def test_the_builder_sets_film_credits_with_a_persons_drawing(self):

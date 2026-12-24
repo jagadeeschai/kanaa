@@ -2,6 +2,7 @@
 its middle often cuts through a face: each shot is moved sideways, no more than it must, until the people are inside."""
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from typing import Callable
 
 NARROW = 1.25  # The picture is this many frames wide before it is worth moving.
@@ -49,18 +50,40 @@ def follow(box: list, found: dict) -> list:
     return nearest if shared(nearest) >= SAME else box
 
 
-def frame_people(timeline: dict, sizes: dict[int, tuple[float, float]], people_in: Callable[[int, float], dict | None]) -> int:
+def look_all(asked: set[tuple[int, float]], people_in: Callable[[int, float], dict | None], heard: Callable[[int, int], None] = lambda done, total: None) -> dict[tuple[int, float], dict | None]:
+    """Every (media, seconds) looked at, a few at a time. `heard`: told how many are done."""
+    asks, answers = sorted(asked), {}
+    with ThreadPoolExecutor(3) as pool:
+        try:
+            for number, (ask, answer) in enumerate(zip(asks, pool.map(lambda ask: people_in(*ask), asks)), 1):
+                answers[ask] = answer
+                heard(number, len(asks))
+        except BaseException:  # Stopped: the looks still waiting are not taken.
+            pool.shutdown(wait=False, cancel_futures=True)
+            raise
+    return answers
+
+
+def moments(clip: dict) -> list[float]:
+    """When a moving shot is looked at, source seconds: as it starts, half-way and as it ends."""
+    return [round(clip['in'] + (clip['out'] - clip['in']) * part, 1) for part in (0.02, 0.5, 0.98)]
+
+
+def photo_of(clip: dict) -> int:
+    return int((clip.get('living') or {}).get('original_media_id') or clip['media_id'])
+
+
+def frame_people(timeline: dict, sizes: dict[int, tuple[float, float]], people_in: Callable[[int, float], dict | None], heard: Callable[[int, int], None] = lambda done, total: None) -> int:
     """Moves each picture of the main track sideways so its people are on the frame. Run after fill_frame. A pan
     keeps its travel. Run again once the shots are living videos: their camera carries people sideways, so whoever the
     photo says to frame is followed through the shot. Returns how many shots moved."""
     fw, fh = timeline['format']['width'], timeline['format']['height']
-    seen: dict[tuple[int, float], dict | None] = {}
+    shots = [clip for clip in timeline['layers'][0]['items'] if not clip['id'].startswith('brand-intro') and int(clip['media_id']) in sizes]
+    seen = look_all({(photo_of(clip), 0.0) for clip in shots} | {(int(clip['media_id']), at) for clip in shots if clip.get('living') for at in moments(clip)}, people_in, heard)
     turns: dict[str, int] = {}
     moved = 0
-    for clip in timeline['layers'][0]['items']:
+    for clip in shots:
         picture = int(clip['media_id'])
-        if clip['id'].startswith('brand-intro') or picture not in sizes:
-            continue
         w, h = sizes[picture]
         share = w * min(fw / w, fh / h) / fw
         move = clip['transform']
@@ -71,19 +94,14 @@ def frame_people(timeline: dict, sizes: dict[int, tuple[float, float]], people_i
         xs = [key['v'] for key in keys.get('x') or []] or [move.get('x', 0.5)]
         rest = (xs[0] + xs[-1]) / 2
         scene = '-'.join(clip['id'].split('-')[:3])  # Shots of one scene are lyric-scene-3, lyric-scene-3-2...
-        def look(media: int, at: float) -> dict:
-            if (media, at) not in seen:
-                seen[media, at] = people_in(media, at)
-            return seen[media, at] or {}
         # Who to frame comes from the photo: in a moving shot the finder can miss someone for a moment.
-        photo = (clip.get('living') or {}).get('original_media_id') or picture
-        aimed = aim(look(int(photo), 0.0), 1 / across, turns.get(scene, 0))
+        aimed = aim(seen[photo_of(clip), 0.0] or {}, 1 / across, turns.get(scene, 0))
         turns[scene] = turns.get(scene, 0) + 1
         if aimed is None:
             continue
         kept, centred = aimed
         if clip.get('living'):
-            kept = [follow(box, look(picture, round(clip['in'] + (clip['out'] - clip['in']) * part, 1))) for box in kept for part in (0.02, 0.5, 0.98)]
+            kept = [follow(box, seen[picture, at] or {}) for box in kept for at in moments(clip)]
         point = middle_of(span(kept), 1 / across, centred)
         edge = (across - 1) / 2 - 0.0005  # Beyond this the picture's own side would show.
         inside = lambda value: round(0.5 + max(-edge, min(edge, value - 0.5)), 4)

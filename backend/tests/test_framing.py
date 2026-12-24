@@ -1,5 +1,6 @@
 """A tall video shows the people of a wide picture, not its middle."""
 import copy
+import time
 import unittest
 
 from kanaa_mcp import framing
@@ -81,6 +82,21 @@ class Framing(unittest.TestCase):
             before = copy.deepcopy(timeline)
             self.assertEqual(run(timeline, people), 0)
             self.assertEqual(timeline, before)
+
+
+class Looking(unittest.TestCase):
+    def test_each_moment_is_asked_once_and_counted_and_stopping_leaves_the_rest(self):
+        asked, heard = [], []
+        answers = framing.look_all({(1, 0.0), (1, 2.5), (2, 0.0)}, lambda media, at: asked.append((media, at)) or {'at': at}, lambda number, total: heard.append((number, total)))
+        self.assertEqual((sorted(asked), heard), ([(1, 0.0), (1, 2.5), (2, 0.0)], [(1, 3), (2, 3), (3, 3)]))
+        self.assertEqual(answers[1, 2.5], {'at': 2.5})
+        asked.clear()
+
+        def stop(number, total):
+            raise KeyboardInterrupt
+        with self.assertRaises(KeyboardInterrupt):
+            framing.look_all({(n, 0.0) for n in range(200)}, lambda media, at: time.sleep(0.005) or asked.append(media), stop)
+        self.assertLess(len(asked), 30)
 
 
 if __name__ == '__main__':

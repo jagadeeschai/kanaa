@@ -24,6 +24,24 @@ def place(timeline: dict, details: dict, **options) -> dict:
     return json.loads(result.stdout)
 
 
+def without_strays(found: dict, photo: dict) -> dict:
+    """What a frame of a moving picture shows, less the small figures its own photo doesn't have: a lantern or a post taken for
+    somebody. A large one stays, since the photo's look may have missed them."""
+    area = lambda box: (box[2] - box[0]) * (box[3] - box[1])
+    meets = lambda a, b: a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+    people, real = found.get('people') or [], photo.get('people') or []
+    if not people or not real:
+        return found
+    largest = max(map(area, people))
+    strays = [box for box in people if area(box) < largest / 2 and not any(meets(box, other) for other in real)]
+    if not strays:
+        return found
+    left = [box for box in people if box not in strays]
+    faces = [box for box in found.get('face_boxes') or [] if not any(meets(box, stray) for stray in strays) or any(meets(box, one) for one in left)]
+    main = max(left, key=area)
+    return {**found, 'people': left, 'face_boxes': faces, 'x': (main[0] + main[2]) / 2, 'y': (main[1] + main[3]) / 2}
+
+
 def opening_focus(api, timeline: dict) -> dict | None:
     """Where the person is in the picture the opening credits stand on, so the words go on the other side of it. None when
     that can't be told: the words then stand in the middle."""
@@ -33,6 +51,9 @@ def opening_focus(api, timeline: dict) -> dict | None:
         return None
     try:
         found = api.get(f"/photos/{int(clip['media_id'])}/focus?at={clip.get('in', 0) + 1:.2f}&people=true")
+        photo = (clip.get('living') or {}).get('original_media_id')
+        if photo and len(found.get('people') or []) > 1:
+            found = without_strays(found, api.get(f'/photos/{int(photo)}/focus?at=0.00&people=true'))
         x = found.get('x')
         boxes = {key: found[key] for key in ('people', 'face_boxes', 'width', 'height') if isinstance(found.get(key), (list, int, float))}
     except Exception:  # Only a nicer place for the words: never a reason to fail the credits.
