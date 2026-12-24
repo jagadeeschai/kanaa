@@ -27,3 +27,12 @@
 .ed-credits .ed-template:hover .ed-credit-art.rolling .names{animation:credit-roll 2.6s linear infinite}
 @keyframes credit-roll{from{transform:translateY(50px)}to{transform:translateY(-50px)}}
 @media (prefers-reduced-motion:reduce){.ed-credits .ed-template:hover .ed-credit-art.rolling .names{animation:none}}
+.ed-credits .ed-credit-choice .ed-chips.ed-even.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.ed-credit-making{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 8px;font-size:12px;color:var(--text-2)}
+.ed-credit-making .ed-progress{grid-column:1/-1;height:4px}
+.ed-credit-art.sequence .near,.ed-credit-art.sequence .far{transform-origin:60% 45%}
+.ed-credits .ed-template:hover .ed-credit-art.sequence .near{animation:credit-near 2.4s ease-in infinite}
+.ed-credits .ed-template:hover .ed-credit-art.sequence .far{animation:credit-far 2.4s ease-in infinite}
+@keyframes credit-near{60%,to{transform:scale(3.2);opacity:0}}
+@keyframes credit-far{to{transform:scale(1.9)}}
+@media (prefers-reduced-motion:reduce){.ed-credits .ed-template:hover .ed-credit-art.sequence g{animation:none}}

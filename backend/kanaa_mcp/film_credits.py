@@ -24,6 +24,21 @@ def place(timeline: dict, details: dict, **options) -> dict:
     return json.loads(result.stdout)
 
 
+NO_SEQUENCE = {'title': 'Give the title first.', 'time': 'A title sequence needs at least 5 seconds before the first words.', 'layers': 'This video has too many layers for a title sequence.'}
+
+
+def sequence(api, timeline: dict, title: str, roles: list[dict], style: str = 'gold') -> tuple[dict, dict]:
+    """A movie title sequence (title_sequence_service.py) made and laid over the opening: the timeline, and what was planned."""
+    plan = place(timeline, {'title': title, 'roles': roles, 'rights': ''}, kind='plan-sequence', style=style)['plan']
+    if isinstance(plan, str):
+        raise ValueError(NO_SEQUENCE[plan])
+    made = api.post('/title-sequence', {'timeline': timeline, **{key: plan[key] for key in ('title', 'roles', 'style', 'start', 'length')}})
+    if made.get('job_id'):
+        status = api.wait(made['job_id'], timeout=1800)
+        made = status if status.get('media_id') else status['result']
+    return place(timeline, {}, kind='lay-sequence', plan=plan, media_id=int(made['media_id']))['timeline'], plan
+
+
 def without_strays(found: dict, photo: dict) -> dict:
     """What a frame of a moving picture shows, less the small figures its own photo doesn't have: a lantern or a post taken for
     somebody. A large one stays, since the photo's look may have missed them."""

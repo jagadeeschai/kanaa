@@ -70,7 +70,7 @@ function sizeFor(text: string, format: Format, most: number, tall = 0.8, wide = 
   return Math.max(12, Math.floor(size));
 }
 
-const clean = (details: CreditDetails): CreditDetails => ({ title: details.title.replace(/\s+/g, ' ').trim(), rights: details.rights.replace(/\s+/g, ' ').trim(),
+export const clean = (details: CreditDetails): CreditDetails => ({ title: details.title.replace(/\s+/g, ' ').trim(), rights: details.rights.replace(/\s+/g, ' ').trim(),
   roles: details.roles.map((role) => ({ ...role, label: role.label.replace(/\s+/g, ' ').trim(), name: role.name.split('\n').map((row) => row.trim()).filter(Boolean).join('\n') })).filter((role) => role.name) });
 const credit = (role: CreditRole) => (role.label ? `${role.label}\n${role.name}` : role.name);
 const rightsLine = (rights: string) => (!rights ? '' : /^[℗©@]/.test(rights) ? rights : `℗ ${rights}`);
@@ -98,8 +98,8 @@ function layWords(timeline: Timeline, item: TextItem): Timeline {
 const nextNumber = (timeline: Timeline, prefix: string) => { let number = 1; while (timeline.layers.some((layer) => layer.id === `${prefix}${number}`)) number += 1; return number; };
 
 /** Over every picture on screen: after the last video, blur or adjustment layer. */
-const above = (layers: TrackLayer[]) => layers.reduce((last, layer, index) => (['video', 'blur', 'adjust'].includes(layer.kind) ? index : last), 0) + 1;
-const insert = (timeline: Timeline, at: number, layer: TrackLayer): Timeline => ({ ...timeline, layers: [...timeline.layers.slice(0, at), layer, ...timeline.layers.slice(at)] });
+export const above = (layers: TrackLayer[]) => layers.reduce((last, layer, index) => (['video', 'blur', 'adjust'].includes(layer.kind) ? index : last), 0) + 1;
+export const insert = (timeline: Timeline, at: number, layer: TrackLayer): Timeline => ({ ...timeline, layers: [...timeline.layers.slice(0, at), layer, ...timeline.layers.slice(at)] });
 
 /** The scene goes dark and soft under the names. It stays dark to the very end when nothing follows. */
 function darken(timeline: Timeline, id: string, start: number, finish: number): Timeline {
@@ -117,7 +117,7 @@ function darken(timeline: Timeline, id: string, start: number, finish: number): 
   return lay(lay(timeline, 'blur', 'Softer scene', soft), 'adjust', 'Darker scene', span);
 }
 
-const roomForPictures = (timeline: Timeline) => MAX_VIDEO_LAYERS - timeline.layers.filter((layer) => layer.kind === 'video').length;
+export const roomForPictures = (timeline: Timeline) => MAX_VIDEO_LAYERS - timeline.layers.filter((layer) => layer.kind === 'video').length;
 
 function layPicture(timeline: Timeline, clip: Clip): Timeline {
   const at = timeline.layers.findIndex((layer) => layer.kind === 'video' && layer.id.startsWith(`${LAYER}pictures-`) && free(layer.items, clip.start, clip.start + clipLength(clip), (other: Clip) => clipLength(other)));
@@ -141,13 +141,15 @@ function sung(timeline: Timeline): { start: number; length: number }[] {
     .map(({ start, length }) => ({ start, length })).sort((a, b) => a.start - b.start);
 }
 
+/** When the record label's intro is over. */
+export const introEnd = (timeline: Timeline): number => mainLayer(timeline).items.filter((clip) => clip.id.startsWith('brand-intro') || clip.id.startsWith('signature')).reduce((latest, clip) => Math.max(latest, clip.start + clipLength(clip)), 0);
 export type CreditTimes = { opening: [number, number] | null; corner: [number, number] | null; ending: [number, number] | null };
 const LONGEST_END = 24, SHORTEST_END = 4.5;
 
 /** Where each kind of credit can go without covering the singing. Null: there is no room for it. */
 export function creditTimes(timeline: Timeline): CreditTimes {
   const total = duration(timeline), lines = sung(timeline);
-  const intro = mainLayer(timeline).items.filter((clip) => clip.id.startsWith('brand-intro') || clip.id.startsWith('signature')).reduce((latest, clip) => Math.max(latest, clip.start + clipLength(clip)), 0);
+  const intro = introEnd(timeline);
   const titles = timeline.layers.flatMap((layer) => (layer.kind === 'text' && !layer.hidden && !layer.id.startsWith(LAYER) ? layer.items : [])).filter((item) => !isCredit(item.id)).sort((a, b) => a.start - b.start);
   // The opening waits for anything already written there (the song's title card) and is gone before the first words.
   const first = lines[0]?.start ?? Math.min(total * 0.4, 20);

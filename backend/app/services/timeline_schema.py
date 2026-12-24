@@ -215,6 +215,18 @@ class LivingLink(LivingShot):
     fly: Optional[Flight] = None
 
 
+class SequenceName(Strict):
+    label: str = Field(default='', max_length=40)
+    name: str = Field(min_length=1, max_length=80)
+
+
+class SequenceLink(Strict):
+    """A clip that is a movie title sequence (title_sequence_service.py): its words, so it can be made again."""
+    title: str = Field(min_length=1, max_length=80)
+    roles: List[SequenceName] = Field(default_factory=list, max_length=24)
+    style: Literal['gold', 'moon', 'ember'] = 'gold'
+
+
 class SkyLink(Strict):
     """A clip under a new sky (Sky swap): a made copy of its part; what it was, so Remove puts it back."""
     original_media_id: int
@@ -503,6 +515,7 @@ class Clip(Strict):
     popout: Optional[PopoutLink] = None  # Set by Pop-out (3D); Remove pop-out puts the original picture back.
     lens: Optional[LensLink] = None  # Shown through the Cinematic lens (a made copy).
     freeze3d: Optional[Freeze3DLink] = None  # A time freeze in 3D (a made video of the camera moving around it).
+    title_sequence: Optional[SequenceLink] = None  # The names in the air over the opening (a made video).
     living: Optional[LivingLink] = None  # A living picture (a made video of the camera moving through a still).
     atmosphere: Optional[AtmosphereLink] = None
     halation: Optional[HalationLink] = None  # Film halation (a made copy).

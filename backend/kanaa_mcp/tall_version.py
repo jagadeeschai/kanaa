@@ -10,6 +10,7 @@ is, never built again, so the words, times, colours, credits and everything a pe
 from __future__ import annotations
 
 import json
+import logging
 import re
 from copy import deepcopy
 from pathlib import Path
@@ -18,6 +19,7 @@ from typing import Any, Callable
 from kanaa_mcp import clear_words, framing
 from kanaa_mcp.lyrics import length_of
 
+logger = logging.getLogger(__name__)
 WIDTH, HEIGHT = 1080, 1920
 LARGEST_SCALE = 8.0  # timeline_schema.Transform.
 ZOOM = 1.1  # A shot that can't be a living picture: how much closer it comes, slowly.
@@ -757,7 +759,22 @@ def make(api, timeline: dict, say: Callable[[str, int], None] = lambda phase, pe
         if not any(layer['id'].startswith('credits-') for layer in turned['layers']):
             return turned
         return film_credits.place(turned, {}, kind='tall', focus=film_credits.opening_focus(api, turned), **{'from': was})['timeline']
-    return turn(timeline, size_of=size_of, people_in=clear_words.finder(api), remake=remake, intro=intro, effect=effect, drawn=drawn, card=cards.__contains__, credits=credits, refly=refly, say=say)
+    # A movie title sequence is a picture of a wide opening: it is made again for the tall one, once the rest is in place.
+    sequence = next((clip for layer in timeline['layers'] if layer['kind'] == 'video' for clip in layer['items'] if clip.get('title_sequence')), None)
+    if sequence:
+        timeline = {**timeline, 'layers': [layer for layer in ({**layer, 'items': [item for item in layer['items'] if not item.get('title_sequence')]} if layer['kind'] == 'video' else layer for layer in timeline['layers'])
+                                           if layer['items'] or layer['id'] != 'credits-sequence']}
+    tall, done = turn(timeline, size_of=size_of, people_in=clear_words.finder(api), remake=remake, intro=intro, effect=effect, drawn=drawn, card=cards.__contains__, credits=credits, refly=refly, say=say)
+    if sequence:
+        link = sequence['title_sequence']
+        say('Making the title sequence tall', 95)
+        try:
+            tall, _ = film_credits.sequence(api, tall, link['title'], link['roles'], link['style'])
+        except Exception:  # noqa: BLE001 - the names still open the film, standing still.
+            logger.exception('The title sequence could not be made tall')
+            still = film_credits.place(tall, {'title': link['title'], 'roles': link['roles'], 'rights': ''}, kind='opening', focus=film_credits.opening_focus(api, tall))
+            tall = still['timeline'] or tall
+    return tall, done
 
 
 def create(api, project_id: int, timeline: dict | None = None, say: Callable[[str, int], None] = lambda phase, percent: None) -> dict:

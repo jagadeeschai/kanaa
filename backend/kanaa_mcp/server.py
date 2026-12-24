@@ -650,13 +650,15 @@ def build_server(api: KanaaApi) -> MCPServer:
 
     @server.tool(annotations=CHANGES)
     def add_credits(project_id: int, title: str, roles: list[dict], rights: str = '',
-                    kind: Literal['whole', 'opening', 'corner', 'ending', 'rolling', 'people', 'poster'] = 'whole', rolling: bool = False, drawings: bool = False,
-                    picture: int | None = None, at: float | None = None, seconds: float = 6) -> dict:
+                    kind: Literal['whole', 'opening', 'corner', 'ending', 'rolling', 'people', 'poster', 'sequence'] = 'whole', rolling: bool = False, drawings: bool = False,
+                    picture: int | None = None, at: float | None = None, seconds: float = 6, style: Literal['gold', 'moon', 'ember'] = 'gold') -> dict:
         """Film-style credits, as the editor's Credits templates. roles: [{"label": "Lyrics", "name": "...", "picture": media id
         or none}], most important first; only names you were given. rights: e.g. "℗ 2026 Name".
         kind: whole replaces every older credit with the title over its makers at the opening, one corner credit and an ending (rolling: the
         names roll up), wherever the singing leaves room; opening, corner, ending and rolling place one of these; people
         (up to three round pictures over their names) and poster (one `picture` beside the names) go at `at` for `seconds`.
+        sequence is a movie title sequence in place of the opening credits: the camera flies past the names in 3D through
+        dust and light (`style`) to the title and out into the first scene; it needs 5 s or more before the first words.
         drawings: pictures become line drawings. `shown` says when each part shows, or none where there was no room."""
         from kanaa_mcp import film_credits
         given = [{'label': str(role.get('label') or '')[:40], 'name': str(role.get('name') or '').strip()[:160], 'picture': role.get('picture')} for role in roles]
@@ -673,6 +675,13 @@ def build_server(api: KanaaApi) -> MCPServer:
             item = media(int(picture))
             whole = film_credits.cameo(api, int(picture), True, 'whole') if drawings else {'media_id': int(picture), 'width': item['width'], 'height': item['height']}
         before = timeline_of(project_id)
+        if kind == 'sequence':
+            try:
+                after, plan = film_credits.sequence(api, copy.deepcopy(before), title, given, style)
+            except ValueError as problem:
+                raise ToolError(str(problem)) from problem
+            save(project_id, before, after, 'Added a movie title sequence')
+            return {'shown': {'opening': [plan['start'], plan['start'] + plan['length']]}, 'names_without_time': plan['left']}
         made = film_credits.dress(api, copy.deepcopy(before), title, given, rights, kind=kind, rolling=rolling, drawings=drawings, picture=whole, at=at, seconds=seconds, mark=uuid.uuid4().hex[:8])
         if made['timeline'] is None or (kind == 'whole' and not any((made['shown'] or {}).values())):
             raise ToolError('There is no moment free of singing long enough for these credits.')

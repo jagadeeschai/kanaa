@@ -2145,6 +2145,53 @@ def start_depth_motion(identifier: int, body: dict):
     return {'status': 'preparing', 'job_id': job_id}
 
 
+@router.post('/title-sequence')
+def start_title_sequence(body: dict):
+    """A movie title sequence (title_sequence_service.py): the camera flies past the makers' names to the title, and out
+    into the picture `timeline` shows at `start` + `length`. `title`, `roles` ({label, name}) and `style` (gold, moon or
+    ember). Ready at once when made before, else a job whose result has the video's `media_id`."""
+    from app.services import title_sequence_service as titles
+    from app.services.timeline_schema import SequenceLink
+    holder: dict = {}
+    try:
+        timeline = Timeline.model_validate(body['timeline'])
+        words = SequenceLink.model_validate({'title': body['title'], 'roles': body.get('roles') or [], 'style': body.get('style') or 'gold'}).model_dump()
+        start, seconds, size = float(body['start']), float(body['length']), timeline.format
+        if not (start >= 0 and titles.SHORTEST - 1e-3 <= seconds <= titles.LONGEST + 1e-3 and words['title'].strip()):
+            raise ValueError
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(400, 'Give a title, and an opening of 5 to 20 seconds.') from exc
+    if not any(layer.kind == 'video' and layer.items for layer in timeline.layers):
+        raise HTTPException(400, 'Add a picture to the video first.')
+    given = timeline.model_dump(by_alias=True)
+    at = min(start + seconds, timeline.duration)
+    target = titles.target_path(words['title'], words['roles'], seconds, size.fps, size.width, size.height, words['style'], titles.scene_key(given, at))
+
+    def known():
+        with get_connection() as conn:
+            row = conn.execute('SELECT id FROM photos WHERE absolute_path = ?', (str(target.resolve()),)).fetchone()
+        return row[0] if row else None
+    if target.is_file() and known():
+        return {'status': 'ready', 'media_id': known()}
+
+    def run(should_cancel):
+        import shutil
+        import subprocess
+        import tempfile
+        with tempfile.TemporaryDirectory(prefix='kanaa-titles-') as folder:
+            film, frames = Path(folder) / 'scene.mp4', titles.out_frames(size.fps)
+            render_timeline(Timeline.model_validate(titles.scene_of(given, at)), media_facts, resolve_audio_asset, film, lambda progress: None, should_cancel, require_gpu=True,
+                            prepared=lambda media_id, steady, backwards, portrait: prepared_copy(media_id, steady, backwards, portrait, should_cancel),
+                            masks=lambda facts, pick: instance_service.ensure_mask(facts, instance_service.from_choice(pick), should_cancel), window=(max(0.0, at - frames / size.fps), at))
+            subprocess.run([shutil.which('ffmpeg') or 'ffmpeg', '-nostdin', '-v', 'error', '-y', '-i', str(film), '-frames:v', str(frames), '-pix_fmt', 'rgb24', str(Path(folder) / 'scene-%04d.png')], check=True, capture_output=True, timeout=60)
+            made = titles.make(target, sorted(Path(folder).glob('scene-*.png')), words['title'], words['roles'], seconds, size.fps, size.width, size.height, words['style'],
+                               lambda progress: update_job(holder['id'], progress=progress), should_cancel)
+        return {'progress': 100, 'media_id': known() or index_media(made, f"{words['title']} (title sequence).mp4")['id']}
+
+    job_id = enqueue_render('title_sequence', f"Title sequence: {words['title']}", run, reserve=lambda job: holder.update(id=job), total=100)
+    return {'status': 'preparing', 'job_id': job_id}
+
+
 @router.post('/brand-intro')
 def start_brand_intro(body: dict):
     """The brand intro for a logo (a transparent picture in the library): a golden leaf falls among music notes, strikes

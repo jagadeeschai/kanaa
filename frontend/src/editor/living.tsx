@@ -14,6 +14,7 @@ import { markMine } from '../timeline/simple-feel';
 import { ValueSlider } from './controls';
 import { FeelMovesHost } from './easy/feel-moves';
 import { FlightsHost, orderFlights, stopFlights, useFlights } from './flights';
+import { SequenceHost } from './title-sequence';
 import { openLivingAll } from './LivingAllDialog';
 import { Group, InfoHead, More, Hint } from './layout';
 import { EditorContext, useEditor } from './state/EditorContext';
@@ -69,7 +70,7 @@ export function LivingHost() {
     window.addEventListener(OPEN, order);
     return () => { here = false; window.removeEventListener(OPEN, order); };
   }, []);
-  return <><FeelMovesHost/><FlightsHost/></>;
+  return <><FeelMovesHost/><FlightsHost/><SequenceHost/></>;
 }
 
 export function LivingGroup({ clip, fps }: { clip: Clip; fps: number }) {
