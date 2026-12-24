@@ -250,7 +250,7 @@ def build_lyric_video(api, media, list_media, timeline_of, save, look_up, intro_
         frames = int(timeline['format']['fps'])
 
         def alive(picture: int, seconds: float, move: str, strength: float) -> int:
-            made = api.post(f'/photos/{picture}/living', {'seconds': seconds, 'fps': frames, 'move': move, 'strength': strength})
+            made = api.post(f'/photos/{picture}/living', {'seconds': seconds, 'fps': frames, 'move': move, 'strength': strength, 'clean_only': True})
             return int(made['output_photo_id'] if made.get('status') == 'ready' else look_up(api.wait(made['job_id'], timeout=1800), 'output_photo_id'))
         lines = [item for layer in timeline['layers'] if layer['kind'] == 'text' for item in layer['items'] if item['id'].startswith('lyric-line')]
         lived = living_shots.add(timeline, lambda shown: media(shown).get('media_type') == 'image', alive, scene_motion.chorus_spans(lines),

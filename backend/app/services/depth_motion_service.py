@@ -31,7 +31,7 @@ MODEL = Path(__file__).resolve().parents[2] / '.models' / 'depth' / 'depth-anyth
 MODEL_SIDE = 518  # The model's own size, a multiple of its 14-pixel patches.
 LONG_SIDE = 1920  # The video's long side.
 FPS = 30
-VERSION = 2  # 2: drawn on the GPU from living-picture layers, the scene behind near things filled in.
+VERSION = 3  # 3: from the cleaner layers of living pictures (small people found, things cut to their own outline).
 # The camera move over the clip, as shares of the picture: how much nearer it gets (near things grow by up to this),
 # how far it drifts across (near things move up to this), and how much it starts zoomed in so no edge ever shows.
 MOVES = {

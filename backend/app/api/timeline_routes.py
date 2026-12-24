@@ -1286,7 +1286,8 @@ def time_freeze_3d(identifier: int, body: dict):
 @router.post('/photos/{identifier}/living')
 def living_picture(identifier: int, body: dict):
     """A living picture: the camera moving through a still picture (living_picture_service.py), as a silent video.
-    `seconds`, `fps`, `move`, `strength` (0.3 to 1.6), `dust` and `mist` (0 to 1). Ready at once when made before."""
+    `seconds`, `fps`, `move`, `strength` (0.3 to 1.6), `dust` and `mist` (0 to 1). Ready at once when made before.
+    `clean_only`: refused when someone in the picture could not be cut out whole."""
     from app.db.database import get_connection
     from app.services import living_picture_service as living
     from app.services.job_service import update_job
@@ -1314,12 +1315,13 @@ def living_picture(identifier: int, body: dict):
         with get_connection() as conn:
             row = conn.execute('SELECT id FROM photos WHERE absolute_path = ?', (str(target.resolve()),)).fetchone()
         return row[0] if row else None
-    if target.is_file() and known():
+    clean_only = body.get('clean_only') is True
+    if target.is_file() and known() and not (clean_only and living.rough(picture) is not False):
         return {'status': 'ready', 'output_photo_id': known()}
     holder: dict = {}
 
     def run(should_cancel):
-        made = living.make(picture, seconds, fps, move, strength, dust, mist, lambda value: update_job(holder['id'], progress=value), should_cancel)
+        made = living.make(picture, seconds, fps, move, strength, dust, mist, lambda value: update_job(holder['id'], progress=value), should_cancel, clean_only)
         return {'progress': 100, 'output_photo_id': known() or index_media(made, made_name(identifier, 'living picture'), folder=item['folder'])['id']}
     job_id = enqueue_render('living', f"Living picture: {item['filename']}", run, reserve=lambda job: holder.update(id=job), total=100)
     return {'status': 'preparing', 'job_id': job_id}

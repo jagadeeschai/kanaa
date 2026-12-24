@@ -32,15 +32,19 @@ from app.services.job_service import JobCancelled
 logger = logging.getLogger(__name__)
 RENDERER = Path(__file__).resolve().parents[2] / 'native' / 'living_render.swift'
 VERSION = 2  # Of the finished videos.
-LAYERS = 2  # Of the saved layers.
+LAYERS = 3  # Of the saved layers.
 SIDES = (2560, 2560)  # The video's long side, least and most: a close shot shows half of it, so 1920 looked soft.
 DEPTH_SIDE = 770  # The depth model's long side here: finer than the glide's 518, so outlines sit closer.
+LOOKS = (960, 1280)  # The sizes a picture is looked at in for whole figures.
 STANDS_OUT = 0.10  # How much nearer than the scene beside it a thing must be to go in front.
 MIN_AREA = 0.0015
+STEP = 0.05  # A change of nearness this sudden is the edge of a thing, not a surface going on.
+SPECK = 16  # Specks up to this wide (at 1920) are taken out of filled parts.
 FAR = 0.18  # The farthest scene still moves this share of the nearest thing's move.
 FPS = (24, 25, 30, 50, 60)
 STRENGTH = (0.3, 1.6)
 SECONDS = (1.0, 60.0)
+ROUGH = 'Someone in this picture could not be cut out cleanly, so it keeps a plain zoom.'
 # Each move, end to end, for the nearest thing: across and up (shares of the picture), nearer (share of its size).
 # Orbits turn around the people, who stay put while the scene swings behind them.
 MOVES = {
@@ -66,28 +70,95 @@ def nearness(rgb: np.ndarray) -> np.ndarray:
     return np.clip(cv2.ximgproc.guidedFilter(guide, near, max(4, round(max(near.shape) / 200)), 1e-4), 0, 1)
 
 
-def people(rgb: np.ndarray) -> np.ndarray:
+def outlined(rgb: np.ndarray) -> np.ndarray:
+    """Vision's soft outline of the people in a picture, 0..1."""
     height, width = rgb.shape[:2]
     out = subprocess.run([str(helper(PERSON_FINDER)), str(width), str(height)], input=rgb.tobytes(), capture_output=True, timeout=120).stdout
     return np.frombuffer(out, np.uint8).reshape(height, width).astype(np.float32) / 255 if len(out) == width * height else np.zeros((height, width), np.float32)
 
 
-def edged(rgb: np.ndarray, mask: np.ndarray) -> np.ndarray:
-    """A mask drawn to the picture's own outlines (hair, leaves), with a narrow soft edge."""
+def figures_in(rgb: np.ndarray) -> list[tuple[float, float, float, float]]:
+    """Each whole figure as (left, top, right, bottom) shares. Looked for at two sizes: each finds some the other misses."""
     import cv2
-    guide = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY).astype(np.float32) / 255
-    return np.clip((cv2.ximgproc.guidedFilter(guide, mask, max(3, round(max(mask.shape) / 300)), 1e-4) - 0.15) / 0.7, 0, 1)
+    from app.services.focus_service import figures
+    height, width = rgb.shape[:2]
+    kept: list[tuple[float, float, float, float]] = []
+    for side in LOOKS:
+        small = cv2.resize(rgb, tuple(max(2, round(length * side / max(width, height))) for length in (width, height)), interpolation=cv2.INTER_AREA)
+        for x, y, w, h, _ in figures(small[..., ::-1]):
+            if not any(x < c and a < x + w and y < d and b < y + h and (min(x + w, c) - max(x, a)) * (min(y + h, d) - max(y, b)) > 0.6 * max(w * h, (c - a) * (d - b)) for a, b, c, d in kept):
+                kept.append((x, y, x + w, y + h))
+    return kept
+
+
+def people(rgb: np.ndarray) -> np.ndarray:
+    """How much of each pixel is a person: seen in the whole picture, and again close up on each figure. Someone small is
+    missed altogether in the whole picture (and was then cut out as a thing, roughly, shoes left behind), and a face
+    against a bright sky can lose a piece of its outline."""
+    height, width = rgb.shape[:2]
+    seen = outlined(rgb).copy()
+    for left, top, right, bottom in figures_in(rgb):
+        wide, tall = right - left, bottom - top
+        x0, x1 = max(0, int((left - 0.35 * wide) * width)), min(width, int((right + 0.35 * wide) * width))
+        y0, y1 = max(0, int((top - 0.12 * tall) * height)), min(height, int((bottom + 0.12 * tall) * height))
+        if x1 - x0 > 16 and y1 - y0 > 16:
+            seen[y0:y1, x0:x1] = np.maximum(seen[y0:y1, x0:x1], outlined(np.ascontiguousarray(rgb[y0:y1, x0:x1])))
+    return seen
+
+
+def missed(rgb: np.ndarray, cover: np.ndarray, scene: np.ndarray) -> bool:
+    """Whether someone in the picture was not cut out, or part of someone is still in the scene behind: either would smear
+    as the camera moves. `cover` is who was cut out, `scene` the picture without them."""
+    height, width = cover.shape
+    inside = lambda box: cover[int(box[1] * height):int(np.ceil(box[3] * height)), int(box[0] * width):int(np.ceil(box[2] * width))]
+    if any((inside(box) > 0.5).mean() < 0.08 for box in figures_in(rgb)):
+        return True
+    return any((inside(box) > 0.5).mean() > 0.2 for box in figures_in(scene))
+
+
+def edged(rgb: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    """A rough mask drawn to the thing's own outline: near its edge, each pixel goes with the colours it is more like,
+    the thing's or the scene's just there (GrabCut, a tile at a time). Solid inside, with a narrow soft edge: a wide one let
+    the scene show through a lantern and left a ghost of it as the camera moved."""
+    import cv2
+    unit = max(mask.shape) / 1920
+    size = (max(1, mask.shape[1] // 2), max(1, mask.shape[0] // 2))
+    rough = cv2.resize(mask.astype(np.uint8), size, interpolation=cv2.INTER_NEAREST)
+    small = cv2.resize(rgb, size, interpolation=cv2.INTER_AREA)[..., ::-1]
+    sure, maybe = cv2.erode(rough, disc(2.5 * unit)), cv2.dilate(rough, disc(4.5 * unit))
+    marks = np.where(sure > 0, cv2.GC_FGD, np.where(maybe == 0, cv2.GC_BGD, np.where(rough > 0, cv2.GC_PR_FGD, cv2.GC_PR_BGD))).astype(np.uint8)
+    drawn, tile, room = rough.copy(), 192, 64
+    cv2.setRNGSeed(1)  # The same picture always gives the same outline.
+    for y in range(0, size[1], tile):
+        for x in range(0, size[0], tile):
+            if not (marks[y:y + tile, x:x + tile] >= cv2.GC_PR_BGD).any():
+                continue
+            y0, x0 = max(0, y - room), max(0, x - room)
+            part = marks[y0:y + tile + room, x0:x + tile + room].copy()
+            if min((part == cv2.GC_FGD).sum(), (part == cv2.GC_BGD).sum()) < 50:
+                continue
+            cv2.grabCut(np.ascontiguousarray(small[y0:y + tile + room, x0:x + tile + room]), part, None, np.zeros((1, 65)), np.zeros((1, 65)), 3, cv2.GC_INIT_WITH_MASK)
+            drawn[y:y + tile, x:x + tile] = (part & 1)[y - y0:y - y0 + tile, x - x0:x - x0 + tile]
+    drawn = cv2.morphologyEx(drawn, cv2.MORPH_CLOSE, disc(1.5 * unit))
+    soft = cv2.GaussianBlur(cv2.resize(drawn.astype(np.float32), mask.shape[::-1], interpolation=cv2.INTER_LINEAR), (0, 0), 1.2 * unit)
+    return np.clip((soft - 0.1) / 0.8, 0, 1)
 
 
 def standing(near: np.ndarray) -> np.ndarray:
-    """Where the picture is clearly nearer than the scene beside it."""
+    """Where the picture is clearly nearer than the scene beside it, with the fainter rest of the same thing (half a
+    lantern can fall just short), as far as the edge its nearness has."""
     import cv2
     height, width = near.shape
     small = cv2.resize(near, (max(1, width // 8), max(1, height // 8)), interpolation=cv2.INTER_AREA)
     side = max(3, round(max(small.shape) * 0.24) | 1)  # The scene beside a thing: the farthest nearby, smoothed.
     beside = cv2.GaussianBlur(cv2.erode(small, np.ones((1, side), np.uint8)), (0, 0), side / 6)
     beside = cv2.resize(beside, (width, height), interpolation=cv2.INTER_LINEAR)
-    return near - beside > STANDS_OUT
+    unit, out = max(height, width) / 1920, near - beside
+    sure = out > STANDS_OUT
+    rest = (out > 0.5 * STANDS_OUT) & steps(near, 12) & (cv2.dilate(sure.astype(np.uint8), disc(16 * unit)) > 0)
+    whole = sure | (cv2.morphologyEx((sure | rest).astype(np.uint8), cv2.MORPH_OPEN, disc(5 * unit)) > 0)  # Not slivers along an edge.
+    _, labels = cv2.connectedComponents(whole.astype(np.uint8), connectivity=8)
+    return whole & np.isin(labels, np.unique(labels[sure]))
 
 
 def whole_people(near: np.ndarray, found: np.ndarray) -> np.ndarray:
@@ -164,6 +235,33 @@ def calm(near: np.ndarray, core: np.ndarray) -> np.ndarray:
     return out
 
 
+def quiet(plate: np.ndarray, hole: np.ndarray, unit: float) -> np.ndarray:
+    """The filled part without the small bright specks the model makes up from flowers and jewels at its edge: whatever is
+    far brighter than the real picture around there. Texture as bright as its surroundings (paving, planks) stays."""
+    import cv2
+    grey = plate.astype(np.float32).mean(axis=2)
+    size = (max(1, grey.shape[1] // 8), max(1, grey.shape[0] // 8))
+    shrink = lambda values: cv2.resize(values, size, interpolation=cv2.INTER_AREA)
+    small, squares, real = shrink(grey), shrink(grey * grey), cv2.resize((~hole).astype(np.float32), size, interpolation=cv2.INTER_AREA)
+    real = np.where(real > 0.99, 1.0, 1e-6).astype(np.float32)
+    around = lambda values: cv2.GaussianBlur(values * real, (0, 0), 12 * unit) / np.maximum(cv2.GaussianBlur(real, (0, 0), 12 * unit), 1e-9)
+    mean = around(small)
+    limit = mean + 2.5 * np.sqrt(np.maximum(0, around(squares) - mean * mean)) + 10
+    extra = grey - cv2.resize(limit, grey.shape[::-1], interpolation=cv2.INTER_LINEAR)
+    speck = cv2.dilate(((extra > 0) & hole).astype(np.uint8), disc(5 * unit)).astype(np.float32)
+    much = (cv2.GaussianBlur(speck, (0, 0), 2 * unit) * hole)[..., None]
+    calmer = cv2.GaussianBlur(cv2.morphologyEx(plate, cv2.MORPH_OPEN, disc(SPECK * unit)), (0, 0), 3 * unit)
+    return (plate * (1 - much) + calmer * much + 0.5).astype(np.uint8)
+
+
+def steps(near: np.ndarray, reach: float) -> np.ndarray:
+    """Within `reach` (at 1920) of where nearness changes suddenly: the edge of a thing, not a surface going on."""
+    import cv2
+    unit = max(near.shape) / 1920
+    smooth = cv2.GaussianBlur(near, (0, 0), 2 * unit)
+    return cv2.dilate((cv2.dilate(smooth, disc(6 * unit)) - cv2.erode(smooth, disc(6 * unit)) > STEP).astype(np.uint8), disc(reach * unit)) > 0
+
+
 def lift(rgb: np.ndarray, near: np.ndarray, cover: np.ndarray, flat: bool) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """One layer taken off the picture: (its colours, its nearness, the picture with the space behind it filled in)."""
     import cv2
@@ -174,17 +272,24 @@ def lift(rgb: np.ndarray, near: np.ndarray, cover: np.ndarray, flat: bool) -> tu
         return rgb, near, rgb
     colour = np.where(core[..., None], rgb, spread(rgb, core))  # The edge keeps the thing's own colour, not the scene's.
     inner = cv2.erode(core.astype(np.uint8), disc(3 * unit)) > 0
+    if not flat:
+        inner |= core & ~steps(near, 4)  # And it moves with the rest of its surface, right up to the cut.
     inner = inner if inner.any() else core
     own = cv2.GaussianBlur(spread(calm(near, inner) if flat else near, inner), (0, 0), 6 * unit)
-    hole = cv2.dilate((cover > 0.02).astype(np.uint8), disc(10 * unit))
+    covered = (cover > 0.02).astype(np.uint8)
+    hole = cv2.dilate(covered, disc(10 * unit))
+    if not flat:  # Planks that go on past the cut are the same surface: beside it the picture stays as it is.
+        hole = np.where(steps(near, 10), hole, covered).astype(np.uint8)
     plate = np.asarray(local_fill.fill(Image.fromarray(rgb), Image.fromarray(hole * 255)))
+    if flat:
+        plate = quiet(plate, hole > 0, unit)
     edge = cv2.GaussianBlur(hole.astype(np.float32), (0, 0), 2 * unit)[..., None]
     return colour, own, np.where(hole[..., None] > 0, plate, rgb * (1 - edge) + plate * edge).astype(np.uint8)
 
 
-def layers(rgb: np.ndarray, on_progress: Callable[[int], None] = lambda _: None) -> dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]]:
+def layers(rgb: np.ndarray, on_progress: Callable[[int], None] = lambda _: None, notes: dict | None = None) -> dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]]:
     """back, middle and front, each (colours, cover 0..1, nearness 0..1). The back is whole, so its cover says instead
-    which things count as in front of words laid in the scene."""
+    which things count as in front of words laid in the scene. `notes` gets `rough`: whether someone was missed."""
     import cv2
     unit = max(rgb.shape[:2]) / 1920
     near = nearness(rgb)
@@ -193,6 +298,8 @@ def layers(rgb: np.ndarray, on_progress: Callable[[int], None] = lambda _: None)
     people_cover = people_edge(seen, whole_people(near, seen > 0.5))
     on_progress(26)
     people_colour, people_near, scene = lift(rgb, near, people_cover, True)
+    if notes is not None:
+        notes['rough'] = missed(rgb, people_cover, scene)
     on_progress(38)
     # What is behind people is as near as what is beside them.
     gone = cv2.dilate((people_cover > 0.02).astype(np.uint8), disc(13 * unit)) > 0
@@ -207,7 +314,7 @@ def layers(rgb: np.ndarray, on_progress: Callable[[int], None] = lambda _: None)
     on_progress(44)
     things = things_of(scene, scene_near)
     things_colour, things_near, back = lift(scene, scene_near, things, False)
-    away = cv2.dilate((things > 0.02).astype(np.uint8), disc(16 * unit)) == 0
+    away = (cv2.dilate((things > 0.02).astype(np.uint8), disc(16 * unit)) == 0) | ((things <= 0.02) & ~steps(scene_near, 16))
     back_near = spread(scene_near, away)
     back_near = np.where(away, back_near, cv2.GaussianBlur(back_near, (0, 0), 40 * unit))
     back_near = cv2.GaussianBlur(back_near, (0, 0), 5 * unit)
@@ -236,9 +343,15 @@ def read_picture(path: Path) -> np.ndarray:
     return np.asarray(sized)
 
 
-def layers_folder(picture: Path) -> Path:
+def layers_folder(picture: Path, version: int = LAYERS) -> Path:
     from app.services.asset_service import content_key, folder_for
-    return folder_for(content_key(picture)) / f'living-{LAYERS}'
+    return folder_for(content_key(picture)) / f'living-{version}'
+
+
+def rough(picture: Path) -> bool | None:
+    """Whether someone in it could not be cut out whole; None when its layers are not made yet."""
+    facts = layers_folder(picture) / 'facts.json'
+    return bool(json.loads(facts.read_text()).get('rough')) if facts.is_file() else None
 
 
 def light_of(rgb: np.ndarray) -> list[float]:
@@ -259,7 +372,8 @@ def prepare(picture: Path, on_progress: Callable[[int], None] = lambda _: None) 
             return folder
         rgb = read_picture(picture)
         on_progress(5)
-        made = layers(rgb, on_progress)
+        notes: dict = {'rough': False}
+        made = layers(rgb, on_progress, notes)
         front_cover, front_near = made['front'][1], made['front'][2]
         near = np.where(made['middle'][1] > 0.5, made['middle'][2], made['back'][2])
         height, width = near.shape
@@ -275,7 +389,7 @@ def prepare(picture: Path, on_progress: Callable[[int], None] = lambda _: None) 
             cv2.imwrite(str(folder / f'{name}.png'), cv2.cvtColor(pixels, cv2.COLOR_RGBA2BGRA), [cv2.IMWRITE_PNG_COMPRESSION, 2])
             cv2.imwrite(str(folder / f'{name}-near.png'), (np.clip(depth, 0, 1) * 65535).astype(np.uint16), [cv2.IMWRITE_PNG_COMPRESSION, 2])
         # Written last: its presence says the layers are whole.
-        (folder / 'facts.json').write_text(json.dumps({'width': width, 'height': height, 'pivot': max(0.01, pivot), 'centre': centre, 'light': light_of(rgb)}))
+        (folder / 'facts.json').write_text(json.dumps({'width': width, 'height': height, 'pivot': max(0.01, pivot), 'centre': centre, 'light': light_of(rgb), **notes}))
     return folder
 
 
@@ -371,9 +485,9 @@ def render(folder: Path, cameras: bytes, fps: float, target: Path | None, on_pro
             mask_temporary.unlink(missing_ok=True)
 
 
-def target_path(picture: Path, seconds: float, fps: int, move: str, strength: float, dust: float, mist: float) -> Path:
+def target_path(picture: Path, seconds: float, fps: int, move: str, strength: float, dust: float, mist: float, version: int = LAYERS) -> Path:
     from app.services.asset_service import content_key
-    ident = json.dumps([VERSION, LAYERS, content_key(picture), round(seconds, 2), fps, move, round(strength, 2), round(dust, 2), round(mist, 2)])
+    ident = json.dumps([VERSION, version, content_key(picture), round(seconds, 2), fps, move, round(strength, 2), round(dust, 2), round(mist, 2)])
     return settings.data_dir / 'media' / f'living-{hashlib.sha256(ident.encode()).hexdigest()[:16]}.mp4'
 
 
@@ -427,10 +541,11 @@ def recipe_of(video: Path, seconds: float, fps: float) -> dict | None:
             continue
         if not picture.is_file():
             continue
-        for step in (0, -1, 1, -2, 2):  # The video's length is whole frames; what was asked for may be a little either side.
-            asked = round(seconds + step / 100, 2)
-            if target_path(picture, asked, round(fps), *choice[1:]).name == video.name:
-                return {'picture': picture, 'move': choice[1], 'strength': choice[2]}
+        for version in range(LAYERS, 1, -1):  # Videos made before the layers got better still play in people's projects.
+            for step in (0, -1, 1, -2, 2):  # The video's length is whole frames; what was asked for may be a little either side.
+                asked = round(seconds + step / 100, 2)
+                if target_path(picture, asked, round(fps), *choice[1:], version).name == video.name:
+                    return {'picture': picture, 'move': choice[1], 'strength': choice[2], 'version': version}
     return None
 
 
@@ -439,9 +554,9 @@ def person_mask(video: Path, seconds: float, fps: float, mask: Path, on_progress
     """The people in a living picture, from the layer they were moved on: exact, where finding them again in the
     finished video misses small or dark figures. False when it can't be told how the video was made."""
     recipe = recipe_of(video, seconds, fps)
-    if not recipe or not (layers_folder(recipe['picture']) / 'facts.json').is_file():
+    folder = layers_folder(recipe['picture'], recipe['version']) if recipe else None
+    if not recipe or not folder or not (folder / 'facts.json').is_file():
         return False
-    folder = layers_folder(recipe['picture'])
     marks = figures(folder)
     if marks is not None and not marks.any():
         return False
@@ -452,18 +567,23 @@ def person_mask(video: Path, seconds: float, fps: float, mask: Path, on_progress
 
 
 def make(picture: Path, seconds: float, fps: int = 30, move: str = 'orbit-right', strength: float = 1.0, dust: float = 0.0, mist: float = 0.0,
-         on_progress: Callable[[int], None] = lambda _: None, should_cancel: Callable[[], bool] = lambda: False) -> Path:
-    """The picture as a silent `seconds`-long shot. Made once for each set of choices."""
+         on_progress: Callable[[int], None] = lambda _: None, should_cancel: Callable[[], bool] = lambda: False, clean_only: bool = False) -> Path:
+    """The picture as a silent `seconds`-long shot. Made once for each set of choices. `clean_only`: refused when someone in
+    it could not be cut out whole, for builds that make many at once and keep a plain zoom there instead."""
     if move not in MOVES:
         raise ValueError('Choose one of the camera moves.')
     target = target_path(picture, seconds, fps, move, strength, dust, mist)
-    if target.is_file():
+    if target.is_file() and not clean_only:
         return target
     folder = prepare(picture, on_progress)
     if should_cancel():
         raise JobCancelled()
     on_progress(60)
     facts = json.loads((folder / 'facts.json').read_text())
+    if clean_only and facts.get('rough'):
+        raise ValueError(ROUGH)
+    if target.is_file():
+        return target
     seed = seed_of(folder)
     render(folder, frames(MOVES[move], max(2, round(seconds * fps)), fps, facts, strength, dust, mist, seed), fps, target,
            lambda done: on_progress(60 + done * 39 // 100), should_cancel)

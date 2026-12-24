@@ -53,7 +53,7 @@ export function LivingAllHost() {
         const made: number[] = [];
         for (const shot of scene.shots) {
           if (mine.stopped) break;
-          const started = await requestJson<{ output_photo_id?: number; job_id?: string }>(`/api/photos/${scene.picture}/living`, { method: 'POST', body: JSON.stringify({ seconds: askedSeconds(shot), fps, move: shot.move, strength: options.strength, dust: options.dust, mist: 0 }) });
+          const started = await requestJson<{ output_photo_id?: number; job_id?: string }>(`/api/photos/${scene.picture}/living`, { method: 'POST', body: JSON.stringify({ seconds: askedSeconds(shot), fps, move: shot.move, strength: options.strength, dust: options.dust, mist: 0, clean_only: true }) });
           mine.job = started.job_id ?? null;
           const id = started.output_photo_id ?? (await waitForJob<{ output_photo_id: number }>(started.job_id!, (part) => setMaking({ done, total, part }))).output_photo_id;
           mine.job = null;

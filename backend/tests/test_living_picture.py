@@ -76,6 +76,81 @@ class Layers(unittest.TestCase):
         self.assertGreater(edge[500, 520:600].min(), 0.95)
         self.assertGreater(edge[650, 730], 0.95)
 
+    def test_someone_small_is_found_by_looking_closer(self):
+        picture = np.zeros((400, 640, 3), np.uint8)
+        picture[200:280, 300:320] = 255  # Too small to be seen in the whole picture.
+        looks = []
+
+        def outlined(rgb):
+            looks.append(rgb.shape[:2])
+            return np.zeros(rgb.shape[:2], np.float32) if len(looks) == 1 else (rgb[..., 0] > 0).astype(np.float32)
+        with patch.object(living, 'outlined', side_effect=outlined), patch.object(living, 'figures_in', return_value=[(300 / 640, 0.5, 320 / 640, 0.7)]):
+            seen = living.people(picture)
+        self.assertEqual(looks[0], (400, 640))
+        self.assertLess(looks[1][1], 60)
+        np.testing.assert_array_equal(seen > 0.5, picture[..., 0] > 0)
+
+    def test_the_same_person_seen_at_two_sizes_counts_once(self):
+        found = iter([[(0.1, 0.1, 0.2, 0.5, 0.9)], [(0.11, 0.1, 0.2, 0.5, 0.8), (0.7, 0.2, 0.1, 0.4, 0.5)]])
+        with patch('app.services.focus_service.figures', side_effect=lambda bgr: next(found)):
+            boxes = living.figures_in(np.zeros((200, 300, 3), np.uint8))
+        self.assertEqual([round(box[0], 2) for box in boxes], [0.1, 0.7])
+
+    def test_a_thing_is_cut_out_whole_and_solid_to_its_own_outline(self):
+        picture = np.full((640, 960, 3), (30, 50, 90), np.uint8)
+        picture[200:400, 400:480] = (20, 15, 10)
+        picture[250:350, 420:460] = (250, 200, 90)  # A lantern: a dark frame round a bright light.
+        rough = np.zeros((640, 960), np.float32)
+        rough[202:398, 403:478] = 1  # Its nearness is only roughly its shape.
+        cover = living.edged(picture, rough)
+        self.assertGreater(cover[206:394, 406:474].min(), 0.97)
+        self.assertLess(cover[:, 490:].max(), 0.02)
+        self.assertLess(((cover > 0.05) & (cover < 0.95)).sum(axis=1)[300], 12)
+
+    def test_the_fainter_half_of_a_thing_belongs_to_it_but_not_a_surface_going_on(self):
+        near = np.full((800, 1280), 0.1, np.float32)
+        near[300:500, 630:640], near[300:500, 640:680] = 0.17, 0.3  # One side of it falls just short of standing out.
+        on = living.standing(near)
+        self.assertTrue(on[330:470, 632:676].all())
+        self.assertFalse(on[:, :620].any() or on[:, 690:].any())
+        slope = np.tile(np.linspace(0, 1, 800, dtype=np.float32)[:, None], (1, 1280))
+        self.assertFalse(living.steps(slope, 10).any())
+        self.assertTrue(living.steps(near, 4)[400, 628])
+
+    def test_bright_specks_in_a_filled_part_go_and_texture_stays(self):
+        rng = np.random.default_rng(1)
+        sky = np.clip(rng.normal(60, 4, (640, 960, 1)) + np.zeros((1, 1, 3)), 0, 255).astype(np.uint8)
+        hole = np.zeros((640, 960), bool)
+        hole[200:440, 300:600] = True
+        speck = sky.copy()
+        speck[300:308, 400:408] = 240
+        self.assertLess(living.quiet(speck, hole, 0.5)[300:308, 400:408].max(), 80)
+        paving = sky.copy()
+        paving[::4] = 130
+        np.testing.assert_allclose(living.quiet(paving, hole, 0.5), paving, atol=1)
+
+    def test_someone_left_behind_or_not_found_is_noticed(self):
+        cover = np.zeros((100, 100), np.float32)
+        cover[20:80, 20:40] = 1
+        him, her = (0.2, 0.2, 0.4, 0.8), (0.6, 0.2, 0.8, 0.8)
+        for seen, still, expected in (([him], [], False), ([him, her], [], True), ([him], [him], True), ([him], [(0.7, 0.7, 0.9, 0.9)], False)):
+            with patch.object(living, 'figures_in', side_effect=[seen, still]):
+                self.assertIs(living.missed(np.zeros((100, 100, 3), np.uint8), cover, np.zeros((100, 100, 3), np.uint8)), expected)
+
+    def test_a_build_of_many_refuses_a_picture_it_cannot_cut_cleanly(self):
+        with tempfile.TemporaryDirectory() as folder:
+            photo, layers = Path(folder) / 'photo.jpg', Path(folder) / 'layers'
+            photo.write_bytes(b'a photo')
+            layers.mkdir()
+            (layers / 'facts.json').write_text(json.dumps({**FACTS, 'rough': True}))
+            with patch.object(living, 'layers_folder', return_value=layers), patch.object(living, 'target_path', return_value=Path(folder) / 'made.mp4'), patch.object(living, 'render') as draw:
+                self.assertTrue(living.rough(photo))
+                with self.assertRaisesRegex(ValueError, 'plain zoom'):
+                    living.make(photo, 3, clean_only=True)
+                draw.assert_not_called()
+                living.make(photo, 3)  # Someone who asks for this one picture gets it.
+                draw.assert_called_once()
+
     def test_a_small_picture_is_enlarged_for_close_shots(self):
         from PIL import Image
         with tempfile.TemporaryDirectory() as folder:
@@ -226,7 +301,11 @@ class Recipe(unittest.TestCase):
                 conn.__enter__.return_value.execute.return_value = [(json.dumps(recipe),) for recipe in recipes]
                 with mock.patch('app.db.database.get_connection', return_value=conn), mock.patch('app.services.media_service.get_media', return_value={'absolute_path': str(photo)}):
                     return living.recipe_of(video, 5.3667, 30)
-            self.assertEqual(found(link('rise'), link('push-in')), {'picture': photo, 'move': 'push-in', 'strength': 1.3})
+            self.assertEqual(found(link('rise'), link('push-in')), {'picture': photo, 'move': 'push-in', 'strength': 1.3, 'version': living.LAYERS})
+            older = living.target_path(photo, 5.38, 30, 'push-in', 1.3, 0.0, 0.0, 2)  # Made before the layers got better.
+            self.assertNotEqual(older, video)
+            video = older
+            self.assertEqual(found(link('push-in'))['version'], 2)
             self.assertIsNone(found(link('rise')))
             self.assertIsNone(found())
 
