@@ -29,11 +29,16 @@ _Image._fields_ = [('w', ctypes.c_int), ('h', ctypes.c_int), ('stride', ctypes.c
 
 _MESSAGES = ctypes.CFUNCTYPE(None, ctypes.c_int, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_void_p)
 _lock = threading.Lock()
+_setup = threading.Lock()
 _state: dict = {}
 
 
 def _lib():
-    if 'lib' not in _state:
+    """libass, set up once however many titles ask first together: a second setup would free the message callback the
+    library already holds, and its next message would crash Kanaa."""
+    with _setup:
+        if 'lib' in _state:
+            return _state['lib']
         path = next((p for p in _LIBRARY_PATHS if p and Path(p).exists()), None)
         if not path:
             raise RuntimeError('libass is not installed')
@@ -53,9 +58,9 @@ def _lib():
         lib.ass_free_track.argtypes = [ctypes.c_void_p]
         lib.ass_renderer_done.argtypes = [ctypes.c_void_p]
         lib.ass_set_message_cb.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
-        _state['lib'] = lib
         _state['quiet'] = _MESSAGES(lambda level, text, args, data: None)  # Kept alive: libass calls it.
-    return _state['lib']
+        _state['lib'] = lib
+        return lib
 
 
 def available() -> bool:

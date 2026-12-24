@@ -5,6 +5,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -51,6 +53,28 @@ def ffmpeg_picture(item, fmt) -> np.ndarray:
 
 @unittest.skipUnless(ass_masks.available() and shutil.which('ffmpeg'), 'libass and ffmpeg are needed')
 class AssMasks(unittest.TestCase):
+    def test_titles_asked_for_together_set_libass_up_once(self):
+        """Two setups at once freed the first one's message callback while the library still held it: Kanaa crashed."""
+        made, together = [], threading.Barrier(6)
+        real = ass_masks._MESSAGES
+
+        def slowly(call):
+            made.append(real(call))
+            time.sleep(0.05)
+            return made[-1]
+
+        def ask():
+            together.wait()
+            ass_masks._lib()
+        with patch.object(ass_masks, '_state', {}), patch.object(ass_masks, '_MESSAGES', slowly):
+            threads = [threading.Thread(target=ask) for _ in range(6)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+            self.assertEqual(len(made), 1)
+            self.assertIs(ass_masks._state['quiet'], made[0])
+
     def test_same_picture_as_ffmpeg(self):
         for number in range(len(TITLES)):
             item = title(number)
