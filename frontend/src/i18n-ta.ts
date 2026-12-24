@@ -1526,4 +1526,6 @@ export const TAMIL: Record<string, string> = {
   '1 soft light was left out, as it covered a face.': 'முகத்தை மறைத்ததால் 1 ஒளி விடப்பட்டது.', '{count} soft lights were left out, as they covered faces.': 'முகங்களை மறைத்ததால் {count} ஒளிகள் விடப்பட்டன.',
   'This video is not wide, so there is nothing to turn.': 'இந்த வீடியோ அகலமானது அல்ல, எனவே மாற்ற எதுவும் இல்லை.', 'A tall version is made from a finished lyric video: one with pictures and lyrics.': 'உயரமான வடிவம், படங்களும் வரிகளும் உள்ள முடிந்த பாடல் வீடியோவிலிருந்து உருவாகும்.',
   'Open': 'திற',
+  'Where will you post this?': 'இதை எங்கே பதிவிடப் போகிறீர்கள்?',
+  'You can change this at any time.': 'இதை எப்போது வேண்டுமானாலும் மாற்றலாம்.',
 };
