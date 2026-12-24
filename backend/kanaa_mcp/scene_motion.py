@@ -167,17 +167,17 @@ def chorus_spans(lines: list[dict], gap: float = 6.0) -> list[tuple[float, float
     return [(round(a, 3), round(b, 3)) for a, b in spans]
 
 
-def cut_lengths(start: float, length: float, beats: list[float] | None = None, chorus: list[tuple[float, float]] | None = None) -> list[float]:
-    """Where a scene's shots change: about every VERSE_SHOT seconds, every CHORUS_SHOT in the chorus, each cut moved
+def cut_lengths(start: float, length: float, beats: list[float] | None = None, chorus: list[tuple[float, float]] | None = None, pace: tuple[float, float] = (VERSE_SHOT, CHORUS_SHOT)) -> list[float]:
+    """Where a scene's shots change: about every VERSE_SHOT seconds, every CHORUS_SHOT in the chorus (`pace`), each cut moved
     onto the nearest beat when one is close."""
     end = start + length
     if length < SHOT_MIN:
         return [length]
     # A shot that would run into the chorus is already a chorus shot, so the quicker cuts start with it.
-    in_chorus = lambda t: any(t < b and a < t + VERSE_SHOT * 0.6 for a, b in chorus or [])
+    in_chorus = lambda t: any(t < b and a < t + pace[0] * 0.6 for a, b in chorus or [])
     cuts, at = [], start
     while True:
-        target = at + (CHORUS_SHOT if in_chorus(at) else VERSE_SHOT)
+        target = at + (pace[1] if in_chorus(at) else pace[0])
         near = min(beats or [], key=lambda beat: abs(beat - target), default=None)
         if near is not None and abs(near - target) <= BEAT_REACH:
             target = near
@@ -201,7 +201,7 @@ def chorus_looks(timeline: dict, spans: list[tuple[float, float]]) -> None:
 
 
 def shots(timeline: dict, focus_of: dict[int, tuple[float, float] | list[tuple[float, float]]], painted: dict[int, list[int]] | None = None, seed: int = 7,
-          beats: list[float] | None = None, chorus: list[tuple[float, float]] | None = None) -> None:
+          beats: list[float] | None = None, chorus: list[tuple[float, float]] | None = None, pace: tuple[float, float] = (VERSE_SHOT, CHORUS_SHOT)) -> None:
     """Cuts each long picture scene on the main track into a wide, a medium and a close shot of the same picture, each
     with its own slow move, joined by a soft blur. painted: picture media id -> painted versions; every other scene's
     middle shot shows one of them, so the same picture also changes look."""
@@ -215,7 +215,7 @@ def shots(timeline: dict, focus_of: dict[int, tuple[float, float] | list[tuple[f
             continue
         points = focus_of.get(clip['media_id']) or [(0.5, 0.4)]
         points = [points] if isinstance(points[0], (int, float)) else points
-        pieces = cut_lengths(clip['start'], length, beats, chorus) if beats is not None or chorus is not None else shot_lengths(length)
+        pieces = cut_lengths(clip['start'], length, beats, chorus, pace) if beats is not None or chorus is not None else shot_lengths(length)
         at_in = clip['in']
         for number, piece in enumerate(pieces):
             shot = {**clip, 'id': clip['id'] if number == 0 else f"{clip['id']}-{number + 1}", 'start': round(clip['start'] + sum(pieces[:number]), 3),

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fillScenes, picturesWanted, readSongLyrics, scenesToPlan, songTitle, toMake, trust } from '../src/timeline/song-video.ts';
+import { afterLook, fillScenes, picturesWanted, readSongLyrics, scenesToPlan, songTitle, styleWords, toMake, trust } from '../src/timeline/song-video.ts';
 
 const scenes = [0, 20, 40, 60].map((start) => ({ start, lines: ['x'], visual: `at ${start}` }));
 
@@ -36,4 +36,17 @@ test('own photos fill the scenes in order, and the rest is shown again or left t
 test('it says how far the listening can be trusted', () => {
   const heard = (unsure) => ({ cues: Array(10).fill({}), unsure });
   assert.deepEqual([0, 3, 7].map((unsure) => trust(heard(unsure))), ['good', 'check', 'poor']);
+});
+
+test('after looking, own photos stand in and only the ones turned down are left to be made', () => {
+  const drawn = fillScenes(scenes, [], 'ai', { 0: 50, 1: 51, 2: 52, 3: 53 });
+  const looked = afterLook(drawn, { 2: 7 }, { 1: 'a boat', 3: '  ' });
+  assert.deepEqual(looked.map(({ media_id, drawn: made, visual }) => [media_id, made, visual]), [[50, true, 'at 0'], [null, false, 'a boat'], [7, false, 'at 40'], [null, false, 'at 60']]);
+  assert.equal(toMake(looked), 2);
+});
+
+test('a style is said in a few plain words', () => {
+  const style = { mood: 'calm', words: { letters: { style: 'band' }, enter: [null], glide: null, karaoke: null }, pictures: { living: null, painted: false, adjust: null }, lights: null, whole: {} };
+  assert.deepEqual(styleWords(style), ['Words on a band']);
+  assert.deepEqual(styleWords({ ...style, words: { letters: {}, enter: ['a', 'b', 'c'].map((preset) => ({ preset })), glide: {}, karaoke: {} }, pictures: { living: {}, painted: true, adjust: {} }, lights: {} }), ['Words light up as sung', 'Words come in many ways', 'Moving camera', 'Film colours']);
 });

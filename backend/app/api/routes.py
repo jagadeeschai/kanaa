@@ -29,6 +29,7 @@ router = APIRouter()
 from app.services.media_service import get_media, describe, index_media, song_folder
 from app.services.asset_service import request_assets
 from app.services import phone_service, save_copy_service, shelf_service
+from app.services.song_style_service import has_lyrics
 
 
 @router.get('/health')
@@ -387,7 +388,7 @@ def project_row(identifier):
 def list_projects():
     with get_connection() as conn:
         rows = conn.execute('SELECT p.*, m.filename, m.media_type FROM projects p JOIN photos m ON m.id=p.media_id ORDER BY p.updated_at DESC,p.id DESC').fetchall()
-    return [{**dict(row), 'recipe': None, 'can_be_tall': can_be_tall(row['recipe'])} for row in rows]
+    return [{**dict(row), 'recipe': None, 'can_be_tall': can_be_tall(row['recipe']), 'has_lyrics': has_lyrics(row['recipe'])} for row in rows]
 
 
 def can_be_tall(recipe: str | None) -> bool:

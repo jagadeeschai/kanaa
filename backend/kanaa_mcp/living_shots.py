@@ -32,21 +32,25 @@ def steady(transform: dict) -> dict:
 
 
 def add(timeline: dict, is_picture: Callable[[int], bool], make: Callable[[int, float, str, float], int], chorus: list[tuple[float, float]] | None = None,
-        on_shot: Callable[[int, int], None] = lambda done, total: None) -> dict:
+        on_shot: Callable[[int, int], None] = lambda done, total: None, like: dict | None = None) -> dict:
     """make(picture, seconds, move, strength) -> the made video's media id; it raises when that shot can't be made.
+    `like`: another video's camera (song_style.py): its moves in turn, how far it travels, its dust and mist.
     on_shot(done, total) is told before each. Run last, once every shot has its final size, place and length.
     Returns {'made': media ids, 'shots': how many live, 'still': how many kept their flat move, 'why': the first reason}."""
     from app.services.living_picture_service import MOVES
     from kanaa_mcp import scene_motion
     shots = [clip for clip in timeline['layers'][0]['items'] if not clip['id'].startswith('brand-intro') and SECONDS[0] <= length_of(clip) <= SECONDS[1]
              and clip.get('speed', 1) == 1 and not clip.get('cutout') and is_picture(int(clip['media_id']))]
-    moves = scene_motion.pick(len(shots), moves=MOVES)
+    like = like or {}
+    moves = [like['moves'][n % len(like['moves'])] for n in range(len(shots))] if like.get('moves') else scene_motion.pick(len(shots), moves=MOVES)
+    verse, chorus_too = like.get('verse') or like.get('chorus') or VERSE, like.get('chorus') or like.get('verse') or CHORUS
+    air = {'dust': like.get('dust', 0), 'mist': like.get('mist', 0)}
     made, still, why = [], 0, None
     for number, (clip, move) in enumerate(zip(shots, moves)):
         on_shot(number, len(shots))
         length, picture = length_of(clip), int(clip['media_id'])
         middle = clip['start'] + length / 2
-        strength = CHORUS if any(a <= middle < b for a, b in chorus or []) else VERSE
+        strength = chorus_too if any(a <= middle < b for a, b in chorus or []) else verse
         try:
             video = int(make(picture, round(length + HANDLE * 2, 2), move, strength))
         except Exception as problem:  # noqa: BLE001 - one bad picture never costs the person the whole build.
@@ -56,6 +60,6 @@ def add(timeline: dict, is_picture: Callable[[int], bool], make: Callable[[int, 
             why = why or str(problem)
             continue
         clip.update({'media_id': video, 'in': HANDLE, 'out': HANDLE + length, 'transform': steady(clip.get('transform') or {}),
-                     'living': {'original_media_id': picture, 'move': move, 'strength': strength, 'dust': 0, 'mist': 0}})
+                     'living': {'original_media_id': picture, 'move': move, 'strength': strength, **air}})
         made.append(video)
     return {'made': sorted(set(made)), 'shots': len(made), 'still': still, 'why': why}

@@ -125,7 +125,13 @@ class Jobs(unittest.TestCase):
     def body(self, media, **more):
         plan = self.client.post('/api/song-video/plan', json={'cues': CUES, 'seconds': 110, 'feel': 'calm', 'who': 'man'}).json()
         scenes = [{'start': scene['start'], 'visual': scene['visual'], 'media_id': media[n] if n < len(media) else None} for n, scene in enumerate(plan['scenes'])]
-        return {'name': 'நிலவே', 'asset_id': ASSET, 'seconds': 110, 'cues': CUES, 'scenes': scenes, 'bible': plan['bible'], **more}
+        return {'name': 'நிலவே', 'asset_id': ASSET, 'seconds': 110, 'cues': CUES, 'scenes': scenes, **more}
+
+    def draw(self, pictures_to_make, state='done', media=(), **more):
+        body = self.body(list(media), pictures_to_make=pictures_to_make, bible='A man in a blue shirt.', **more)
+        answer = self.client.post('/api/song-video/pictures', json=body)
+        self.assertEqual(answer.status_code, 200, answer.text)
+        return self.done(answer.json()['job_id'], state), answer.json()['job_id']
 
     def make(self, body, state='done', **mocks):
         built = {}
@@ -159,6 +165,7 @@ class Jobs(unittest.TestCase):
         media = [self.photo() for _ in range(4)]
         first, second = self.drawing()
         with first, second:
+            self.assertEqual(self.client.post('/api/song-video/pictures', json={**self.body(media), 'pictures_to_make': 1}).status_code, 400)
             now, built, _ = self.make(self.body(media, build={'look': 'calm', 'song_by': 'Kavin', 'project_id': 3}))
         self.assertEqual((now['project_id'], self.asked), (7, []))
         self.assertEqual([scene['media_id'] for scene in built['scenes']], media)
@@ -167,19 +174,20 @@ class Jobs(unittest.TestCase):
 
     def test_only_as_many_pictures_as_agreed_and_never_without_a_key(self):
         body = self.body([])
-        self.assertEqual(self.client.post('/api/song-video/make', json={**body, 'pictures_to_make': 4}).status_code, 400)
+        ask = lambda **more: self.client.post('/api/song-video/pictures', json={**body, **more}).status_code
+        self.assertEqual(ask(pictures_to_make=4), 400)
         self.key()
-        self.assertEqual(self.client.post('/api/song-video/make', json={**body, 'pictures_to_make': 3}).status_code, 400)
-        self.assertEqual(self.client.post('/api/song-video/make', json=body).status_code, 400)
+        self.assertEqual((ask(pictures_to_make=3), ask(), ask(pictures_to_make=0)), (400, 422, 422))
+        self.assertEqual(self.client.post('/api/song-video/make', json=body).status_code, 400, 'the video is built of pictures that are here')
 
     def test_the_first_picture_shows_the_others_who_everyone_is(self):
         self.key()
         first, second = self.drawing()
         with first, second:
-            now, built, _ = self.make(self.body([], pictures_to_make=4))
+            now, _ = self.draw(4)
         self.assertEqual([shown for _, shown in self.asked], [0, 1, 1, 1])
-        self.assertEqual(len({scene['media_id'] for scene in built['scenes']}), 4)
-        self.assertEqual(get_media(built['scenes'][0]['media_id'])['folder'], service.song_folder('நிலவே'))
+        self.assertEqual((len(set(now['shown'])), now['pictures']), (4, {str(n): media for n, media in enumerate(now['shown'])}))
+        self.assertEqual(get_media(now['shown'][0])['folder'], service.song_folder('நிலவே'))
         self.assertFalse(any('\u0b80' <= letter <= '\u0bff' for prompt, _ in self.asked for letter in prompt))
 
     def test_a_provider_that_takes_no_pictures_draws_without_them(self):
@@ -189,24 +197,36 @@ class Jobs(unittest.TestCase):
         async def refuse(*rest):
             raise service.NoReferences('Try without references.')
         with first, second, patch.object(service, 'request_image_with_references', refuse):
-            self.make(self.body([], pictures_to_make=4))
+            self.draw(4)
         self.assertEqual([shown for _, shown in self.asked], [0, 0, 0, 0])
 
     def test_running_it_again_pays_only_for_what_is_missing(self):
         self.key()
         first, second = self.drawing(fail=(2,))
         with first, second:
-            now, built, job = self.make(self.body([], pictures_to_make=4), 'failed')
+            now, job = self.draw(4, 'failed')
             self.assertIn('limit', now['error'])
-            self.assertEqual(built, {})
             kept, before = len(now['pictures']), len(self.asked)
             self.assertGreaterEqual(kept, 2)
-            with patch('kanaa_mcp.lyric_builder.build_lyric_video', return_value={'project_id': 8}):
-                self.assertEqual(self.client.post(f'/api/jobs/{job}/retry').status_code, 200)
-                time.sleep(0.1)
-                self.assertEqual(self.done(job)['project_id'], 8)
+            self.assertEqual(self.client.post(f'/api/jobs/{job}/retry').status_code, 200)
+            time.sleep(0.1)
+            self.assertEqual(len(set(self.done(job)['shown'])), 4)
             self.assertEqual(len(self.asked) - before, 4 - kept)
             self.assertTrue(all(shown == 1 for _, shown in self.asked[before:]))
+
+    def test_a_picture_turned_down_is_made_again_alone_like_the_others(self):
+        self.key()
+        first, second = self.drawing()
+        with first, second:
+            shown = self.draw(4)[0]['shown']
+            before = len(self.asked)
+            body = {**self.body([]), 'bible': '', 'pictures_to_make': 1}
+            for n, scene in enumerate(body['scenes']):
+                scene.update({'visual': 'he walks home at dusk'} if n == 1 else {'media_id': shown[n], 'drawn': True})
+            now = self.done(self.client.post('/api/song-video/pictures', json=body).json()['job_id'])
+        self.assertEqual([now['shown'][n] == shown[n] for n in range(4)], [True, False, True, True])
+        self.assertEqual([seen for _, seen in self.asked[before:]], [1], 'one more is paid for, and it is shown who everyone is')
+        self.assertIn('he walks home at dusk', self.asked[-1][0])
 
     def test_the_words_go_to_the_ai_only_when_asked(self):
         from app.services import lyric_director_service as director

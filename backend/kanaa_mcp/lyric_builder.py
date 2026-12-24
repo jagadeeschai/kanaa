@@ -23,7 +23,7 @@ def build_lyric_video(api, media, list_media, timeline_of, save, look_up, intro_
                       night_sky: bool = True, lamp_glow: bool = True,
                       arranged_by: str | None = None, singers: str | None = None, song_details: bool = True,
                       signature: str | None = None, living: bool = True, credit_ending: Literal['still', 'rolling'] = 'still',
-                      credit_pictures: dict[str, int] | None = None, credit_drawings: bool = False, progress: Callable[[str, int], None] = lambda phase, percent: None) -> dict:
+                      credit_pictures: dict[str, int] | None = None, credit_drawings: bool = False, style: dict | None = None, progress: Callable[[str, int], None] = lambda phase, percent: None) -> dict:
     """Builds a finished lyric video as an editor project, ready for the person to review (it is not exported):
     - scenes [{"media_id", "start"}]: pictures in order, each from `start` seconds of the song (the first from 0).
     - lyric_motion: into_clear (default): each line starts behind the person nearest the clear space and glides into
@@ -63,9 +63,11 @@ def build_lyric_video(api, media, list_media, timeline_of, save, look_up, intro_
     - gentle: with into_clear, each picture breathes or drifts a few per cent instead of holding still.
     Camera moves come from twelve slow moves (pans, tilts, diagonal drifts, slow turns, reveals), none repeated within
     three scenes, the bigger ones on the chorus.
+    - style: another video's (song_style.read), in place of the house style; the other choices should come from
+      song_style.choices.
     - project_id: update that editor project instead of making a new one (do this when redoing a video).
     Takes a few minutes the first time (3D pictures). Returns the project id; look at it, then the person exports."""
-    from kanaa_mcp import lyric_touches, lyrics
+    from kanaa_mcp import lyric_touches, lyrics, song_style
     if not scenes:
         raise ToolError('Give at least one scene picture.')
     scenes = sorted(scenes, key=lambda scene: float(scene.get('start', 0)))
@@ -124,8 +126,12 @@ def build_lyric_video(api, media, list_media, timeline_of, save, look_up, intro_
     timeline = lyrics.base_timeline(handoff)
     lyrics.lay_out(timeline)
     light_media: dict[str, int] = {}
+    effects = style['lights']['effects'] if style and style['lights'] else lyrics.LOOKS[look]['light']
+    if canvas == 'portrait':  # People fill a tall frame, and these would lie on their faces.
+        from kanaa_mcp.tall_version import SOFT_BALLS
+        effects = [effect for effect in effects if effect not in SOFT_BALLS] or effects
     if lights:
-        for effect in lyrics.LOOKS[look]['light']:
+        for effect in effects:
             made = api.post(f'/effects/{effect}', {'width': timeline['format']['width'], 'height': timeline['format']['height']})
             light_media[effect] = made['media']['id'] if made.get('media') else int(look_up(api.wait(made['job_id']), 'media_id'))
     made_paintings: list[int] = []
@@ -137,8 +143,8 @@ def build_lyric_video(api, media, list_media, timeline_of, save, look_up, intro_
             picture = Path(item['absolute_path'])
             focus[int(scene['media_id'])] = scene_motion.focus_points(picture)
             if painted and turn % 2 == 0:
-                style = scene_motion.PAINTS[(turn // 2) % len(scene_motion.PAINTS)]
-                versions[int(scene['media_id'])] = [painting(api, list_media, picture, Path(item['filename']).stem, style)]
+                paint = scene_motion.PAINTS[(turn // 2) % len(scene_motion.PAINTS)]
+                versions[int(scene['media_id'])] = [painting(api, list_media, picture, Path(item['filename']).stem, paint)]
                 made_paintings += versions[int(scene['media_id'])]
         song = next(item for layer in timeline['layers'] if layer['kind'] == 'audio' for item in layer['items'])
         try:
@@ -148,9 +154,9 @@ def build_lyric_video(api, media, list_media, timeline_of, save, look_up, intro_
         beats = [round(song['start'] + beat - song.get('in', 0), 3) for beat in heard]
         sung = [item for layer in timeline['layers'] if layer['kind'] == 'text' for item in layer['items'] if item['id'].startswith('lyric-line')]
         chorus = scene_motion.chorus_spans(sung)
-        scene_motion.shots(timeline, focus, versions, beats=beats, chorus=chorus)
+        scene_motion.shots(timeline, focus, versions, beats=beats, chorus=chorus, **({'pace': song_style.pace(style)} if style else {}))
         scene_motion.chorus_looks(timeline, chorus)
-    lyrics.dress(timeline, look, light_media, camera_moves=not clear)
+    lyrics.dress(timeline, look, light_media, camera_moves=not clear, effects=effects)
     if clear:
         lyrics.into_clear(timeline, spaces, stills)
         if gentle:
@@ -174,7 +180,10 @@ def build_lyric_video(api, media, list_media, timeline_of, save, look_up, intro_
             item = media(int(clip['media_id']))
             if item.get('width') and item.get('height'):
                 sizes[clip['media_id']] = (float(item['width']), float(item['height']))
-    if house_style:
+    if style:
+        song_style.dress_words(timeline, style)
+        song_style.dress_pictures(timeline, style)
+    elif house_style:
         lyrics.house_style(timeline)
     credited: list[tuple[str, str, str]] = []
     if song_details:
@@ -237,7 +246,9 @@ def build_lyric_video(api, media, list_media, timeline_of, save, look_up, intro_
             signature_titles.credit_in_song(timeline, [at + 1 for at in when.get('ticker', [])], name, english_name, saved['roles'], saved.get('channel'))
             finish = max(item['start'] + (item['length'] if 'length' in item else (item['out'] - item['in']) / item.get('speed', 1)) for layer in timeline['layers'] for item in layer['items'])
             signature_titles.end_card(timeline, last_sung + 0.5, finish - signature_credits.CLOSE - 0.2, name, english_name, saved['roles'], saved.get('rights'))
-    if karaoke:
+    if karaoke and style:
+        song_style.light_karaoke(timeline, style)
+    elif karaoke:
         lyric_touches.karaoke(timeline)
     from kanaa_mcp import clear_words, framing
     people_in = clear_words.finder(api)
@@ -248,13 +259,14 @@ def build_lyric_video(api, media, list_media, timeline_of, save, look_up, intro_
     if living:
         from kanaa_mcp import living_shots, scene_motion
         frames = int(timeline['format']['fps'])
+        camera = (style['pictures']['living'] if style else None) or {}
 
         def alive(picture: int, seconds: float, move: str, strength: float) -> int:
-            made = api.post(f'/photos/{picture}/living', {'seconds': seconds, 'fps': frames, 'move': move, 'strength': strength, 'clean_only': True})
+            made = api.post(f'/photos/{picture}/living', {'seconds': seconds, 'fps': frames, 'move': move, 'strength': strength, 'clean_only': True, **{key: camera[key] for key in ('dust', 'mist') if camera.get(key)}})
             return int(made['output_photo_id'] if made.get('status') == 'ready' else look_up(api.wait(made['job_id'], timeout=1800), 'output_photo_id'))
         lines = [item for layer in timeline['layers'] if layer['kind'] == 'text' for item in layer['items'] if item['id'].startswith('lyric-line')]
         lived = living_shots.add(timeline, lambda shown: media(shown).get('media_type') == 'image', alive, scene_motion.chorus_spans(lines),
-                                 lambda done, total: progress('Bringing the pictures to life', 10 + 85 * done // max(1, total)))
+                                 lambda done, total: progress('Bringing the pictures to life', 10 + 85 * done // max(1, total)), like=camera)
         for shown in lived['made']:
             item = media(shown)
             if item.get('width') and item.get('height'):

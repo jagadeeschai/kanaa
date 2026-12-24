@@ -1,10 +1,11 @@
-"""Song to video (song_video_service.py): listen, plan, make. Each is asked for by the page, one after another."""
+"""Song to video (song_video_service.py): listen, plan, pictures, make. Each is asked for by the page, one after another.
+And the styles it can be made in (song_style_service.py)."""
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, model_validator
 
-from app.services import song_story_service as story, song_video_service as service
+from app.services import song_story_service as story, song_style_service as styles, song_video_service as service
 from app.services.ai_settings_service import read_settings
 from app.services.job_service import JobCancelled, update_job
 from app.services.media_service import get_media
@@ -59,6 +60,31 @@ class Scene(BaseModel):
     drawn: bool = False  # Its picture was made by an earlier try, so it shows the others who everyone is.
 
 
+class PicturesRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    canvas: Canvas = 'landscape'
+    scenes: list[Scene] = Field(min_length=1, max_length=60)
+    bible: str = Field(default='', max_length=2500)
+    pictures_to_make: int = Field(ge=1, le=story.MOST)  # What the person agreed to pay for. Never more than this is asked for.
+
+
+class Like(BaseModel):
+    """The style of a lyric video, or a saved one."""
+    project_id: int | None = None
+    style_id: str | None = Field(default=None, max_length=64)
+
+    @model_validator(mode='after')
+    def one(self):
+        if (self.project_id is None) == (self.style_id is None):
+            raise ValueError('Choose one style.')
+        return self
+
+
+class SaveStyleRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    project_id: int
+
+
 class MakeRequest(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     asset_id: str
@@ -66,8 +92,7 @@ class MakeRequest(BaseModel):
     canvas: Canvas = 'landscape'
     cues: list[Cue] = Field(min_length=1, max_length=500)
     scenes: list[Scene] = Field(min_length=1, max_length=60)
-    bible: str = Field(default='', max_length=2500)
-    pictures_to_make: int = Field(default=0, ge=0, le=story.MOST)  # What the person agreed to pay for. Never more than this is asked for.
+    like: Like | None = None
     build: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -111,33 +136,67 @@ def plan(data: PlanRequest):
     return service.plan(in_order(data.cues), data.seconds, data.feel, data.who, data.canvas, data.wishes, data.use_ai, data.where, data.count)
 
 
-@router.post('/song-video/make')
-def make(data: MakeRequest, request: Request):
-    import httpx
-    from kanaa_mcp import server as mcp
-    the_song(data.asset_id)
-    cues, scenes, name = in_order(data.cues), [scene.model_dump() for scene in data.scenes], data.name.strip()
+def the_scenes(data: PicturesRequest | MakeRequest) -> tuple[str, list[dict[str, Any]]]:
+    """The song's name and its scenes, each picture given still here and a photo."""
+    scenes, name = [scene.model_dump() for scene in data.scenes], data.name.strip()
     if not name:
         raise HTTPException(400, 'Type the name of the song.')
     if any(b['start'] <= a['start'] for a, b in zip(scenes, scenes[1:])):
         raise HTTPException(400, 'Give the pictures in the order they are shown.')
+    for media in {scene['media_id'] for scene in scenes} - {None}:
+        try:
+            kind = get_media(media)['media_type']
+        except (ValueError, LookupError, HTTPException) as exc:
+            raise HTTPException(400, 'One of these pictures is no longer in Kanaa.') from exc
+        if kind != 'image':
+            raise HTTPException(400, 'Choose photos for this: videos can be added afterwards, in the editor.')
+    return name, scenes
+
+
+def the_style(found) -> Any:
+    from kanaa_mcp.song_style import NoStyle
+    try:
+        return found()
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except (NoStyle, ValueError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.get('/song-styles')
+def list_styles():
+    return styles.listing()
+
+
+@router.get('/song-styles/of/{project_id}')
+def style_of(project_id: int):
+    return the_style(lambda: styles.of_project(project_id))
+
+
+@router.post('/song-styles')
+def save_style(data: SaveStyleRequest):
+    return the_style(lambda: styles.save(data.name, data.project_id))
+
+
+@router.delete('/song-styles/{style_id}')
+def remove_style(style_id: str):
+    the_style(lambda: styles.remove(style_id))
+    return {'removed': True}
+
+
+@router.post('/song-video/pictures')
+def draw(data: PicturesRequest):
+    """Makes the pictures nobody gave, to be looked at before the video is built. The only step that costs anything."""
+    name, scenes = the_scenes(data)
     missing = [scene for scene in scenes if scene['media_id'] is None]
+    if not missing:
+        raise HTTPException(400, 'There is no picture to make.')
     if len(missing) > data.pictures_to_make:
         raise HTTPException(400, 'More pictures would be made than you agreed to.')
     if missing and not read_settings()['api_key']:
         raise HTTPException(400, 'Add an API key in AI settings before generating images.')
     for scene in missing:
         english(scene['visual'], 'scene description')
-    for scene in scenes:
-        if scene['media_id'] is not None:
-            try:
-                kind = get_media(scene['media_id'])['media_type']
-            except (ValueError, LookupError, HTTPException) as exc:
-                raise HTTPException(400, 'One of these pictures is no longer in Kanaa.') from exc
-            if kind != 'image':
-                raise HTTPException(400, 'Choose photos for this: videos can be added afterwards, in the editor.')
-    build = {'house_style': True, 'lyric_motion': 'plain', **{key: value for key, value in data.build.items() if key in BUILD and value not in (None, '')}}
-    base = str(request.base_url).rstrip('/') + '/api'
 
     def landed(pictures):
         for n, media in pictures.items():  # Kept with the job, so running it again never pays for the same picture twice.
@@ -149,10 +208,35 @@ def make(data: MakeRequest, request: Request):
             if should_cancel():
                 raise JobCancelled()
             update_job(job_id, phase=phase, progress=percent)
+        shown = service.draw(name, scenes, data.bible, data.canvas, say, should_cancel, landed)
+        return {'progress': 100, 'phase': 'Ready to look at', 'shown': shown}
+
+    job_id = enqueue_render('song_pictures', f'Making the pictures of {name}', run, total=100)
+    return {'job_id': job_id}
+
+
+@router.post('/song-video/make')
+def make(data: MakeRequest, request: Request):
+    import httpx
+    from kanaa_mcp import server as mcp, song_style
+    the_song(data.asset_id)
+    cues, (name, scenes) = in_order(data.cues), the_scenes(data)
+    if any(scene['media_id'] is None for scene in scenes):
+        raise HTTPException(400, 'Every scene needs a picture.')
+    build = {'house_style': True, 'lyric_motion': 'plain', **{key: value for key, value in data.build.items() if key in BUILD and value not in (None, '')}}
+    if data.like:
+        style = the_style(lambda: styles.find(data.like.project_id, data.like.style_id))
+        build = {**build, **song_style.choices(style), 'style': style, 'brand_intro': style['credits']['brand_intro'] and bool(build.get('logo_media_id'))}
+    base = str(request.base_url).rstrip('/') + '/api'
+
+    def run(should_cancel):
+        def say(phase, percent):
+            if should_cancel():
+                raise JobCancelled()
+            update_job(job_id, phase=phase, progress=percent)
         with httpx.Client(base_url=base, timeout=600) as http:
             api = mcp.KanaaApi(http)
-            made = service.make(api, mcp.build_server(api).lyric_helpers, name=name, song_asset_id=data.asset_id, seconds=data.seconds, cues=cues, canvas=data.canvas, scenes=scenes, bible=data.bible,
-                                build=build, say=say, should_cancel=should_cancel, landed=landed)
+            made = service.make(api, mcp.build_server(api).lyric_helpers, name=name, song_asset_id=data.asset_id, seconds=data.seconds, cues=cues, canvas=data.canvas, scenes=scenes, build=build, say=say)
         return {'progress': 100, 'phase': 'Ready to review', **made}
 
     job_id = enqueue_render('song_video', f'Making {name}', run, total=100)

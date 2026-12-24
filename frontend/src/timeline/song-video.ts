@@ -42,3 +42,26 @@ export const toMake = (scenes: SceneToMake[]) => scenes.filter((scene) => scene.
 export function trust(heard: Heard): 'good' | 'check' | 'poor' {
   return heard.unsure === 0 ? 'good' : heard.unsure > heard.cues.length * 0.6 ? 'poor' : 'check';
 }
+
+/** What a new video can be made like: a finished lyric video or a saved style (backend kanaa_mcp/song_style.py reads it). */
+export type SongStyle = {
+  mood: 'romantic' | 'energetic' | 'calm';
+  words: { letters: { font?: string; style?: string }; enter: ({ preset: string } | null)[]; glide: unknown; karaoke: unknown };
+  pictures: { living: unknown; painted: boolean; adjust: unknown }; lights: unknown; whole: { finish?: unknown; lut?: unknown };
+};
+export type Like = { from: { project_id: number } | { style_id: string }; name: string; media_id: number | null; style: SongStyle };
+export type StyleList = { saved: { id: string; name: string; media_id: number | null; style: SongStyle }[]; videos: { id: number; name: string; media_id: number }[] };
+
+/** What a style is like, in a few plain words each, the most telling first. */
+export function styleWords({ words, pictures, lights, whole }: SongStyle): string[] {
+  const ways = new Set(words.enter.map((each) => each?.preset ?? 'none'));
+  return [
+    words.letters.style === 'band' && 'Words on a band', Boolean(words.karaoke) && 'Words light up as sung', ways.size > 2 ? 'Words come in many ways' : Boolean(words.glide) && 'Words glide in',
+    Boolean(pictures.living) && 'Moving camera', Boolean(whole.finish || whole.lut || pictures.adjust) && 'Film colours', pictures.painted && 'Painted pictures', Boolean(lights) && 'Soft lights',
+  ].filter((each): each is string => Boolean(each)).slice(0, 4);
+}
+
+/** The scenes after the person has looked at them: their own photo put in, and the ones to be made again (with what they should show) left without a picture. */
+export function afterLook(scenes: SceneToMake[], swapped: Record<number, number>, again: Record<number, string>): SceneToMake[] {
+  return scenes.map((scene, n) => (swapped[n] !== undefined ? { ...scene, media_id: swapped[n], drawn: false } : again[n] !== undefined ? { ...scene, media_id: null, drawn: false, visual: again[n].trim() || scene.visual } : scene));
+}

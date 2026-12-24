@@ -1,9 +1,10 @@
-"""Song to video: a song and its lyrics become a finished lyric video, in three steps the page walks through.
+"""Song to video: a song and its lyrics become a finished lyric video, in steps the page walks through.
 
 listen: when each line is sung, from lyrics with times (checked and corrected) or without any (found from nothing).
 plan: how many pictures, where each begins and what it shows (song_story_service here, or the text model).
-make: the pictures nobody gave are drawn by the image provider (only here is anything spent, and the page has asked),
-then the lyric builder (kanaa_mcp/lyric_builder.py) makes the video, a project to look through. Nothing is exported.
+draw: the pictures nobody gave are made by the image provider. Only here is anything spent, and the page has asked. The
+person looks at them, and only the ones they turn down are made again.
+make: the lyric builder (kanaa_mcp/lyric_builder.py) makes the video, a project to look through. Nothing is exported.
 """
 from __future__ import annotations
 
@@ -122,7 +123,7 @@ def draw(name: str, scenes: list[dict[str, Any]], bible: str, canvas: str, say: 
         landed(dict(made))
         done = total - sum(k not in made for k in missing)
         if not should_cancel():
-            say(f'Making the pictures, {min(total, done + 1)} of {total}', 3 + 47 * done // total)
+            say(f'Making the pictures, {min(total, done + 1)} of {total}', 3 + 96 * done // total)
 
     say(f'Making the pictures, 1 of {total}', 3)
     drawn = [n for n, scene in enumerate(scenes) if n in made and scene.get('drawn')]
@@ -141,13 +142,11 @@ def draw(name: str, scenes: list[dict[str, Any]], bible: str, canvas: str, say: 
     return [made[n] for n in range(len(scenes))]
 
 
-def make(api: Any, helpers: Any, *, name: str, song_asset_id: str, seconds: float, cues: list[dict[str, Any]], canvas: str, scenes: list[dict[str, Any]], bible: str, build: dict[str, Any],
-         say: Callable[[str, int], None], should_cancel: Callable[[], bool], landed: Callable[[dict[int, int]], None]) -> dict[str, Any]:
+def make(api: Any, helpers: Any, *, name: str, song_asset_id: str, seconds: float, cues: list[dict[str, Any]], canvas: str, scenes: list[dict[str, Any]], build: dict[str, Any],
+         say: Callable[[str, int], None]) -> dict[str, Any]:
     from kanaa_mcp.lyric_builder import build_lyric_video
-    first = 50 if any(not scene.get('media_id') for scene in scenes) else 2
-    shown = draw(name, [dict(scene) for scene in scenes], bible, canvas, say, should_cancel, landed)
-    say('Building your lyric video', first)
+    say('Building your lyric video', 2)
     result = build_lyric_video(api, *helpers, **build, name=name, song_asset_id=song_asset_id, song_seconds=seconds, canvas=canvas,
-                               cues=[{key: cue[key] for key in ('text', 'start', 'end')} for cue in cues], scenes=[{'media_id': media, 'start': scene['start']} for media, scene in zip(shown, scenes)],
-                               progress=lambda phase, percent: say(phase, first + (99 - first) * percent // 100))
+                               cues=[{key: cue[key] for key in ('text', 'start', 'end')} for cue in cues], scenes=[{'media_id': int(scene['media_id']), 'start': scene['start']} for scene in scenes],
+                               progress=lambda phase, percent: say(phase, 2 + 97 * percent // 100))
     return {'project_id': result['project_id'], 'living': result.get('living')}

@@ -152,10 +152,10 @@ def lay_out(timeline: dict) -> None:
         at = round(at + length_of(clip), 3)
 
 
-def dress(timeline: dict, look: str, lights: dict[str, int], camera_moves: bool = True) -> None:
+def dress(timeline: dict, look: str, lights: dict[str, int], camera_moves: bool = True, effects: list[str] | None = None) -> None:
     """A different entrance each line (3D letters kept), a slow pan or zoom per scene on top of its 3D glide (copied to
     the In front layer so it stays lined up), and light overlays (media ids of 5-second effects) over each scene's opening
-    (once a scene, not again at every shot of it)."""
+    (once a scene, not again at every shot of it): the look's own, or `effects`."""
     style = LOOKS[look]
     lines = [item for layer in timeline['layers'] if layer['kind'] == 'text' for item in layer['items'] if item['id'].startswith('lyric-line')]
     for index, line in enumerate(lines):
@@ -177,7 +177,7 @@ def dress(timeline: dict, look: str, lights: dict[str, int], camera_moves: bool 
     front = next((layer for layer in timeline['layers'] if layer.get('name') == 'In front'), None)
     for clip in front['items'] if front else []:
         clip['transform'] = copy.deepcopy(camera[clip['id'].removesuffix('-front')])
-    names = [name for name in style['light'] if name in lights]
+    names = [name for name in effects or style['light'] if name in lights]
     if not names:
         return
     pieces = []
