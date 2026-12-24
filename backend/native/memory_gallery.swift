@@ -11,7 +11,7 @@ import MetalPerformanceShaders
 
 func fail(_ words: String) -> Never { FileHandle.standardError.write((words + "\n").data(using: .utf8)!); exit(2) }
 
-struct Print: Decodable { let picture: String; let at: [Double]; let yaw: Double; let wide: Double; let tall: Double; let sway: Double }  // Its middle, how it is turned, the picture's size, and where in its swing it starts.
+struct Print: Decodable { let picture: String; let at: [Double]; let yaw: Double; let wide: Double; let tall: Double; let sway: Double; let note: String; let writes: Double }  // Its middle, how it is turned, the picture's size, where in its swing it starts, its caption and when that is written.
 struct Lamp: Decodable { let at: [Double]; let size: Double }
 struct Words: Decodable { let lines: [String]; let at: [Double]; let wide: Double; let tall: Double }
 struct Moment: Decodable {  // One frame. `cameras`: x, y, z, yaw, pitch and roll at each moment its shutter is open.
@@ -20,7 +20,7 @@ struct Moment: Decodable {  // One frame. `cameras`: x, y, z, yaw, pitch and rol
 }
 struct Spec: Decodable {
     let width: Int, height: Int, seed: Double, style: String, water: Double
-    let fonts: [String], latin: [String], tamil: String
+    let fonts: [String], latin: [String], tamil: String, hand: String, foot: Double
     let prints: [Print], lanterns: [Lamp], bulbs: [[Double]], cords: [[Double]]
     let words: Words?
     let frames: [Moment]
@@ -70,18 +70,25 @@ vertex Sheet sheetAt(uint v [[vertex_id]], constant Cam &c [[buffer(0)]], consta
     return out;
 }
 static float boxed(float2 p, float2 half_, float round_) { float2 d = abs(p) - half_ + round_; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - round_; }
-fragment float4 sheetDrawn(Sheet in [[stage_in]], texture2d<float> picture [[texture(0)]], constant Cam &c [[buffer(0)]], constant Thing &b [[buffer(1)]]) {
+fragment float4 sheetDrawn(Sheet in [[stage_in]], texture2d<float> picture [[texture(0)]], texture2d<float> ink [[texture(1)]], constant Cam &c [[buffer(0)]], constant Thing &b [[buffer(1)]]) {
     float soft = softness(in.ahead, c) + c.more.w * length(in.eye.xy) / in.ahead * 0.5;
     if (b.size.w > 0.5) soft += 0.02 + 0.03 * max(0.0, in.high - c.more.x);
-    float2 half_ = b.size.xy * 0.5, inner = half_ - b.more.x;
+    float2 half_ = b.size.xy * 0.5, inner = half_ - b.more.x - float2(0.0, b.more.y * 0.5), on = in.on - float2(0.0, b.more.y * 0.5);  // The photo is above the paper for its caption.
     float shown = smoothstep(soft, -soft, boxed(in.on, half_, 0.012));
     if (shown < 0.002) discard_fragment();
-    float2 uv = float2(in.on.x, -in.on.y) / (2.0 * inner) + 0.5;
+    float2 uv = float2(on.x, -on.y) / (2.0 * inner) + 0.5;
     float lod = max(picture.calculate_clamped_lod(smooth, uv), log2(max(1.0, soft * 1.2 * float(picture.get_width()) / (2.0 * inner.x))));
     float3 photo = picture.sample(smooth, uv, level(lod)).rgb;
-    float within = smoothstep(soft, -soft, boxed(in.on, inner, 0.0));
+    float within = smoothstep(soft, -soft, boxed(on, inner, 0.0));
     // Paper: warm white, a little shade where the picture is set into it.
-    float3 paper = float3(0.93, 0.905, 0.86) * (0.95 + 0.05 * in.on.y / half_.y) * (1.0 - 0.18 * smoothstep(0.022, 0.0, boxed(in.on, inner, 0.0)));
+    float3 paper = float3(0.93, 0.905, 0.86) * (0.95 + 0.05 * in.on.y / half_.y) * (1.0 - 0.18 * smoothstep(0.022, 0.0, boxed(on, inner, 0.0)));
+    if (b.more.z > 0.0) {  // Its caption, in a blue-black pen, as far as it is written.
+        float2 room = float2(2.0 * inner.x, b.more.x + b.more.y), at = float2(in.on.x / room.x + 0.5, 1.0 - (in.on.y + half_.y) / room.y);
+        if (all(at > 0.0) && all(at < 1.0)) {
+            float fine = max(ink.calculate_clamped_lod(smooth, at), log2(max(1.0, soft * 0.9 * float(ink.get_width()) / room.x)));
+            paper = mix(paper, float3(0.085, 0.10, 0.20), ink.sample(smooth, at, level(fine)).r * 0.92 * smoothstep(0.0, 0.03, b.more.z * 1.04 - at.x));
+        }
+    }
     float3 colour = mix(paper, photo, within);
     // Lit by the lamps round it, and fully once the camera stands before it.
     float near = smoothstep(6.5, 2.9, in.ahead), top = 0.5 + 0.5 * in.on.y / half_.y;
@@ -279,18 +286,29 @@ let pictures = spec.prints.map { picture($0.picture) }
 for path in spec.fonts { CTFontManagerRegisterFontsForURL(URL(fileURLWithPath: path) as CFURL, .process, nil) }
 let latin = spec.latin.first { wanted in let font = CTFontCreateWithName(wanted as CFString, 20, nil); return (CTFontCopyPostScriptName(font) as String) == wanted || (CTFontCopyFamilyName(font) as String) == wanted } ?? "Helvetica-Bold"
 func isTamil(_ c: Unicode.Scalar) -> Bool { (0x0B80...0x0BFF).contains(c.value) || c.value == 0x200C || c.value == 0x200D }
-func laid(_ text: String, _ size: Double) -> CTLine {
+func laid(_ text: String, _ size: Double, _ own: String? = nil) -> CTLine {
     let whole = NSMutableAttributedString(string: text), scalars = text.unicodeScalars
     var start = scalars.startIndex
     while start < scalars.endIndex {
         let tamil = isTamil(scalars[start]); var end = start
         while end < scalars.endIndex, isTamil(scalars[end]) == tamil { end = scalars.index(after: end) }
-        whole.addAttribute(kCTFontAttributeName as NSAttributedString.Key, value: CTFontCreateWithName((tamil ? spec.tamil : latin) as CFString, size * (tamil ? 1 : 0.86), nil), range: NSRange(start..<end, in: text))
+        whole.addAttribute(kCTFontAttributeName as NSAttributedString.Key, value: CTFontCreateWithName((own ?? (tamil ? spec.tamil : latin)) as CFString, size * (tamil || own != nil ? 1 : 0.86), nil), range: NSRange(start..<end, in: text))
         start = end
     }
     whole.addAttribute(kCTForegroundColorAttributeName as NSAttributedString.Key, value: CGColor(red: 1, green: 1, blue: 1, alpha: 1), range: NSRange(location: 0, length: whole.length))
     return CTLineCreateWithAttributedString(whole)
 }
+/// A caption by hand, in the middle of the paper under its photo, as large as fits.
+func written(_ print: Print) -> MTLTexture? {
+    if print.note.isEmpty { return nil }
+    let mat = 0.045 * max(print.wide, print.tall), across = 1600.0, c = canvas(Int(across), Int(across * (spec.foot + mat) / print.wide)), high = Double(c.height)
+    func measured(_ size: Double) -> (CTLine, Double, Double, Double) { let line = laid(print.note, size, spec.hand); var up: CGFloat = 0, down: CGFloat = 0; let w = CTLineGetTypographicBounds(line, &up, &down, nil); return (line, w, Double(up), Double(down)) }
+    let most = high * 0.55, (line, wide, up, down) = measured(most * min(1, across * 0.94 / measured(most).1))
+    c.translateBy(x: across / 2, y: high * 0.50); c.rotate(by: 0.012)  // Nobody writes quite level.
+    c.textPosition = CGPoint(x: -wide / 2, y: -(up - down) / 2); CTLineDraw(line, c)
+    return uploaded(c)
+}
+let notes = spec.prints.map(written)
 let title: (shape: MTLTexture, wide: Double, tall: Double)? = spec.words.map { words in
     let size = 300.0, lines = words.lines.map { laid($0, size) }
     let measured = lines.map { line -> (Double, Double, Double) in var up: CGFloat = 0, down: CGFloat = 0; let w = CTLineGetTypographicBounds(line, &up, &down, nil); return (w, Double(up), Double(down)) }
@@ -350,7 +368,8 @@ for frame in spec.frames {
                     case .sheet(let n):
                         let p = spec.prints[n], mat = 0.045 * max(p.wide, p.tall)
                         draw.setFragmentTexture(pictures[n], index: 0)
-                        thing("sheet", p.at + [p.yaw, p.wide + 2 * mat, p.tall + 2 * mat, p.sway, under, mat, 0, 0, 0])
+                        draw.setFragmentTexture(notes[n] ?? pictures[n], index: 1)
+                        thing("sheet", p.at + [p.yaw, p.wide + 2 * mat, p.tall + 2 * mat + spec.foot, p.sway, under, mat, spec.foot, notes[n] == nil ? 0 : min(1, max(0, (frame.seconds - p.writes) / 1.1)), 0])
                     case .lantern(let n):
                         let l = spec.lanterns[n], numbers = l.at + [0, l.size, l.size, Double(n) * 2.1, under]
                         thing("halo", numbers + [4.5, 0, 0, 0]); thing("globe", numbers + [1, 0, 0, 0])

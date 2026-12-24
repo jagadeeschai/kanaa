@@ -7,13 +7,14 @@
  * how loud each one was set. `timeline.effect_sounds` remembers every effect that was given a sound, so one that the
  * person took off is not put back; without that list the video has none.
  */
+import { bookTimes, isBook } from './gallery.ts';
 import { livingSource } from './living.ts';
 import { pictureEnd } from './loop.ts';
 import { clipLength, isEffectSounds, EFFECT_SOUNDS, mainLayer, textLayers, transitionHalf, type AudioLayer, type Clip, type MusicDip, type Sound, type TextItem, type Timeline } from './model.ts';
 import { allLyrics } from './simple-words.ts';
 import { sequenceOf } from './title-sequence.ts';
 
-export type SoundKind = 'titles' | 'flight' | 'glass' | 'gather' | 'shimmer' | 'sand' | 'ribbons' | 'energy' | 'rain' | 'breeze' | 'night';
+export type SoundKind = 'titles' | 'flight' | 'glass' | 'gather' | 'shimmer' | 'sand' | 'ribbons' | 'energy' | 'rain' | 'breeze' | 'night' | 'page' | 'shut';
 /** What is asked of the backend: `lands` is when, in the sound, its moment comes. */
 export type SoundOrder = { kind: SoundKind; seconds: number; lands: number };
 export type MadeSound = { asset_id: string; duration: number };
@@ -25,12 +26,13 @@ const PREFIX = 'fx-';
 const TITLE = 3.4, FLIES_BEFORE = 0.4, PARTS = 0.65;  // title_sequence_service TITLE; how far into a flight the people pass the lens.
 const CRACKS = 0.2;  // As shatter.ts: this share of the time the picture only cracks.
 const DUST_SECONDS = 3.8, DUST_SHARE = 0.65, DUST_REST = 0.9;  // As living_picture_service.py.
+const NIGHT_FALLS = 0.5;  // Of the shot, as in day_night_service.py, by when it is dark enough for crickets.
 const FADE = 1, STEADY_MOST = 120, STEADY_LEAST = 1;
 const LYRICS_APART = 12;  // Seconds between lyrics that sound: one on every line would wear thin.
 const LAYERS = 6;
 // The steady ones come to about -23 dB, some 10 dB under a finished song and 16 while it is sung: heard, never in its way.
-const VOLUME: Record<SoundKind, number> = { titles: 0.9, flight: 0.75, glass: 0.75, gather: 0.55, shimmer: 0.5, sand: 0.9, ribbons: 0.6, energy: 0.42, rain: 0.6, breeze: 0.6, night: 0.8 };
-export const SOUND_NAMES: Record<SoundKind, string> = { titles: 'Title sequence', flight: 'Flying into the picture', glass: 'Breaking glass', gather: 'Pieces coming together', shimmer: 'Writing in light', sand: 'Turning to dust', ribbons: 'Ribbons of light', energy: 'Energy', rain: 'Rain', breeze: 'Breeze', night: 'Night' };
+const VOLUME: Record<SoundKind, number> = { titles: 0.9, flight: 0.75, glass: 0.75, gather: 0.55, shimmer: 0.5, sand: 0.9, ribbons: 0.6, energy: 0.42, rain: 0.6, breeze: 0.6, night: 0.8, page: 0.7, shut: 0.75 };
+export const SOUND_NAMES: Record<SoundKind, string> = { titles: 'Title sequence', flight: 'Flying into the picture', glass: 'Breaking glass', gather: 'Pieces coming together', shimmer: 'Writing in light', sand: 'Turning to dust', ribbons: 'Ribbons of light', energy: 'Energy', rain: 'Rain', breeze: 'Breeze', night: 'Night', page: 'Turning a page', shut: 'Closing the book' };
 const AIR: Record<string, SoundKind> = { rain: 'rain', snow: 'breeze', petals: 'breeze', leaves: 'breeze', fireflies: 'night' };
 export const orderKey = ({ kind, seconds, lands }: SoundOrder) => `${kind} ${seconds} ${lands}`;
 
@@ -67,7 +69,13 @@ export function soundCues(timeline: Timeline, madeLength: (mediaId: number) => n
     }
   }
 
-  for (const clip of main) if (clip.gallery) add('night', clip.id, clip.start, Math.ceil(clipLength(clip)), 0, 1, clipLength(clip));  // Out over the water.
+  for (const clip of main) {
+    if (!clip.gallery) continue;
+    if (!isBook(clip.gallery.style)) { add('night', clip.id, clip.start, Math.ceil(clipLength(clip)), 0, 1, clipLength(clip)); continue; }  // Out over the water.
+    const { turns, lasts, back, closed } = bookTimes(clip.gallery, madeLength(clip.media_id) ?? clip.out), at = (when: number) => clip.start + (when - clip.in) / clip.speed, here = (when: number) => when > clip.in && when < clip.out;
+    for (const [n, when] of turns.entries()) if (here(when)) add('page', `${clip.id}-${n}`, at(when), lasts / clip.speed);
+    if (here(closed)) add('shut', clip.id, at(closed), (closed - back) / clip.speed + 0.9, (closed - back) / clip.speed);
+  }
 
   /** Neighbouring shots with the same thing in them are one sound, from the first to the last. */
   const steady = (kindOf: (clip: Clip) => [SoundKind, number] | null, together: (a: Clip, b: Clip) => boolean) => {
@@ -90,6 +98,17 @@ export function soundCues(timeline: Timeline, madeLength: (mediaId: number) => n
   };
   steady((clip) => { const kind = AIR[clip.living?.weather ?? 'none']; return kind ? [kind, 0.7 + 0.5 * (clip.living!.weather_amount ?? 0.6)] : null; }, () => true);
   steady((clip) => { const energy = clip.living?.energy ?? 'none'; return energy === 'none' ? null : [energy.startsWith('energy') ? 'energy' : 'ribbons', 1]; }, (a, b) => livingSource(a) === livingSource(b));
+
+  // Crickets, from when night has fallen in a picture until morning comes. Weather has a sound of its own.
+  let dark: { id: string; from: number; to: number } | null = null;
+  const nights = [...main.filter((clip) => clip.living?.day && clip.living.day !== 'none' && !AIR[clip.living.weather ?? 'none']), null];
+  for (const clip of nights) {
+    const day = clip?.living!.day, turns = clip ? clip.start + ((madeLength(clip.media_id) ?? clip.in + clip.out) * NIGHT_FALLS - clip.in) / clip.speed : 0, end = clip ? clip.start + clipLength(clip) : 0;
+    const from = clip ? (day === 'to-night' ? Math.max(clip.start, turns) : clip.start) : Infinity, to = day === 'to-day' ? Math.min(end, turns) : end;
+    if (dark && from - dark.to < 0.05) { dark.to = to; continue; }
+    if (dark && dark.to - dark.from >= STEADY_LEAST) { const length = Math.min(STEADY_MOST, dark.to - dark.from); add('night', dark.id, dark.from, Math.ceil(length), 0, 1, length); }
+    dark = clip && { id: clip.id, from, to };
+  }
 
   const lyrics = new Set(allLyrics(timeline).map((line) => line.id)), lastSung = new Map<string, number>();
   const words = textLayers(timeline).filter((layer) => !layer.hidden).flatMap((layer) => layer.items).filter((text) => !text.graphic && text.text.trim()).sort((a, b) => a.start - b.start);

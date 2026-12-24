@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { eachIn, galleryLength, layGallery, photosIn, planGallery } from '../src/timeline/gallery.ts';
+import { bookTimes, eachIn, galleryLength, layGallery, photosIn, planGallery } from '../src/timeline/gallery.ts';
 import { clipLength, mainLayer } from '../src/timeline/model.ts';
 import { soundCues } from '../src/timeline/effect-sounds.ts';
 
@@ -79,4 +79,24 @@ test('changed later it stays where it is; with a song, as long as it was', () =>
 test('a quiet night is heard under it', () => {
   const timeline = plain([]), laid = layGallery(timeline, planGallery(timeline, link, 3.4, 'here', 0), 99, newId), [cue] = soundCues(laid);
   assert.deepEqual([cue.kind, cue.start, cue.length], ['night', 0, clipLength(mainLayer(laid).items[0])]);
+});
+test('captions are kept in the order of the photos, and left out when there are none', () => {
+  const laid = (captions) => mainLayer(layGallery(plain([]), planGallery(plain([]), { ...link, captions }, 3.4, 'here', 0), 99, newId)).items[0].gallery;
+  assert.deepEqual(laid(['', ' கவின் ']).captions, ['', 'கவின்', '', '']);
+  assert.deepEqual(laid(['', ' ']), link);
+});
+test('a storybook has a length of its own, and is heard turning its pages and closing', () => {
+  const book = { ...link, style: 'classic' }, plan = planGallery(plain([]), book, 3, 'here', 0), laid = layGallery(plain([]), plan, 99, newId), own = mainLayer(laid).items[0];
+  assert.equal(own.name, 'Storybook');
+  assert.ok(Math.abs(clipLength(own) - galleryLength(4, '', 3, true)) < 0.04);
+  const { turns, closed } = bookTimes(book, clipLength(own)), cues = soundCues(laid);
+  assert.deepEqual(cues.map((cue) => cue.kind), ['page', 'page', 'shut']);
+  assert.ok(Math.abs(cues[1].start - turns[1]) < 0.01);
+  assert.ok(Math.abs(cues[2].start + cues[2].lands - closed) < 0.02);
+  // Cut short, it is not heard doing what is no longer seen.
+  const cut = { ...laid, layers: laid.layers.map((layer) => ({ ...layer, items: layer.items.map((item) => ({ ...item, out: turns[1] - 0.5 })) })) };
+  assert.deepEqual(soundCues(cut, () => clipLength(own)).map((cue) => cue.kind), ['page']);
+  // Changed into a gallery in the same place, it takes that name.
+  const again = layGallery(laid, planGallery(laid, link, 3, 'here', 0, own.id), 100, newId);
+  assert.equal(mainLayer(again).items[0].name, 'Memory gallery');
 });

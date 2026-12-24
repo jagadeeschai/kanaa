@@ -41,6 +41,14 @@ test('shots side by side in the same rain are one rain, and light goes as its pe
   assert.ok(both.filter((one) => one.kind === 'ribbons')[1].length < 7);
 });
 
+test('crickets sing from when night has fallen in a picture until morning', () => {
+  const day = (value) => ({ day: value });
+  const cues = soundCues(video([clip('a', 0, 8, 1, day('to-night')), clip('b', 8, 4, 1, day('night')), clip('c', 12, 8, 1, day('to-day')), clip('d', 20, 4, 2), clip('e', 24, 4, 3, { day: 'night', weather: 'rain' })]), length);
+  const [night, ...rest] = cues.filter((one) => one.kind === 'night');
+  assert.equal(rest.length, 0, 'three shots, one night, and none where rain is heard');
+  assert.ok(night.start > 3 && night.start < 6 && night.start + night.length > 14 && night.start + night.length < 18, JSON.stringify(night));
+});
+
 test('titles sound every time, lyrics now and then', () => {
   const light = { enter: { preset: 'light-write', duration: 2 } }, lines = [0, 4, 8, 12, 16].map((at) => words(`l${at}`, at, 3, light));
   const cues = soundCues(video([clip('a', 0, 30, 1)], lines, [words('t1', 1, 4, light), words('t2', 6, 4, { enter: { preset: 'shatter', duration: 1 }, exit: { preset: 'shatter', duration: 1 } })]), length);

@@ -6,9 +6,9 @@
  */
 import type { LookName, TransitionKind } from './animation.ts';
 import { shiftKeys } from './keyframes.ts';
-import { livingChoice, livingSource, NO_LOOKS, removeLiving, extrasOf, weatherOf, withLight, withPeople, type LightId, type LivingChoice, type People } from './living.ts';
+import { livingChoice, livingSource, NO_LOOKS, removeLiving, extrasOf, weatherOf, withDay, withLight, withPeople, type LightId, type LivingChoice, type People } from './living.ts';
 import { HANDLE } from './living-all.ts';
-import { clipLength, type LightHue, fillScale, findClip, fittedSize, mainLayer, markOwn, MAX_PHOTO_SECONDS, updateClip, type Clip, type LivingMove, type LivingWeather, type SourceFacts, type Timeline, type VideoLayer } from './model.ts';
+import { clipLength, type DayTurn, type LightHue, fillScale, findClip, fittedSize, mainLayer, markOwn, MAX_PHOTO_SECONDS, updateClip, type Clip, type LivingMove, type LivingWeather, type SourceFacts, type Timeline, type VideoLayer } from './model.ts';
 import { isSongVideo, replaceClips, type ReplaceResult } from './songSafe.ts';
 
 const round = (value: number) => Math.round(value * 1000) / 1000;
@@ -139,8 +139,10 @@ export function peopleChoice(clip: Clip, people: People, gold: boolean): LivingC
 }
 /** Light circling the people, or energy along their outline. Null as above. */
 export const lightChoice = (clip: Clip, light: LightId, hue: LightHue): LivingChoice | null => orPhoto(withLight(asItIs(clip), light, hue));
+/** Evening, night or morning in it. Null as above. */
+export const dayChoice = (clip: Clip, day: DayTurn): LivingChoice | null => orPhoto(withDay(asItIs(clip), day));
 /** Null when nothing in it would move, so the plain photo does. */
-const orPhoto = (choice: LivingChoice): LivingChoice | null => (choice.move === 'still' && !choice.dust && !choice.mist && !choice.weather && !choice.to_dust && !choice.energy && !choice.fly ? null : choice);
+const orPhoto = (choice: LivingChoice): LivingChoice | null => (choice.move === 'still' && !choice.dust && !choice.mist && !choice.weather && !choice.to_dust && !choice.energy && !choice.day && !choice.fly ? null : choice);
 /** What to make for this picture to have the weather, its camera as it is: one that stands still goes on standing still.
  *  Null: it only has to be put back as the plain photo. */
 export function weatherChoice(clip: Clip, id: WeatherId | 'none', much: HowMuch): LivingChoice | null {

@@ -14,7 +14,7 @@ import { dropClip } from "../../../timeline/drop";
 import { newClip,timecode } from "../../../timeline/model";
 import { useEditorPanel } from "../../state/EditorContext";
 import TravelMapPanel from "../../TravelMapPanel";
-import { GalleryCard } from "../../gallery";
+import { GalleryCards } from "../../gallery";
 import type { EditorLeftRailBindings } from '../EditorLeftRail';
 import { SubTabs, useSubTab } from './SubTabs';
 
@@ -62,7 +62,7 @@ export function MediaTabSection1() {
   const found = { inVideo: unusedOnly ? [] : shown(inVideo), otherMedia: shown(otherMedia) };
   return (<>{leftTab === 'media' && <>
           <SubTabs label="Media tools" tabs={tabs} part={part} onChoose={choose}/>
-          {(simple || part === 'create') && <GalleryCard/>}
+          {(simple || part === 'create') && <GalleryCards/>}
           {part === 'create' && <>
           <div className="ed-media-row ed-media-create">
             <ImportArea slim onImported={(items) => { setMedia((current) => [...items, ...current]); }}/>

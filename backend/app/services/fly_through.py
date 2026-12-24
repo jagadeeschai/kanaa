@@ -24,7 +24,7 @@ FLIGHT = '<16f'  # living_render's Flight.
 PLAIN = struct.pack(FLIGHT, *[0.0] * 16)
 MOMENT = '<4f'  # Its share of the frame, whether it is the frame's first, whether its last.
 
-RECORD = 2 * 112 + struct.calcsize(FLIGHT) + struct.calcsize(MOMENT)  # Two of living_render's Frames, a Flight and a moment.
+RECORD = 2 * 128 + struct.calcsize(FLIGHT) + struct.calcsize(MOMENT)  # Two of living_render's Frames, a Flight and a moment.
 
 
 def _smooth(a: float, b: float, x: float) -> float:

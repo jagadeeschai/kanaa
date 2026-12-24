@@ -15,7 +15,7 @@ FACTS = {'width': 320, 'height': 180, 'pivot': 0.6, 'centre': [0.5, 0.4], 'light
 
 
 def camera(raw: bytes) -> np.ndarray:
-    return np.frombuffer(raw, '<f4').reshape(-1, 28)
+    return np.frombuffer(raw, '<f4').reshape(-1, 32)
 
 
 class Camera(unittest.TestCase):

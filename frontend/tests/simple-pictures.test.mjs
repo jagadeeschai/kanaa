@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { arrivalOf, changePicture, lightChoice, moveChoice, moveOf, peopleChoice, setArrival, setColour, setStay, setWeather, startMoving, stayOf, stopMoving, weatherIn, weatherPictures } from '../src/timeline/simple-pictures.ts';
+import { arrivalOf, changePicture, lightChoice, dayChoice, moveChoice, moveOf, peopleChoice, setArrival, setColour, setStay, setWeather, startMoving, stayOf, stopMoving, weatherIn, weatherPictures } from '../src/timeline/simple-pictures.ts';
 import { lightOf } from '../src/timeline/living.ts';
 import { clipLength } from '../src/timeline/model.ts';
 
@@ -155,4 +155,14 @@ test('light round the people is added to whatever is there, and taking it off le
   assert.deepEqual([off.energy, off.to_dust, off.move], [undefined, 'away', 'push-in']);
   assert.equal(setWeather(lit, ['b'], 'rain', 'some', newId).moves[0].choice.energy, 'energy-blue');
   assert.equal(moveChoice(main(lit)[1], 'lift').energy, 'energy-blue');
+});
+
+test('evening falls over a picture with its camera, weather and light as they were', () => {
+  const before = song([clip('a', 1, 0, 5), living('b', 51, 5, 6, 2)]), [plain, moving] = main(before);
+  assert.deepEqual([dayChoice(plain, 'to-night').move, dayChoice(plain, 'to-night').day], ['still', 'to-night']);
+  assert.equal(dayChoice(plain, 'none'), null);
+  const dusk = startMoving(before, 'b', 2, { id: 70, seconds: 7.2 }, { ...dayChoice(moving, 'to-night'), energy: 'ribbons-gold' }, newId);
+  assert.deepEqual([main(dusk)[1].living.day, moveChoice(main(dusk)[1], 'lift').day, setWeather(dusk, ['b'], 'petals', 'some', newId).moves[0].choice.day], ['to-night', 'to-night', 'to-night']);
+  const back = dayChoice(main(dusk)[1], 'none');
+  assert.deepEqual([back.day, back.energy, back.move], [undefined, 'ribbons-gold', 'push-in']);
 });

@@ -33,6 +33,9 @@ SHUTTER = 0.5
 LENS = 0.050
 AREA = 2.3  # Of a photo, whatever its shape.
 EDGE = 0.045  # The paper round it, as in memory_gallery.swift.
+FOOT = 0.17  # More paper under every photo when any of them has a caption.
+HANDWRITING = 'Kavivanar-Regular'  # Tamil and English.
+CAPTION = 40  # Letters: longer ones would be too small to read.
 
 
 def closing(photos: int) -> float:
@@ -49,8 +52,15 @@ def each_for(photos: int, words: bool, seconds: float) -> float:
     return (seconds - (OPENING_WORDS if words else OPENING) - closing(photos)) / photos
 
 
-def hang(sizes: list[tuple[int, int]], aspect: float) -> list[dict]:
-    """Where each photo hangs, by turns to the right and the left, and where the camera stands to look at it."""
+def noted(captions: list[str] | None, photos: int) -> list[str]:
+    """A caption for each photo, '' for none."""
+    given = [_clean(caption, CAPTION) for caption in captions or []][:photos]
+    return given + [''] * (photos - len(given))
+
+
+def hang(sizes: list[tuple[int, int]], aspect: float, foot: float = 0.0) -> list[dict]:
+    """Where each photo hangs, by turns to the right and the left, and where the camera stands to look at it. `foot`: the
+    paper for a caption. A photo's place is the middle of its paper."""
     hung: list[dict] = []
     for index, (width, height) in enumerate(sizes):
         shape = min(2.4, max(0.45, width / height))
@@ -58,7 +68,7 @@ def hang(sizes: list[tuple[int, int]], aspect: float) -> list[dict]:
         wide = min(2.25, tall * shape)
         tall = wide / shape
         side = 1 if index % 2 == 0 else -1
-        away = max((tall + 2 * EDGE * max(wide, tall)) / 0.84, (wide + 2 * EDGE * max(wide, tall)) / (0.88 * aspect))
+        away = max((tall + foot + 2 * EDGE * max(wide, tall)) / 0.84, (wide + 2 * EDGE * max(wide, tall)) / (0.88 * aspect))
         # Far enough on that the camera, looking at this one, has the one before it at its back.
         far = hung[-1]['at'][2] + max(APART, math.cos(TURNED) * away + math.sin(TURNED) * hung[-1]['wide'] / 2 + CLEAR) if hung else 0.0
         at = [side * (ASIDE * min(1.0, 0.45 + 0.55 * aspect) + 0.25 * max(0.0, wide - 1.6)), 0.10 + 0.12 * math.sin(index * 2.3), far]
@@ -103,7 +113,7 @@ def dressing(count: int, far: float, seed: float) -> tuple[list[dict], list[list
     return lanterns, bulbs, cords
 
 
-def plan(photos: list[dict], words: str, seconds: float, fps: float, width: int, height: int, style: str = 'lamps', seed: float = .37) -> dict:
+def plan(photos: list[dict], words: str, seconds: float, fps: float, width: int, height: int, style: str = 'lamps', seed: float = .37, captions: list[str] | None = None) -> dict:
     """What hangs where, and every frame's cameras. `photos`: {path, width, height} each, in order."""
     words, aspect = _clean(words), width / height
     if not FEWEST <= len(photos) <= MOST or style not in STYLES:
@@ -111,7 +121,9 @@ def plan(photos: list[dict], words: str, seconds: float, fps: float, width: int,
     each = each_for(len(photos), bool(words), seconds)
     if not LEAST_EACH - 1e-6 <= each <= MOST_EACH + 1e-6:
         raise ValueError('This gallery is too short or too long for its photos.')
-    hung, begin = hang([(photo['width'], photo['height']) for photo in photos], aspect), (OPENING_WORDS if words else OPENING)
+    notes = noted(captions, len(photos))
+    foot = FOOT if any(notes) else 0.0
+    hung, begin = hang([(photo['width'], photo['height']) for photo in photos], aspect, foot), (OPENING_WORDS if words else OPENING)
     back = max(5.4, 4.6 / min(1.0, aspect))  # A tall frame sees less to the sides, so it stands further off.
     wide_in, wide_out = [0.0, 1.55, -back - 1.2], [0.0, 2.05, -back - 2.4]
 
@@ -153,24 +165,26 @@ def plan(photos: list[dict], words: str, seconds: float, fps: float, width: int,
                        'words': round(float(max(_step(.3, 1.3, np.array(when)) * (1 - _step(begin - 1.2, begin - .55, np.array(when))), _step(rest - .9, rest + .1, np.array(when)))), 4) if words else 0})
     lanterns, bulbs, cords = dressing(len(hung), hung[-1]['at'][2] + APART, seed)
     for photo in hung:  # Each hangs by two cords from its top corners.
-        across, top = photo['wide'] * .40, photo['at'][1] + photo['tall'] / 2 + .05
+        across, top = photo['wide'] * .40, photo['at'][1] + (photo['tall'] + foot) / 2 + .05
         for side in (-1, 1):
             px, pz = photo['at'][0] + side * across * math.cos(photo['yaw']), photo['at'][2] - side * across * math.sin(photo['yaw'])
             cords += [[px, top, pz, .0045], [px, 6.0, pz, .0045]]
-    return {'width': width, 'height': height, 'seed': seed, 'style': style, 'water': WATER, 'fonts': [str(path) for path in sorted(FONTS.glob('*.ttf'))], 'latin': LATIN, 'tamil': 'Arima-Bold',
-            'prints': [{'picture': str(photo['path']), **{key: hung_[key] for key in ('at', 'yaw', 'wide', 'tall', 'sway')}} for photo, hung_ in zip(photos, hung)],
+    return {'width': width, 'height': height, 'seed': seed, 'style': style, 'water': WATER, 'fonts': [str(path) for path in sorted(FONTS.glob('*.ttf'))], 'latin': LATIN, 'tamil': 'Arima-Bold', 'hand': HANDWRITING, 'foot': foot,
+            # Each caption is written as the camera comes to its photo.
+            'prints': [{'picture': str(photo['path']), **{key: hung_[key] for key in ('at', 'yaw', 'wide', 'tall', 'sway')}, 'note': note, 'writes': round(begin + each * index - .25, 3)} for index, (photo, hung_, note) in enumerate(zip(photos, hung, notes))],
             'lanterns': lanterns, 'bulbs': bulbs, 'cords': cords,
             'words': {'lines': rows(words), 'at': [0.0, 1.78, -1.6], 'wide': 3.6, 'tall': 0.80} if words else None, 'frames': frames}
 
 
-def target_path(photos: list[str], words: str, seconds: float, fps: float, width: int, height: int, style: str) -> Path:
+def target_path(photos: list[str], words: str, seconds: float, fps: float, width: int, height: int, style: str, captions: list[str] | None = None) -> Path:
     """`photos` name the pictures themselves (their contents), so the same ones in the same order are made once."""
-    ident = json.dumps([VERSION, photos, _clean(words), round(seconds, 3), fps, width, height, style], ensure_ascii=False)
+    notes = noted(captions, len(photos))  # Left out when there are none, so older galleries keep their names.
+    ident = json.dumps([VERSION, photos, _clean(words), round(seconds, 3), fps, width, height, style, *([notes] if any(notes) else [])], ensure_ascii=False)
     return settings.data_dir / 'media' / f'gallery-{hashlib.sha256(ident.encode()).hexdigest()[:20]}.mp4'
 
 
 def make(target: Path, photos: list[dict], words: str, seconds: float, fps: float, width: int, height: int, style: str = 'lamps',
-         on_progress: Callable[[int], None] = lambda _: None, should_cancel: Callable[[], bool] = lambda: False) -> Path:
+         on_progress: Callable[[int], None] = lambda _: None, should_cancel: Callable[[], bool] = lambda: False, captions: list[str] | None = None) -> Path:
     if target.is_file():
         return target
-    return film(SOURCE, plan(photos, words, seconds, fps, width, height, style), target, fps, 'the memory gallery', on_progress, should_cancel)
+    return film(SOURCE, plan(photos, words, seconds, fps, width, height, style, captions=captions), target, fps, 'the memory gallery', on_progress, should_cancel)

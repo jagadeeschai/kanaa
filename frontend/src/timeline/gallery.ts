@@ -1,8 +1,9 @@
 /**
  * Memory gallery: photos hang in the night air over still water, among lanterns, and a camera flies from one to the next.
- * It is a video made on this Mac (memory_gallery_service.py) and an ordinary clip on the main track. In a video with a
+ * Storybook: they are on the pages of a book that turns by itself. The style says which of the two it is.
+ * It is a video made on this Mac (memory_gallery_service.py, storybook_service.py) and an ordinary clip on the main track. In a video with a
  * song it takes the place of the pictures that were there, so no lyric ever moves; elsewhere it goes in between them.
- * The lengths here are the service's own.
+ * The lengths and times here are the services' own.
  */
 import { insertIndex } from './drop.ts';
 import { livingSource } from './living.ts';
@@ -12,16 +13,25 @@ import { isSongVideo } from './songSafe.ts';
 
 export const FEWEST = 3, MOST = 20;
 const OPENING = 2.2, OPENING_WORDS = 3.8, LEAST_EACH = 2.2, MOST_EACH = 6;
+const BOOK_OPENING = 3.2, BOOK_WORDS = 4.4, BOOK_CLOSING = 5.2, TURNS = 1.55, RUNS = 1.5, SHUTS = 1.35, LOOKS = 0.62;
+export const CAPTION = 40;
 const NEAR = 0.5;  // Seconds from a change of picture that count as at it, so no sliver of a picture is left.
 export type GalleryStyle = GalleryLink['style'];
 export type GalleryPlace = 'start' | 'here' | 'end';
 export const GALLERY_STYLES: { id: GalleryStyle; label: string }[] = [{ id: 'lamps', label: 'Lamps' }, { id: 'moon', label: 'Moonlight' }, { id: 'rose', label: 'Rose' }];
+export const BOOK_STYLES: { id: GalleryStyle; label: string }[] = [{ id: 'classic', label: 'Classic' }, { id: 'wedding', label: 'Wedding' }, { id: 'playful', label: 'Playful' }];
+export const isBook = (style: GalleryStyle) => BOOK_STYLES.some((one) => one.id === style);
 export const PACES: { id: string; label: string; each: number }[] = [{ id: 'quick', label: 'Quick', each: 2.6 }, { id: 'easy', label: 'Unhurried', each: 3.4 }, { id: 'long', label: 'Long', each: 4.8 }];
 
-const ends = (photos: number, words: string) => (words.trim() ? OPENING_WORDS : OPENING) + 3.6 + 0.2 * photos;
+const ends = (photos: number, words: string, book: boolean) => (book ? (words.trim() ? BOOK_WORDS : BOOK_OPENING) + BOOK_CLOSING : (words.trim() ? OPENING_WORDS : OPENING) + 3.6 + 0.2 * photos);
 /** How long a gallery is, and how long each photo has in one of a given length. */
-export const galleryLength = (photos: number, words: string, each: number) => ends(photos, words) + photos * each;
-export const eachIn = (photos: number, words: string, seconds: number) => (seconds - ends(photos, words)) / photos;
+export const galleryLength = (photos: number, words: string, each: number, book = false) => ends(photos, words, book) + photos * each;
+export const eachIn = (photos: number, words: string, seconds: number, book = false) => (seconds - ends(photos, words, book)) / photos;
+/** When the pages of a book `seconds` long begin to turn, for how long each, and when they run back and it closes. */
+export function bookTimes({ photos, words }: GalleryLink, seconds: number): { turns: number[]; lasts: number; back: number; closed: number } {
+  const count = photos.length, each = eachIn(count, words, seconds, true), begin = words.trim() ? BOOK_WORDS : BOOK_OPENING, back = begin + count * each - each * (1 - LOOKS) * 0.5 + 0.75;
+  return { turns: Array.from({ length: Math.floor(count / 2) }, (_, sheet) => begin + (2 * sheet + LOOKS) * each - 0.1), lasts: Math.min(TURNS, each * 0.48), back, closed: back + RUNS - 0.25 + SHUTS };
+}
 
 export type GalleryPlan = GalleryLink & { start: number; length: number; /** The gallery this one takes the place of. */ replaces: string | null };
 export type NoGallery = 'few' | 'many' | 'short' | 'fixed';
@@ -36,8 +46,8 @@ export function planGallery(timeline: Timeline, link: GalleryLink, each: number,
   const { fps } = timeline.format, count = link.photos.length, frames = (seconds: number) => Math.floor(seconds * fps + 1e-6) / fps;
   if (count < FEWEST) return 'few';
   if (count > MOST) return 'many';
-  const words = link.words.trim().slice(0, 80), plan = (start: number, length: number) => ({ ...link, words, start, length: Math.round(length * 1000) / 1000, replaces }), fits = (length: number) => { const own = eachIn(count, words, length); return own >= LEAST_EACH && own <= MOST_EACH; };
-  const wanted = Math.round(galleryLength(count, words, each) * fps) / fps, song = isSongVideo(timeline), was = findClip(timeline, replaces);
+  const words = link.words.trim().slice(0, 80), book = isBook(link.style), plan = (start: number, length: number) => ({ ...link, words, start, length: Math.round(length * 1000) / 1000, replaces }), fits = (length: number) => { const own = eachIn(count, words, length, book); return own >= LEAST_EACH && own <= MOST_EACH; };
+  const wanted = Math.round(galleryLength(count, words, each, book) * fps) / fps, song = isSongVideo(timeline), was = findClip(timeline, replaces);
   if (was) {
     // With a song the pictures after it must not move, so the photos share the time it had.
     if (!song) return plan(was.start, wanted);
@@ -64,12 +74,16 @@ const part = (clip: Clip, from: number, to: number, id: string): Clip | null => 
   return { ...kept, id: a > 0 ? id : clip.id, start: Math.round((clip.start + a) * 1e6) / 1e6 };
 };
 
+/** What the clip keeps of it, and what this Mac is asked for. */
+export const linkOf = ({ photos, words, style, captions }: GalleryLink): GalleryLink => ({ photos, words, style, ...(captions?.some((caption) => caption.trim()) ? { captions: photos.map((_, n) => (captions[n] ?? '').trim().slice(0, CAPTION)) } : {}) });
+
 /** The made video in its place, as one change. */
 export function layGallery(timeline: Timeline, plan: GalleryPlan, mediaId: number, newId: () => string): Timeline {
-  const { photos, words, style, start, length, replaces } = plan, link: GalleryLink = { photos, words, style };
+  const { start, length, replaces } = plan, link = linkOf(plan);
   const was = findClip(timeline, replaces);
-  if (was) return updateClip(timeline, was.id, { media_id: mediaId, in: 0, out: length, speed: 1, gallery: link });
-  const clip: Clip = { ...newClip({ media_id: mediaId, media_type: 'video', duration: length }, newId()), start, muted: true, name: 'Memory gallery', gallery: link };
+  const name = isBook(link.style) ? 'Storybook' : 'Memory gallery';
+  if (was) return updateClip(timeline, was.id, { name: !was.name || was.name === 'Storybook' || was.name === 'Memory gallery' ? name : was.name, media_id: mediaId, in: 0, out: length, speed: 1, gallery: link });
+  const clip: Clip = { ...newClip({ media_id: mediaId, media_type: 'video', duration: length }, newId()), start, muted: true, name, gallery: link };
   if (!isSongVideo(timeline)) {
     const items = mainLayer(timeline).items, index = items.filter((item) => item.start + clipLength(item) / 2 < start).length;
     return insertClip(timeline, clip, index);

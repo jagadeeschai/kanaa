@@ -97,8 +97,30 @@ class Plan(unittest.TestCase):
         self.assertEqual(len({name(), name(('b', 'a', 'c')), name(words='x'), name(style='rose'), name(width=1080)}), 5)
         self.assertTrue(name().startswith('gallery-'), 'Media keeps it with what Kanaa makes')
 
+    def test_captions_have_paper_under_every_photo_and_are_written_as_it_is_seen(self):
+        for size in (WIDE, TALL):
+            seconds, aspect = gallery.length_for(5, False), size[0] / size[1]
+            plan = gallery.plan(photos(5), '', seconds, 30, *size, captions=['கவின்', '', 'x' * 60])
+            self.assertEqual([card['note'] for card in plan['prints']], ['கவின்', '', 'x' * gallery.CAPTION, '', ''])
+            for n, card in enumerate(plan['prints']):
+                edge = gallery.EDGE * max(card['wide'], card['tall'])
+                frame = plan['frames'][round((gallery.OPENING + gallery.EACH * (n + gallery.LOOKS / 2)) * 30)]
+                for across, up in ((-1, -1), (1, -1), (-1, 1), (1, 1)):  # The whole paper, its foot too.
+                    out, high = across * (card['wide'] / 2 + edge), up * (card['tall'] / 2 + plan['foot'] * (card['tall'] if plan['foot'] < .1 else 1) / 2 + edge)
+                    x, y, ahead = on_frame([card['at'][0] + out * math.cos(card['yaw']), card['at'][1] + high, card['at'][2] - out * math.sin(card['yaw'])], frame['cameras'][0], aspect)
+                    self.assertTrue(ahead > 0 and abs(x) < 1 and abs(y) < 1, (size, n, x, y))
+                self.assertLess(card['writes'], gallery.OPENING + gallery.EACH * (n + .3))
+        bare = gallery.plan(photos(3), '', 16, 30, *WIDE, captions=['', ' '])
+        self.assertEqual(bare, gallery.plan(photos(3), '', 16, 30, *WIDE), 'without any it is as it was')
+
+    def test_without_captions_a_gallery_keeps_the_name_it_had(self):
+        name = lambda *captions: gallery.target_path(['a', 'b', 'c'], '', 18, 30, 1920, 1080, 'lamps', *captions).name  # noqa: E731
+        self.assertEqual({name(), name([]), name(['', ' '])}, {name(None)})
+        self.assertNotEqual(name(['2019']), name())
+        self.assertNotEqual(name(['2019']), name(['', '2019']))
+
     def test_the_link_is_kept_on_the_clip(self):
-        link = {'photos': [3, 1, 2], 'words': 'நாம்', 'style': 'moon'}
+        link = {'photos': [3, 1, 2], 'words': 'நாம்', 'style': 'moon', 'captions': ['கவின்', '', '2019']}
         kept = Timeline.model_validate({'version': 2, 'format': {'width': 1920, 'height': 1080, 'fps': 30}, 'layers': [{'id': 'main', 'kind': 'video', 'magnetic': True, 'items': [
             {'id': 'a', 'media_id': 9, 'start': 0, 'in': 0, 'out': 20, 'speed': 1, 'gallery': link}]}]})
         self.assertEqual(kept.model_dump(by_alias=True)['layers'][0]['items'][0]['gallery'], link)
@@ -170,7 +192,7 @@ class Route(unittest.TestCase):
             return self.client.post('/api/memory-gallery', json={**self.whole, **changes}), asked
 
     def test_what_is_wrong_is_said_plainly(self):
-        for wrong in ({'photos': [1, 2]}, {'photos': 'all'}, {'style': 'noon'}, {'seconds': 4}, {'seconds': 90}, {'format': {}}, {'words': 'x' * 81}):
+        for wrong in ({'photos': [1, 2]}, {'photos': 'all'}, {'style': 'noon'}, {'seconds': 4}, {'seconds': 90}, {'format': {}}, {'words': 'x' * 81}, {'captions': ['x' * 41]}, {'captions': 'x'}):
             made, asked = self.ask(**wrong)
             if wrong == {'format': {}}:
                 continue  # The usual size.

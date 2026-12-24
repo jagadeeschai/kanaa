@@ -311,6 +311,36 @@ def night(seconds: float = 6.0) -> np.ndarray:
     return finish(hall(out, .8, .35, luck, 6000)[:count], .3)
 
 
+def page(seconds: float = 1.5) -> np.ndarray:
+    """A page of a book turning: it is lifted, swings over with a little air, and settles."""
+    luck = np.random.default_rng(111)
+    total = seconds + .35
+    crackle = wander(total, 45, luck)
+    q = lambda at: np.clip(at / seconds, 0, 1)
+    swing = lambda at: np.sin(np.pi * q(at)) ** 1.6 * (at < seconds)
+    out = air(total, lambda hz, at: swing(at) * (.35 + .65 * crackle(at) ** 2) * band(hz, 2100 + 2300 * q(at), 1.0), luck, wide=.5)
+    out += .6 * air(total, lambda hz, at: swing(at) * band(hz, 520, .8), luck, wide=.5)
+    out += 1.5 * air(total, lambda hz, at: np.exp(-at / .05) * band(hz, 3300, 1.1), luck, wide=.3)  # Fingers at its edge.
+    _add(out, 1.7 * air(.3, lambda hz, at: np.exp(-at / .035) * (band(hz, 900, 1.3) + .4 * band(hz, 4200, 1)), luck, wide=.4), seconds * .93)
+    drift = .55 - 1.1 * _smooth(0, seconds, np.arange(len(out)) / RATE)  # From the right hand to the left.
+    return finish(hall(out * np.stack([1 - .6 * drift, 1 + .6 * drift], axis=1), .5, .16, luck, 5000), .5)
+
+
+def shut(seconds: float, lands: float) -> np.ndarray:
+    """The pages run back and the cover closes on them with a soft thud at `lands`."""
+    luck = np.random.default_rng(112)
+    out = np.zeros((_count(max(seconds, lands + .8)), 2))
+    runs = max(.4, lands - 1.0)
+    for n, at in enumerate(np.linspace(0, runs, max(2, int(runs / .11)))):
+        _add(out, luck.uniform(.5, .8) * air(.22, lambda hz, t: np.exp(-t / .05) * _smooth(0, .02, t) * band(hz, luck.uniform(1800, 3600), 1.1), luck, wide=.5), at)
+    _add(out, .9 * air(.9, lambda hz, at: _smooth(0, .8, at) * (at < .85) * band(hz, 420, .9), luck, wide=.5), max(0, lands - .85))
+    t = np.arange(_count(.7)) / RATE
+    thud = np.sin(2 * np.pi * np.cumsum(74 + 70 * np.exp(-t / .02)) / RATE) * np.exp(-t / .11) * np.minimum(1, t / .002)
+    _add(out, _pan(2.6 * thud, 0), lands)
+    _add(out, 3 * air(.25, lambda hz, at: np.exp(-at / .028) * band(hz, 700, 1.4), luck, wide=.3), lands)
+    return finish(hall(out, .7, .2, luck, 3000), .6)
+
+
 VERSION = 1
 LONGEST = 120.0
 # Those that land on a moment are given it; the steady ones only a length, and the timeline fades them in and out.
@@ -319,6 +349,7 @@ KINDS = {
     'gather': lambda seconds, lands: gather(seconds), 'shimmer': lambda seconds, lands: shimmer(seconds), 'sand': lambda seconds, lands: sand(seconds),
     'ribbons': lambda seconds, lands: ribbons(seconds), 'energy': lambda seconds, lands: energy(seconds), 'rain': lambda seconds, lands: rain(seconds),
     'breeze': lambda seconds, lands: breeze(seconds), 'night': lambda seconds, lands: night(seconds),
+    'page': lambda seconds, lands: page(seconds), 'shut': shut,
 }
 _one = threading.Lock()  # Two pages asking for the same sound: it is made once.
 

@@ -153,6 +153,7 @@ export function createInspectorScopeActions(getInput: () => Input) {
     add('full', 'Full screen preview', 'View', () => toggleFullScreen(), 'F');
     if (!busy) add('living-all', 'Bring all photos to life…', 'Video', openLivingAll, undefined, 'living pictures camera move 3d parallax every photo');
     if (!busy) add('gallery', 'Memory gallery…', 'Video', () => openGallery(), undefined, 'photos slideshow hanging lamps wedding birthday memories fly album');
+    if (!busy) add('storybook', 'Storybook…', 'Video', () => openGallery(null, true), undefined, 'photos book album pages turn birthday children wedding scrapbook story');
     if (!busy) add('lyric-timing', 'Fix my lyric timing…', 'Text', openLyricTiming, undefined, 'lyrics sync late early sung karaoke listen song');
     if (!busy && timeline && linesToCheck(timeline).length) add('check-lines', 'Check the lyrics…', 'Text', openCheckLines, undefined, 'lyrics timing unsure tap sung review');
     add('guide', 'Guide and shortcuts', 'Help', () => setShowingHelp(true), '?');

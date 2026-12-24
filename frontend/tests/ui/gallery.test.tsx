@@ -36,11 +36,13 @@ describe('Memory gallery', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Move photo 4 earlier' }));
     fireEvent.click(screen.getByRole('button', { name: 'Take out photo 1' }));
     fireEvent.change(screen.getByRole('textbox', { name: /Words in the air/ }), { target: { value: ' நாம் ' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Written under photo 2' }), { target: { value: 'மலர்' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Move photo 2 later' }));
     fireEvent.click(screen.getByRole('button', { name: 'Moonlight' }));
     fireEvent.click(screen.getByRole('button', { name: 'At the end' }));
     fireEvent.click(screen.getByRole('button', { name: 'Make the gallery' }));
     await waitFor(() => expect(change).toHaveBeenCalledTimes(1));
-    expect(asked()).toMatchObject({ photos: [2, 4, 3], words: 'நாம்', style: 'moon', format: { width: 1920 } });
+    expect(asked()).toMatchObject({ photos: [2, 3, 4], captions: ['', '', 'மலர்'], words: 'நாம்', style: 'moon', format: { width: 1920 } });
     expect(mainLayer(now).items.map((item) => item.media_id)).toEqual([1, 2, 3, 60]);
     expect(screen.queryByRole('dialog')).toBeNull();
     // Its clip opens it again, with everything as it was chosen.
@@ -52,6 +54,22 @@ describe('Memory gallery', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Make it again' }));
     await waitFor(() => expect(change).toHaveBeenCalledTimes(2));
     expect(mainLayer(now).items.map((item) => item.media_id)).toEqual([1, 2, 3, 61]);
+  });
+
+  it('turns into a storybook with the photos and captions kept', async () => {
+    vi.mocked(requestJson).mockResolvedValue({ media_id: 60 });
+    render(<Editor/>); act(() => openGallery(null, true));
+    expect(screen.getByRole('dialog', { name: 'Storybook' })).toBeTruthy();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Written under photo 1' }), { target: { value: '2019' } });
+    fireEvent.click(screen.getByRole('button', { name: 'In the night air' }));
+    expect(screen.getByRole('button', { name: 'Lamps' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'In a storybook' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Playful' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Make the storybook' }));
+    await waitFor(() => expect(change).toHaveBeenCalledTimes(1));
+    expect(asked()).toMatchObject({ photos: [1, 2, 3], captions: ['2019', '', ''], style: 'playful' });
+    fireEvent.click(screen.getByRole('button', { name: 'Change photos, words or look' }));
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Written under photo 1' }).value).toBe('2019');
   });
 
   it('asks for three photos, and says why a photo could not be added', async () => {

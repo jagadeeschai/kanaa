@@ -1,6 +1,6 @@
 /** Living pictures on the timeline: a photo clip plays a made video of the camera moving through it
  *  (living_picture_service.py). Changing the move swaps the video; Remove puts the photo back; ⌘Z undoes either. */
-import { clipLength, findClip, updateClip, type Clip, type LightHue, type LivingLink, type LivingMove, type LivingWeather, type ToDust, type Timeline } from './model.ts';
+import { clipLength, findClip, updateClip, type Clip, type DayTurn, type LightHue, type LivingLink, type LivingMove, type LivingWeather, type ToDust, type Timeline } from './model.ts';
 
 export const LIVING_MOVES: { id: LivingMove; label: string; about: string }[] = [
   { id: 'orbit-right', label: 'Orbit right', about: 'The people stay put while the scene swings behind them.' },
@@ -24,7 +24,7 @@ export const livingChoice = (clip: Clip): LivingChoice => (clip.living ? { move:
 /** The weather as it is asked for; nothing at all when there is none, so a picture without any is the same as before there was weather. */
 export const weatherOf = (link: Partial<LivingLink> | null | undefined): Pick<LivingLink, 'weather' | 'weather_amount'> => (link?.weather && link.weather !== 'none' && (link.weather_amount ?? 0) > 0 ? { weather: link.weather, weather_amount: link.weather_amount } : {});
 /** Weather, dust and the flight on into the next picture: all there is besides its camera, dust in the air and mist. */
-export const extrasOf = (link: Partial<LivingLink> | null | undefined): Pick<LivingLink, 'weather' | 'weather_amount' | 'to_dust' | 'energy' | 'fly'> => ({ ...weatherOf(link), ...(link?.to_dust && link.to_dust !== 'none' ? { to_dust: link.to_dust } : {}), ...(link?.energy && link.energy !== 'none' ? { energy: link.energy } : {}), ...(link?.fly ? { fly: link.fly } : {}) });
+export const extrasOf = (link: Partial<LivingLink> | null | undefined): Pick<LivingLink, 'weather' | 'weather_amount' | 'to_dust' | 'energy' | 'day' | 'fly'> => ({ ...weatherOf(link), ...(link?.to_dust && link.to_dust !== 'none' ? { to_dust: link.to_dust } : {}), ...(link?.energy && link.energy !== 'none' ? { energy: link.energy } : {}), ...(link?.day && link.day !== 'none' ? { day: link.day } : {}), ...(link?.fly ? { fly: link.fly } : {}) });
 
 export type People = 'stay' | 'away' | 'form';
 export const PEOPLE: { id: People; label: string }[] = [{ id: 'stay', label: 'Stay' }, { id: 'away', label: 'Blow away' }, { id: 'form', label: 'Appear' }];
@@ -35,6 +35,8 @@ export const LIGHTS: { id: LightId; label: string }[] = [{ id: 'none', label: 'N
 export const LIGHT_HUES: { id: LightHue; label: string }[] = [{ id: 'gold', label: 'Gold' }, { id: 'blue', label: 'Blue' }, { id: 'rose', label: 'Rose' }, { id: 'fire', label: 'Fire' }];
 export const lightOf = (choice: Partial<LivingLink> | null | undefined): { light: LightId; hue: LightHue } => { const [light, hue] = (choice?.energy ?? 'none').split('-'); return { light: light as LightId, hue: (hue ?? 'gold') as LightHue }; };
 export function withLight(choice: LivingChoice, light: LightId, hue: LightHue): LivingChoice { const { energy: _, ...rest } = choice; return light === 'none' ? rest : { ...rest, energy: `${light}-${hue}` }; }
+export const DAY_TURNS: { id: DayTurn; label: string }[] = [{ id: 'none', label: 'As it is' }, { id: 'to-night', label: 'Evening falls' }, { id: 'night', label: 'Night' }, { id: 'to-day', label: 'Morning comes' }];
+export function withDay(choice: LivingChoice, day: DayTurn): LivingChoice { const { day: _, ...rest } = choice; return day === 'none' ? rest : { ...rest, day }; }
 export const livingSource = (clip: Clip) => clip.living?.original_media_id ?? clip.media_id;
 export const livingSeconds = (clip: Clip) => Math.round(Math.min(LIVING_SECONDS[1], Math.max(LIVING_SECONDS[0], clipLength(clip))) * 100) / 100;
 

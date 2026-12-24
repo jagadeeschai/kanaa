@@ -1287,7 +1287,7 @@ def time_freeze_3d(identifier: int, body: dict):
 def living_picture(identifier: int, body: dict):
     """A living picture: the camera moving through a still picture (living_picture_service.py), as a silent video.
     `seconds`, `fps`, `move`, `strength` (0.3 to 1.6), `dust` and `mist` (0 to 1), `weather` (living.WEATHERS)
-    and `weather_amount` (0 to 1), `to_dust` (living.TO_DUST), `energy` (living.ENERGY), `fly` (Flight: on into the next picture at the end). Ready at once when made before.
+    and `weather_amount` (0 to 1), `to_dust` (living.TO_DUST), `energy` (living.ENERGY), `day` (day_night_service.DAYS), `fly` (Flight: on into the next picture at the end). Ready at once when made before.
     `clean_only`: refused when someone in the picture could not be cut out whole."""
     from app.db.database import get_connection
     from app.services import living_picture_service as living
@@ -1304,18 +1304,18 @@ def living_picture(identifier: int, body: dict):
         strength, dust, mist = float(body.get('strength', 1)), float(body.get('dust', 0)), float(body.get('mist', 0))
         weather = str(body.get('weather') or 'none')
         amount = float(body.get('weather_amount') or 0) if weather != 'none' else 0.0
-        to_dust, energy = str(body.get('to_dust') or 'none'), str(body.get('energy') or 'none')
+        to_dust, energy, day = (str(body.get(name) or 'none') for name in ('to_dust', 'energy', 'day'))
         fly = json.dumps(Flight.model_validate(body['fly']).model_dump(), sort_keys=True) if body.get('fly') else ''
     except (KeyError, ValueError, TypeError) as exc:
         raise HTTPException(400, 'Choose a camera move and how long it lasts.') from exc
     if not (living.SECONDS[0] <= seconds <= living.SECONDS[1] and fps in living.FPS and move in living.MOVES
             and living.STRENGTH[0] <= strength <= living.STRENGTH[1] and 0 <= dust <= 1 and 0 <= mist <= 1
-            and weather in living.WEATHERS and 0 <= amount <= 1 and to_dust in living.TO_DUST and energy in living.ENERGY):
+            and weather in living.WEATHERS and 0 <= amount <= 1 and to_dust in living.TO_DUST and energy in living.ENERGY and day in living.DAYS):
         raise HTTPException(400, 'Choose a camera move, and a length from 1 to 60 seconds.')
     picture = Path(item['absolute_path'])
     if not picture.is_file():
         raise HTTPException(404, 'This picture is missing.')
-    target = living.target_path(picture, seconds, fps, move, strength, dust, mist, weather, amount, to_dust, fly, energy)
+    target = living.target_path(picture, seconds, fps, move, strength, dust, mist, weather, amount, to_dust, fly, energy, day)
 
     def known():
         with get_connection() as conn:
@@ -1327,7 +1327,7 @@ def living_picture(identifier: int, body: dict):
     holder: dict = {}
 
     def run(should_cancel):
-        made = living.make(picture, seconds, fps, move, strength, dust, mist, lambda value: update_job(holder['id'], progress=value), should_cancel, clean_only, weather, amount, to_dust, fly, energy)
+        made = living.make(picture, seconds, fps, move, strength, dust, mist, lambda value: update_job(holder['id'], progress=value), should_cancel, clean_only, weather, amount, to_dust, fly, energy, day)
         return {'progress': 100, 'output_photo_id': known() or index_media(made, made_name(identifier, 'living picture'), folder=item['folder'])['id']}
     job_id = enqueue_render('living', f"Living picture: {item['filename']}", run, reserve=lambda job: holder.update(id=job), total=100)
     return {'status': 'preparing', 'job_id': job_id}
@@ -2168,25 +2168,28 @@ def start_depth_motion(identifier: int, body: dict):
 
 @router.post('/memory-gallery')
 def start_memory_gallery(body: dict):
-    """A memory gallery (memory_gallery_service.py) of the photos `photos` (media ids, in order), `seconds` long, at the
-    size and rate of `format`. `words` and `style` (lamps, moon or rose). Ready at once when made before, else a job whose
+    """A memory gallery (memory_gallery_service.py: `style` lamps, moon or rose) or a storybook (storybook_service.py:
+    classic, wedding or playful) of the photos `photos` (media ids, in order), `seconds` long, at the size and rate of
+    `format`, with `words` and a caption for each photo in `captions`. Ready at once when made before, else a job whose
     result has the video's `media_id`."""
-    from app.services import memory_gallery_service as gallery
+    from app.services import memory_gallery_service, storybook_service
     from app.services.timeline_schema import GalleryLink
     holder: dict = {}
     try:
-        link, size, seconds = GalleryLink.model_validate({key: body[key] for key in ('photos', 'words', 'style') if key in body}), Format.model_validate(body['format']), float(body['seconds'])
+        link, size, seconds = GalleryLink.model_validate({key: body[key] for key in ('photos', 'words', 'style', 'captions') if key in body}), Format.model_validate(body['format']), float(body['seconds'])
     except (KeyError, TypeError, ValueError) as exc:
         raise HTTPException(400, 'Choose 3 to 20 photos.') from exc
+    book = link.style in storybook_service.STYLES
+    gallery = storybook_service if book else memory_gallery_service
     if not gallery.LEAST_EACH - 1e-3 <= gallery.each_for(len(link.photos), bool(link.words.strip()), seconds) <= gallery.MOST_EACH + 1e-3:
-        raise HTTPException(400, 'This gallery is too short or too long for its photos.')
+        raise HTTPException(400, 'This storybook is too short or too long for its photos.' if book else 'This gallery is too short or too long for its photos.')
     photos = []
     for media_id in link.photos:
         item = get_media(media_id)
         if item['media_type'] != 'image' or not Path(item['absolute_path']).is_file():
-            raise HTTPException(400, 'A gallery is made of photos, and one of these is missing or is not a photo.')
+            raise HTTPException(400, 'It is made of photos, and one of these is missing or is not a photo.')
         photos.append({'path': item['absolute_path'], 'width': item['width'], 'height': item['height']})
-    target = gallery.target_path([content_key(Path(photo['path'])) for photo in photos], link.words, seconds, size.fps, size.width, size.height, link.style)
+    target = gallery.target_path([content_key(Path(photo['path'])) for photo in photos], link.words, seconds, size.fps, size.width, size.height, link.style, link.captions)
 
     def known():
         with get_connection() as conn:
@@ -2194,10 +2197,11 @@ def start_memory_gallery(body: dict):
         return row[0] if row else None
     if target.is_file() and known():
         return {'status': 'ready', 'media_id': known()}
-    name = f'{link.words.strip()} (memory gallery)' if link.words.strip() else 'Memory gallery'
+    kind = 'Storybook' if book else 'Memory gallery'
+    name = f'{link.words.strip()} ({kind.lower()})' if link.words.strip() else kind
 
     def run(should_cancel):
-        made = gallery.make(target, photos, link.words, seconds, size.fps, size.width, size.height, link.style, lambda progress: update_job(holder['id'], progress=progress), should_cancel)
+        made = gallery.make(target, photos, link.words, seconds, size.fps, size.width, size.height, link.style, lambda progress: update_job(holder['id'], progress=progress), should_cancel, link.captions)
         return {'progress': 100, 'media_id': known() or index_media(made, f'{name}.mp4')['id']}
 
     job_id = enqueue_render('memory_gallery', name, run, reserve=lambda job: holder.update(id=job), total=100)

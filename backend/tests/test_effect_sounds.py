@@ -16,7 +16,7 @@ from app.services.timeline_schema import Timeline
 RATE = effect_sounds.RATE
 # kind -> (seconds, when it lands)
 ORDERS = {'titles': (8.0, 5.05), 'flight': (3.0, 1.7), 'glass': (2.4, 0.33), 'gather': (1.6, 0), 'shimmer': (2.0, 0), 'sand': (2.6, 0), 'ribbons': (5, 0),
-          'energy': (5, 0), 'rain': (4, 0), 'breeze': (4, 0), 'night': (4, 0)}
+          'energy': (5, 0), 'rain': (4, 0), 'breeze': (4, 0), 'night': (4, 0), 'page': (1.5, 0), 'shut': (3.5, 2.4)}
 
 
 def loudness(sound: np.ndarray, width: float = .05) -> np.ndarray:
@@ -43,7 +43,7 @@ class EffectSounds(unittest.TestCase):
                 self.assertGreaterEqual(len(sound) / RATE, ORDERS[kind][0] - .01)
 
     def test_what_lands_is_loudest_when_it_lands(self):
-        for kind, seconds, lands in (('titles', 8.0, 5.05), ('titles', 6.0, 3.05), ('flight', 3.0, 1.7), ('flight', 2.4, 1.05), ('glass', 2.4, .33), ('glass', 2.2, .15)):
+        for kind, seconds, lands in (('titles', 8.0, 5.05), ('titles', 6.0, 3.05), ('flight', 3.0, 1.7), ('flight', 2.4, 1.05), ('glass', 2.4, .33), ('glass', 2.2, .15), ('shut', 3.5, 2.4), ('shut', 2.6, 1.3)):
             with self.subTest(kind, lands=lands):
                 self.assertAlmostEqual(np.argmax(loudness(effect_sounds.KINDS[kind](seconds, lands))) / RATE, lands, delta=.12)
 

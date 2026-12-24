@@ -4,7 +4,8 @@
 // Usage: living_render WIDTH HEIGHT FOLDER
 // FOLDER holds back, middle and front, each as .rgba (8-bit; alpha is the layer's edge, or in back,
 // which has none, how far each thing counts as in front of words laid in the scene) and .f32 (nearness 0..1).
-// Each frame is 28 float32s on stdin (see Frame).
+// `night.rgba` (its sky and the clouds in it) and `night.f32` (Night and its Lamps) are there when day turns to night in it.
+// Each frame is 32 float32s on stdin (see Frame).
 // With a second picture (its size and folder) the camera can fly on into it: each record is then this picture's Frame, the
 // next one's, a Flight and four more numbers: how much of the frame this moment is, whether it is the frame's first and
 // whether it is its last. Writes one RGBA frame each on stdout: alpha is what covers such words, moved.
@@ -42,6 +43,9 @@ struct Frame {
     float2 from, to;      // The box the people fill, in the picture's own pixels.
     float energy;         // 0 none, 1 ribbons of light round the people, 2 energy along their outline.
     float hue;            // Its colour: 0 gold, 1 blue, 2 rose, 3 fire.
+    float night;          // How far night has fallen: 0 day, 1 night.
+    float lamps;          // How many of the lights are on, 0..1.
+    float2 spare;
 };
 // Flying on into the next picture (fly_through.py). `on` 0: an ordinary frame.
 struct Flight {
@@ -348,6 +352,94 @@ static float2 burning(float2 q, float away, constant Frame &c) {
     float core = exp(-away / 3.2) * (0.35 + 0.9 * tongue) + pow(line, 22.0) * exp(-away / 26.0) * 0.9;
     return float2(core, halo);
 }
+// Day to night (day_night_service.py): evening falls over the picture, its sky goes to dusk and then to stars, and lights
+// come on one after another: far off across the land, oil lamps on the ground, or bulbs out of focus behind somebody.
+struct Night { packed_float3 tone; float horizon; packed_float3 moon; float lamps; float spare[8]; };
+struct Lamp { float2 at; float near; float size; float when; float kind; float own; float power; };
+static float3 straight(float3 c) { return pow(max(c, 0.0), float3(2.2)); }
+static float3 coded(float3 c) { return pow(clamp(c, 0.0, 1.0), float3(1.0 / 2.2)); }
+static float3 evening(float n) {  // What is left of the daylight: gold first, then blue, then the moon.
+    float3 keys[4] = {float3(1.0), float3(0.96, 0.68, 0.46), float3(0.23, 0.27, 0.40), float3(0.066, 0.092, 0.170)};
+    float at[4] = {0.0, 0.30, 0.64, 1.0};
+    int k = n < at[1] ? 0 : n < at[2] ? 1 : 2; float f = clamp((n - at[k]) / (at[k + 1] - at[k]), 0.0, 1.0);
+    return exp(mix(log(keys[k]), log(keys[k + 1]), f));
+}
+static float alight(constant Lamp &l, constant Frame &c) { return smoothstep(0.0, 0.07, c.lamps * 1.07 - l.when) * (l.kind > 0.5 && l.kind < 1.5 ? 0.86 + 0.14 * sin(c.seconds * (7.0 + 5.0 * l.own) + l.own * 40.0) * sin(c.seconds * 3.1 + l.own * 17.0) : 1.0); }
+// A colour of the picture as it looks now, `glow` of lamplight on it; `lift`: how much better than the land it is lit.
+static float3 relit(float3 colour, float lift, float glow, constant Frame &c, constant Night &night) {
+    float n = c.night; float3 own = straight(colour) / mix(float3(1.0), float3(night.tone), 0.7 * smoothstep(0.25, 0.8, n));
+    float grey = dot(own, float3(0.2126, 0.7152, 0.0722));
+    own = mix(own, float3(grey), 0.30 * n) / (1.0 + 1.6 * n * max(0.0, grey - 0.22));  // No sunlit edges at night.
+    return coded(own * (evening(n) * mix(1.0, lift, n) + glow * float3(1.0, 0.52, 0.20)));
+}
+static float lampglow(float2 q, bool upright, float2 size, constant Frame &c, constant Night &night, constant Lamp *lamps) {
+    float glow = 0.0, longest = max(size.x, size.y); int count = int(night.lamps);
+    for (int n = 0; n < count; n++) {
+        if (lamps[n].kind < 0.5) continue;
+        float on = alight(lamps[n], c); if (on <= 0.0) continue;
+        if (lamps[n].kind > 1.5) { glow += upright ? 0.012 * on : 0.004 * on; continue; }
+        float2 d = (q - lamps[n].at * size) / longest; float reach = lamps[n].size * (upright ? 26.0 : 13.0);
+        if (upright) d.y = d.y < 0.0 ? d.y * 0.55 : d.y * 1.5; else d.y *= 2.3;
+        glow += on * (upright ? 0.13 : 0.46) / (1.0 + dot(d, d) / (reach * reach) + pow(dot(d, d) / (reach * reach), 2.0) * 0.4);
+    }
+    return glow;
+}
+static float starry(float2 q, float cell, float least, constant Frame &c) {
+    float2 id = floor(q / cell); float3 own = hash3(id + c.seed * 3.1), also = hash3(id * 1.7 + 4.4);
+    if (own.z < least) return 0.0;
+    float bright = 0.18 + 0.82 * pow(also.x, 5.0), r = (0.75 + 0.95 * bright) * (cell > 20.0 ? 1.0 : 0.8), d = distance(q / cell - id, 0.15 + 0.7 * own.xy) * cell / r;
+    return bright * exp(-d * d) * (0.72 + 0.28 * sin(c.seconds * (1.5 + 3.5 * also.y) + also.z * 40.0));
+}
+static float3 heaven(float3 day, float clouds, float2 b, float2 size, constant Frame &c, constant Night &night) {
+    float n = c.night, longest = max(size.x, size.y), unit = longest / 1920.0, h = clamp(b.y / size.y / max(0.2, night.horizon), 0.0, 1.0);
+    float3 dusk = mix(float3(0.040, 0.075, 0.215), float3(0.25, 0.165, 0.20), pow(h, 1.8)) + float3(0.52, 0.20, 0.035) * pow(h, 5.0) + clouds * mix(float3(0.09, 0.05, 0.09), float3(0.36, 0.13, 0.05), h);
+    float3 dark = mix(float3(0.0035, 0.0075, 0.026), float3(0.019, 0.032, 0.076), pow(h, 1.5)) + float3(0.030, 0.013, 0.006) * pow(h, 9.0);
+    float2 way = b / (330.0 * unit); float band = exp(-pow((way.x * 0.62 + way.y - 2.3) * 0.95, 2.0));  // A breath of the Milky Way.
+    dark += float3(0.010, 0.011, 0.017) * band * smoothstep(0.3, 0.75, cloud(way * 1.9 + c.seed));
+    float shown = smoothstep(0.62, 0.98, n) * (1.0 - 0.92 * clouds) * (1.0 - 0.85 * pow(h, 4.0));
+    dark += (starry(b / unit, 27.0, 0.42, c) * 0.95 + starry(b / unit + 7.0, 12.0, 0.55 - 0.25 * band, c) * 0.24) * shown * float3(0.90, 0.95, 1.0);
+    dark += clouds * float3(0.012, 0.017, 0.030);
+    float3 out = mix(straight(day) * evening(n) * mix(1.0, 1.5, n), mix(dusk, dark, smoothstep(0.55, 0.95, n)), smoothstep(0.20, 0.62, n));
+    if (night.moon[2] > 0.0) {
+        float up = smoothstep(0.50, 0.88, n), r = night.moon[2] * longest, d = distance(b, float2(night.moon[0], night.moon[1]) * size) / r;
+        float2 face = (b - float2(night.moon[0], night.moon[1]) * size) / r;
+        float disc = (1.0 - smoothstep(1.0 - 1.2 / r, 1.0 + 1.2 / r, d)) * up;
+        out = mix(out, float3(1.0, 0.95, 0.82) * (0.80 - 0.34 * smoothstep(0.42, 0.70, cloud(face * 1.5 + 5.3))) * (1.0 - 0.18 * d * d), disc);
+        out += up * (float3(0.070, 0.078, 0.095) * exp(-max(0.0, d - 1.0) / 0.9) + float3(0.022, 0.028, 0.044) * exp(-d / 6.0)) * (1.0 - disc) * (1.0 + 0.8 * clouds);
+    }
+    return coded(out);
+}
+struct Flame { float4 place [[position]]; float size [[point_size]]; float wide; float r; float on; float bowl; float kind [[flat]]; float own [[flat]]; float sway; };
+vertex Flame lampPoint(uint id [[vertex_id]], constant Frame &c [[buffer(0)]], constant float2 &size [[buffer(1)]], constant Lamp *lamps [[buffer(2)]], constant Flight &fly [[buffer(3)]], constant float &near_ [[buffer(4)]]) {
+    constant Lamp &l = lamps[id]; Flame out; out.place = float4(-9.0, -9.0, 0.0, 1.0); out.size = 1.0; out.wide = 1.0; out.kind = l.kind; out.own = l.own; out.on = alight(l, c) * l.power;
+    bool oil = l.kind > 0.5 && l.kind < 1.5; out.bowl = oil ? smoothstep(0.0, 0.03, c.lamps * 1.07 - l.when) : 0.0; out.sway = 0.0; out.r = 1.0;
+    if (oil != (near_ > 0.5) || max(out.on, out.bowl) <= 0.0) return out;
+    float2 p = shown(l.at * size, l.near, c); float grown = 1.0;
+    if (fly.on > 0.5) { grown = oil ? fly.middle : fly.back; p = (p - fly.at) * grown + fly.at; out.on *= oil ? fly.things : 1.0 - smoothstep(0.3, 0.8, fly.opened); out.bowl *= fly.things; }
+    out.r = l.size * max(size.x, size.y) * c.base * grown * (1.0 + c.zoom * weight(l.near, c));
+    out.size = min(500.0, out.r * (l.kind > 1.5 ? 7.0 : 15.0)) + 2.0; out.wide = out.size;
+    out.sway = 0.16 * sin(c.seconds * (2.3 + 2.0 * l.own) + l.own * 30.0) + 0.07 * sin(c.seconds * 9.0 + l.own * 70.0);
+    out.place = float4(p.x / size.x * 2.0 - 1.0, 1.0 - p.y / size.y * 2.0, 0.0, 1.0); return out;
+}
+fragment float4 lampDrawn(Flame in [[stage_in]], float2 where [[point_coord]]) {
+    float2 q = (where - 0.5) * in.wide / in.r; float d = length(q), edge = smoothstep(0.5, 0.36, length(where - 0.5)), soft = 1.0 / in.r;
+    if (in.kind > 1.5) {  // Out of focus: a disc of light, a little brighter at its rim.
+        float disc = smoothstep(2.6 + 2.0 * soft, 2.6 - 2.0 * soft, d) * (0.60 + 0.32 * smoothstep(1.3, 2.5, d));
+        return float4((float3(1.0, 0.64, 0.30) * disc * 0.66 + float3(1.0, 0.55, 0.20) * 0.10 * edge) * in.on, disc * in.on * 0.10);
+    }
+    if (in.kind < 0.5) {
+        float3 tint = in.own > 0.80 ? float3(1.0, 0.86, 0.66) : float3(1.0, 0.62, 0.27);
+        return float4((mix(tint, float3(1.0, 0.95, 0.85), 0.6) * exp(-d * d * 1.3) + tint * (0.42 * exp(-d * 0.95) + 0.05) * edge) * in.on, 0.0);
+    }
+    // A clay lamp: its bowl, and a flame on the lip of it.
+    float2 b = q - float2(0.0, 0.55); float bowl = smoothstep(soft, -soft, max(length(b * float2(0.62, 1.25)) - 1.0, -b.y)), lip = smoothstep(soft, -soft, length(b * float2(0.62, 2.6)) - 1.0);
+    float3 clay = mix(float3(0.20, 0.080, 0.045), float3(0.50, 0.24, 0.12), smoothstep(0.75, 0.0, b.y)) * (0.22 + 0.78 * in.on); clay = mix(clay, float3(0.95, 0.55, 0.20) * (0.12 + 0.70 * in.on), lip * 0.75);
+    float cover = max(bowl, lip) * in.bowl, tall = clamp((0.62 - q.y) / 2.5, 0.0, 1.0), x = q.x - in.sway * tall * tall * 1.6, half_ = 0.50 * pow(sin(3.1416 * pow(tall, 0.62)), 0.85);
+    float flame = smoothstep(0.12 + soft, -0.12 - soft, abs(x) - half_) * step(0.001, tall) * step(tall, 0.999) * in.on;
+    float3 fire = mix(float3(1.0, 0.56, 0.13), float3(1.0, 0.94, 0.72), smoothstep(0.9, 0.1, abs(x) / max(half_, 0.05)) * smoothstep(1.0, 0.35, tall));
+    float3 light = float3(1.0, 0.52, 0.17) * (0.55 * exp(-length(q + float2(0.0, 0.6)) * 0.75) + 0.05) * edge * in.on;
+    return float4(mix(clay * cover, fire, flame) + light * (1.0 - flame), max(cover, flame));
+}
 // A layer that is passing the lens: out of focus by `radius` of the frame's pixels, from 24 places on a sunflower's spiral.
 static float4 passing(texture2d<float> t, float2 q, float radius, float turn) {
     float4 sum = 0.0;
@@ -365,7 +457,8 @@ kernel void draw(texture2d<float> back [[texture(0)]], texture2d<float> middle [
                  texture2d<float> backNear [[texture(3)]], texture2d<float> middleNear [[texture(4)]], texture2d<float> frontNear [[texture(5)]],
                  texture2d<float, access::write> out [[texture(6)]], texture2d<float> grains [[texture(7)]],
                  texture2d<float> next [[texture(8)]], texture2d<float> trails [[texture(9)]],
-                 texture2d<float> outside [[texture(10)]], texture2d<float> inside [[texture(11)]], constant Frame &c [[buffer(0)]], constant Flight &fly [[buffer(1)]], uint2 id [[thread_position_in_grid]]) {
+                 texture2d<float> outside [[texture(10)]], texture2d<float> inside [[texture(11)]],
+                 texture2d<float> evenings [[texture(12)]], texture2d<float> farLamps [[texture(13)]], texture2d<float> nearLamps [[texture(14)]], constant Night &night [[buffer(2)]], constant Lamp *lamps [[buffer(3)]], constant Frame &c [[buffer(0)]], constant Flight &fly [[buffer(1)]], uint2 id [[thread_position_in_grid]]) {
     float2 p = float2(id) + 0.5, size = float2(out.get_width(), out.get_height());
     float backDepth, middleDepth, frontDepth;
     bool flying = fly.on > 0.5;
@@ -392,12 +485,25 @@ kernel void draw(texture2d<float> back [[texture(0)]], texture2d<float> middle [
         scene = max(scene, smoothstep(0.0, 0.045, max(past.x, past.y)));
     }
     float depth = mix(mix(backDepth, middleDepth, things.a), frontDepth, people.a);
+    float3 airy = float3(c.light); float level = c.level; float4 lampsNear = 0.0;
+    if (c.night > 0.0) {
+        float2 sky = evenings.sample(smooth, b).rg; float3 land = relit(colour, 1.0, lampglow(b, false, size, c, night, lamps), c, night);
+        land = coded(straight(land) + float3(0.010, 0.014, 0.026) * c.night * pow(1.0 - min(1.0, backDepth), 5.0));  // Far land lies in the night air.
+        colour = mix(land, heaven(colour, sky.g, b, size, c, night), sky.r);
+        float4 far = farLamps.read(id); colour = over_(colour * (1.0 - far.a), far.rgb);
+        things.rgb = relit(things.rgb, mix(1.0, 1.7, smoothstep(0.35, 0.9, middleDepth / max(c.pivot, 0.05))), lampglow(m, true, size, c, night, lamps), c, night);
+        float gilt = c.dusted > 0.0 ? c.gold * grains.read(id).a : 0.0;  // Gold dust shines by itself.
+        people.rgb = mix(relit(people.rgb, 1.7, lampglow(f, true, size, c, night, lamps), c, night), people.rgb, gilt * 0.8);
+        lampsNear = nearLamps.read(id);
+        airy *= mix(float3(1.0), float3(0.30, 0.38, 0.56), c.night); level *= 1.0 - 0.72 * c.night;
+    }
+    float3 ground = colour;  // The scene as it is now, for what is left of it in a flight.
     if (c.mist > 0.0) {  // Thicker the farther away, drifting slowly, and never over what stands in front.
         float2 at = b / (520.0 * unit) + float2(c.seconds * 0.05, 0.0);
         float bank = smoothstep(0.32, 0.72, cloud(at * float2(1.0, 2.4) + c.seed));
         float low = smoothstep(0.15, 0.6, p.y / size.y) * (1.0 - smoothstep(0.75, 1.0, p.y / size.y) * 0.5);
         float thick = c.mist * bank * low * (1.0 - smoothstep(0.15, 0.75, backDepth)) * 0.6;
-        colour = mix(colour, mix(float3(c.light), float3(dot(colour, float3(0.2126, 0.7152, 0.0722))), 0.25), thick);
+        colour = mix(colour, mix(airy, float3(dot(colour, float3(0.2126, 0.7152, 0.0722))), 0.25), thick);
     }
     float lit_ = c.energy > 0.5 ? (flying ? fly.people : 1.0) : 0.0;
     float3 tint = hued(c.hue);
@@ -411,13 +517,14 @@ kernel void draw(texture2d<float> back [[texture(0)]], texture2d<float> middle [
         people.rgb = over_(people.rgb, tint * rim * (0.35 + 0.5 * dot(people.rgb, float3(0.3, 0.59, 0.11))) * (0.6 + 0.8 * cloud(f / unit / 60.0 + float2(0.0, c.seconds))));
     }
     colour = mix(colour, things.rgb, things.a);
+    colour = over_(colour * (1.0 - lampsNear.a), lampsNear.rgb);
     colour *= 1.0 - 0.5 * min(1.0, trail.w);  // The light keeps its own colour over a bright sky or green leaves.
     if (c.energy > 0.5) colour = over_(colour, lights(trail.z, trail.w, tint) * (1.0 - things.a * smoothstep(c.who - 0.05, c.who + 0.08, middleDepth)));
     colour = mix(colour, people.rgb, people.a);
     if (c.energy > 0.5) colour = over_(colour, lights(trail.x, trail.y, tint));
     float shown = 1.0 - (1.0 - scene) * (1.0 - things.a) * (1.0 - people.a);
     if (flying && shown > 0.0 && shown < 1.0) {  // What is left of this scene alone, so nothing it has let go of shows round its edges.
-        float3 left = sharp(back, b).rgb * scene;
+        float3 left = ground * scene;
         left = mix(mix(left, things.rgb, things.a), people.rgb, people.a);
         colour = clamp(left / shown, 0.0, 1.0);
     }
@@ -426,14 +533,14 @@ kernel void draw(texture2d<float> back [[texture(0)]], texture2d<float> middle [
         light += specks(p, 0.35, 80.0 * unit, 4.0 * unit, c) * (1.0 - smoothstep(0.25, 0.45, depth)) * 0.9;
         light += specks(p + 311.0, 0.7, 150.0 * unit, 6.5 * unit, c) * (1.0 - smoothstep(0.6, 0.85, depth)) * 0.9;
         light += specks(p + 733.0, 1.25, 400.0 * unit, 20.0 * unit, c) * 0.35;
-        float3 glow = clamp(float3(c.light) * light * c.dust, 0.0, 1.0);
+        float3 glow = clamp(airy * light * c.dust, 0.0, 1.0);
         colour = 1.0 - (1.0 - colour) * (1.0 - glow);
     }
     if (c.weather > 0.5 && c.amount > 0.0) {  // Far to near: two distances behind the people, one just before them, one by the lens.
         int kind = int(c.weather + 0.5);
         float who = clamp(c.who, 0.25, 0.85);
         float near[4] = {who * 0.35, who * 0.8, who + (1.0 - who) * 0.45, 1.3};
-        float3 lit = mix(float3(1.0), float3(c.light), 0.45) * clamp(0.34 + 1.25 * c.level, 0.35, 1.05);
+        float3 lit = mix(float3(1.0), airy, 0.45) * clamp(0.34 + 1.25 * level, 0.35, 1.05);
         if (kind == 1) {
             float grey = dot(colour, float3(0.2126, 0.7152, 0.0722));  // Under a rain cloud: duller, cooler, a little darker.
             colour = mix(colour, grey * float3(0.90, 0.98, 1.08), 0.26 * c.amount) * (1.0 - 0.12 * c.amount);
@@ -483,7 +590,7 @@ kernel void given(texture2d<float> sum [[texture(0)]], texture2d<float, access::
 """
 
 guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { fail("No GPU found.") }
-let pipeline: MTLComputePipelineState, gatherPipeline: MTLComputePipelineState, givenPipeline: MTLComputePipelineState, grainPipeline: MTLRenderPipelineState, ribbonPipeline: MTLRenderPipelineState, sparkPipeline: MTLRenderPipelineState
+let pipeline: MTLComputePipelineState, gatherPipeline: MTLComputePipelineState, givenPipeline: MTLComputePipelineState, grainPipeline: MTLRenderPipelineState, ribbonPipeline: MTLRenderPipelineState, sparkPipeline: MTLRenderPipelineState, lampPipeline: MTLRenderPipelineState
 do {
     let library = try device.makeLibrary(source: source, options: nil)
     pipeline = try device.makeComputePipelineState(function: library.makeFunction(name: "draw")!)
@@ -507,6 +614,8 @@ do {
     }
     ribbonPipeline = try added("ribbonPoint", "ribbonDrawn", .triangle)
     sparkPipeline = try added("sparkPoint", "sparkDrawn", .point)
+    points.vertexFunction = library.makeFunction(name: "lampPoint"); points.fragmentFunction = library.makeFunction(name: "lampDrawn")
+    lampPipeline = try device.makeRenderPipelineState(descriptor: points)
 }
 catch { fail("Could not set up the GPU: \(error)") }
 
@@ -517,7 +626,9 @@ func texture(_ format: MTLPixelFormat, _ usage: MTLTextureUsage, _ storage: MTLS
     return t
 }
 /// One picture's layers, and the textures its frames are drawn into.
-struct Picture { let width: Int, height: Int, grainCount: Int, layers: [MTLTexture], out: MTLTexture, grains: MTLTexture, trails: MTLTexture, edges: Edges }
+struct Picture { let width: Int, height: Int, grainCount: Int, layers: [MTLTexture], out: MTLTexture, grains: MTLTexture, trails: MTLTexture, edges: Edges, evening: Evening? }
+/// What night is for a picture: its sky, its numbers, its lamps, and what the lamps are drawn into.
+struct Evening { let sky: MTLTexture, facts: MTLBuffer, lamps: MTLBuffer, count: Int, far: MTLTexture, near: MTLTexture }
 /// How far each pixel is from the people, outside them and inside, found the first time their outline burns.
 final class Edges { var outside: MTLTexture?, inside: MTLTexture? }
 func opened(_ folder: URL, _ width: Int, _ height: Int, _ out: MTLTexture) -> Picture {
@@ -527,11 +638,18 @@ func opened(_ folder: URL, _ width: Int, _ height: Int, _ out: MTLTexture) -> Pi
         data.withUnsafeBytes { t.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: width * 4) }
         return t
     }
+    var evening: Evening?
+    if let data = try? Data(contentsOf: folder.appendingPathComponent("night.f32")) {
+        let count = (data.count - 64) / 32
+        guard count >= 0, let facts = data.withUnsafeBytes({ device.makeBuffer(bytes: $0.baseAddress!, length: 64) }),
+              let lamps = data.withUnsafeBytes({ device.makeBuffer(bytes: $0.baseAddress! + (count > 0 ? 64 : 0), length: max(32, count * 32)) }) else { fail("The night is not whole.") }
+        evening = Evening(sky: load("night.rgba", .rgba8Unorm), facts: facts, lamps: lamps, count: count, far: texture(.rgba16Float, [.shaderRead, .renderTarget], .private, width, height), near: texture(.rgba16Float, [.shaderRead, .renderTarget], .private, width, height))
+    }
     let names = ["back", "middle", "front"], grain = max(2.0, 2.3 * Float(max(width, height)) / 1920.0)  // grainSize in the shader.
     return Picture(width: width, height: height, grainCount: Int((Float(width) / grain).rounded(.up)) * Int((Float(height) / grain).rounded(.up)),
                    layers: names.map { load($0 + ".rgba", .rgba8Unorm) } + names.map { load($0 + ".f32", .r32Float) }, out: out,
                    grains: texture(.rgba16Float, [.shaderRead, .renderTarget], .private, width, height),
-                   trails: texture(.rgba16Float, [.shaderRead, .renderTarget], .private, width, height), edges: Edges())
+                   trails: texture(.rgba16Float, [.shaderRead, .renderTarget], .private, width, height), edges: Edges(), evening: evening)
 }
 func compute(_ pipeline: MTLComputePipelineState, _ textures: [MTLTexture], _ width: Int, _ height: Int, _ buffer: MTLCommandBuffer, _ numbers: (MTLComputeCommandEncoder) -> Void = { _ in }) {
     guard let encoder = buffer.makeComputeCommandEncoder() else { fail("The GPU stopped.") }
@@ -570,7 +688,7 @@ func draw(_ picture: Picture, _ v: [Float], _ flight: [Float], over next: MTLTex
         if v[20] < 1 {
             drawing.setRenderPipelineState(grainPipeline)
             drawing.setVertexTexture(picture.layers[2], index: 0); drawing.setVertexTexture(picture.layers[5], index: 1)
-            drawing.setVertexBytes(v, length: 112, index: 0)
+            drawing.setVertexBytes(v, length: 128, index: 0)
             drawing.drawPrimitives(type: .point, vertexStart: 0, vertexCount: picture.grainCount)
         }
         drawing.endEncoding()
@@ -582,7 +700,7 @@ func draw(_ picture: Picture, _ v: [Float], _ flight: [Float], over next: MTLTex
         pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
         pass.colorAttachments[0].storeAction = .store
         guard let drawing = buffer.makeRenderCommandEncoder(descriptor: pass) else { fail("The GPU stopped.") }
-        drawing.setVertexBytes(v, length: 112, index: 0)
+        drawing.setVertexBytes(v, length: 128, index: 0)
         drawing.setVertexBytes([Float(picture.width), Float(picture.height)], length: 8, index: 1)
         drawing.setRenderPipelineState(ribbonPipeline)
         drawing.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 320, instanceCount: 5)  // STEPS x 2, STRANDS.
@@ -590,8 +708,31 @@ func draw(_ picture: Picture, _ v: [Float], _ flight: [Float], over next: MTLTex
         drawing.drawPrimitives(type: .point, vertexStart: 0, vertexCount: 260, instanceCount: 5)  // SPARKS.
         drawing.endEncoding()
     }
+    if v[28] > 0 {
+        guard let evening = picture.evening else { fail("The night is missing.") }
+        for (at, onto) in [evening.far, evening.near].enumerated() {
+            let pass = MTLRenderPassDescriptor()
+            pass.colorAttachments[0].texture = onto
+            pass.colorAttachments[0].loadAction = .clear
+            pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+            pass.colorAttachments[0].storeAction = .store
+            guard let drawing = buffer.makeRenderCommandEncoder(descriptor: pass) else { fail("The GPU stopped.") }
+            if evening.count > 0 {
+                drawing.setRenderPipelineState(lampPipeline)
+                drawing.setVertexBytes(v, length: 128, index: 0)
+                drawing.setVertexBytes([Float(picture.width), Float(picture.height)], length: 8, index: 1)
+                drawing.setVertexBuffer(evening.lamps, offset: 0, index: 2)
+                drawing.setVertexBytes(flight, length: 64, index: 3); drawing.setVertexBytes([Float(at)], length: 4, index: 4)
+                drawing.drawPrimitives(type: .point, vertexStart: 0, vertexCount: evening.count)
+            }
+            drawing.endEncoding()
+        }
+    }
     if v[26] > 1.5 && picture.edges.outside == nil { measure(picture, Array(v[22..<26]), buffer) }
-    compute(pipeline, picture.layers + [picture.out, picture.grains, next, picture.trails, picture.edges.outside ?? nothing, picture.edges.inside ?? nothing], picture.width, picture.height, buffer) { $0.setBytes(v, length: 112, index: 0); $0.setBytes(flight, length: 64, index: 1) }
+    compute(pipeline, picture.layers + [picture.out, picture.grains, next, picture.trails, picture.edges.outside ?? nothing, picture.edges.inside ?? nothing, picture.evening?.sky ?? nothing, picture.evening?.far ?? nothing, picture.evening?.near ?? nothing], picture.width, picture.height, buffer) {
+        $0.setBytes(v, length: 128, index: 0); $0.setBytes(flight, length: 64, index: 1)
+        if let evening = picture.evening { $0.setBuffer(evening.facts, offset: 0, index: 2); $0.setBuffer(evening.lamps, offset: 0, index: 3) } else { $0.setBytes(still, length: 64, index: 2); $0.setBytes(still, length: 64, index: 3) }
+    }
 }
 let nothing = texture(.rgba8Unorm, .shaderRead, .shared, 1, 1)
 let out = texture(.rgba8Unorm, [.shaderRead, .shaderWrite])
@@ -605,7 +746,7 @@ if arguments.count == 7 {
 let still = [Float](repeating: 0, count: 16)
 let input = FileHandle.standardInput, output = FileHandle.standardOutput
 var pixels = Data(count: width * height * 4)
-let record = second == nil ? 112 : 304
+let record = second == nil ? 128 : 336
 
 while let head = try? input.read(upToCount: record), head.count == record {
     autoreleasepool {
@@ -613,14 +754,14 @@ while let head = try? input.read(upToCount: record), head.count == record {
         _ = v.withUnsafeMutableBytes { head.copyBytes(to: $0) }
         guard let buffer = queue.makeCommandBuffer() else { fail("The GPU stopped.") }
         var given = true
-        if let second = second, let sum = sum, v[56] > 0.5 {
-            draw(second, Array(v[28..<56]), still, over: nothing, buffer)
-            draw(first, Array(v[0..<28]), Array(v[56..<72]), over: second.out, buffer)
-            compute(gatherPipeline, [out, sum], width, height, buffer) { $0.setBytes([v[72], v[73]], length: 8, index: 0) }
-            given = v[74] > 0.5
+        if let second = second, let sum = sum, v[64] > 0.5 {
+            draw(second, Array(v[32..<64]), still, over: nothing, buffer)
+            draw(first, Array(v[0..<32]), Array(v[64..<80]), over: second.out, buffer)
+            compute(gatherPipeline, [out, sum], width, height, buffer) { $0.setBytes([v[80], v[81]], length: 8, index: 0) }
+            given = v[82] > 0.5
             if given { compute(givenPipeline, [sum, out], width, height, buffer) }
         } else {
-            draw(first, Array(v[0..<28]), still, over: nothing, buffer)
+            draw(first, Array(v[0..<32]), still, over: nothing, buffer)
         }
         buffer.commit(); buffer.waitUntilCompleted()
         if buffer.error != nil { fail("The GPU stopped: \(buffer.error!)") }

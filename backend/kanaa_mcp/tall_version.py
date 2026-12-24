@@ -717,7 +717,7 @@ def make(api, timeline: dict, say: Callable[[str, int], None] = lambda phase, pe
         if living.version_of(Path(video['absolute_path']), Path(photo['absolute_path']), seconds, old['fps'], choice) in (None, living.LAYERS):
             return None
         try:
-            made = api.post(f"/photos/{photo['id']}/living", {'seconds': round(max(seconds, clip['out']), 2), 'fps': old['fps'], 'clean_only': True, **dict(zip(('move', 'strength', 'dust', 'mist', 'weather', 'weather_amount', 'to_dust'), choice)), 'energy': choice[8]})
+            made = api.post(f"/photos/{photo['id']}/living", {'seconds': round(max(seconds, clip['out']), 2), 'fps': old['fps'], 'clean_only': True, **dict(zip(('move', 'strength', 'dust', 'mist', 'weather', 'weather_amount', 'to_dust'), choice)), 'energy': choice[8], 'day': choice[9]})
             return finished(made, 'output_photo_id'), True
         except Exception as problem:  # noqa: BLE001
             return (int(photo['id']), False) if living.ROUGH in str(problem) else None  # Anything else: the one it has is still good.
@@ -765,9 +765,9 @@ def make(api, timeline: dict, say: Callable[[str, int], None] = lambda phase, pe
         timeline = {**timeline, 'layers': [layer for layer in ({**layer, 'items': [item for item in layer['items'] if not item.get('title_sequence')]} if layer['kind'] == 'video' else layer for layer in timeline['layers'])
                                            if layer['items'] or layer['id'] != 'credits-sequence']}
     tall, done = turn(timeline, size_of=size_of, people_in=clear_words.finder(api), remake=remake, intro=intro, effect=effect, drawn=drawn, card=cards.__contains__, credits=credits, refly=refly, say=say)
-    # A memory gallery was framed for a wide video too: the same photos again, hung for a tall one.
+    # A memory gallery or a storybook was framed for a wide video too: the same photos again, for a tall one.
     for clip in [item for layer in tall['layers'] if layer['kind'] == 'video' for item in layer['items'] if item.get('gallery')]:
-        say('Making the memory gallery tall', 94)
+        say('Making the photos tall', 94)
         try:
             made = api.post('/memory-gallery', {**clip['gallery'], 'format': tall['format'], 'seconds': round(float(media(clip['media_id'])['duration']), 2)})
             clip.update({'media_id': made['media_id'] if made.get('media_id') else finished(made, 'media_id'), 'transform': {'x': .5, 'y': .5, 'scale': 1, 'opacity': 1, 'rotation': 0}, 'crop': None})

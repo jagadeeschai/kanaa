@@ -196,6 +196,7 @@ class LivingShot(Strict):
     weather_amount: float = Field(default=0, ge=0, le=1)
     to_dust: Literal['none', 'away', 'away-gold', 'form', 'form-gold'] = 'none'  # The people turn to dust, or form out of it.
     energy: Literal['none', 'ribbons-gold', 'ribbons-blue', 'ribbons-rose', 'ribbons-fire', 'energy-gold', 'energy-blue', 'energy-rose', 'energy-fire'] = 'none'  # Light trails circling the people, or energy along their outline.
+    day: Literal['none', 'to-night', 'night', 'to-day'] = 'none'  # Evening falls over the picture, it is night, or morning comes.
 
 
 class Flight(Strict):
@@ -229,10 +230,12 @@ class SequenceLink(Strict):
 
 
 class GalleryLink(Strict):
-    """A clip that is a memory gallery (memory_gallery_service.py): its photos in order and its words, so it can be made again."""
+    """A clip that is a memory gallery (memory_gallery_service.py) or a storybook (storybook_service.py; its styles are
+    classic, wedding and playful): its photos in order, their captions and its words, so it can be made again."""
     photos: List[int] = Field(min_length=3, max_length=20)
     words: str = Field(default='', max_length=80)
-    style: Literal['lamps', 'moon', 'rose'] = 'lamps'
+    style: Literal['lamps', 'moon', 'rose', 'classic', 'wedding', 'playful'] = 'lamps'
+    captions: List[Annotated[str, Field(max_length=40)]] = Field(default_factory=list, max_length=20)  # Handwritten under each photo, '' for none.
 
 
 class SkyLink(Strict):

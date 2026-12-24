@@ -137,6 +137,9 @@
 .ez-shot{grid-area:1/1;width:100%;height:100%;background:center/cover}.ez-tile-picture:has(>.ez-shot){background-position:center;background-size:cover}
 .ez-slider{display:block;width:100%;height:28px;margin:0;accent-color:var(--accent)}
 /* Weather, over the picture (AirPicture.tsx). */
+.ez-tiles.ez-pairs{grid-template-columns:1fr 1fr}.ez-dark{grid-area:1/1;width:100%;height:100%;background:radial-gradient(circle at 78% 20%,#fff7dc 0 3.2%,#fff7dc33 4% 9%,#0000 16%),radial-gradient(circle at 14% 80%,#ffc46a 0 1.6%,#ff9d3f66 3%,#0000 9%),radial-gradient(circle at 40% 88%,#ffc46a 0 1.6%,#ff9d3f66 3%,#0000 9%),radial-gradient(circle at 84% 84%,#ffc46a 0 1.6%,#ff9d3f66 3%,#0000 9%),linear-gradient(#0a1644c9,#1b2350a8)}
+.ez-dark-to-night{mask-image:linear-gradient(90deg,#0000 18%,#000 72%)}.ez-dark-to-day{mask-image:linear-gradient(270deg,#0000 18%,#000 72%)}
+.ez-tile:is(:hover,:focus-visible) :is(.ez-dark-to-night,.ez-dark-to-day){mask-image:none;animation:ez-dusk 3s ease-in-out both}.ez-tile:is(:hover,:focus-visible) .ez-dark-to-day{animation-direction:reverse}@keyframes ez-dusk{0%,12%{opacity:0}80%,to{opacity:1}}
 .ez-air{grid-area:1/1;width:100%;height:100%;min-height:0}.ez-much{margin-top:10px}
 .ez-air-rain{background:#34445a4d}.ez-air-mist{background:linear-gradient(#fff0 15%,#dfe7efb8 58%,#fff3)}.ez-air-fireflies{background:#0a143a59}.ez-air-fireflies path{filter:drop-shadow(0 0 1.4px #ffe45e)}
 .ez-tile:is(:hover,:focus-visible) .ez-air:is(.ez-air-rain,.ez-air-snow,.ez-air-petals,.ez-air-leaves) g{animation:ez-fall 5s linear infinite}.ez-tile:is(:hover,:focus-visible) .ez-air-rain g{animation-duration:.7s}@keyframes ez-fall{to{transform:translateY(60px)}}
