@@ -132,7 +132,7 @@ export function weatherIn(clip: Clip): { id: WeatherId | 'none'; much: HowMuch }
   return { id, much };
 }
 /** The picture's camera and everything in it now, as a choice to add to. A zoom of its own gives way to a real camera move much like it. */
-const asItIs = (clip: Clip): LivingChoice => (clip.living ? livingChoice(clip) : { move: moveOf(clip) === null ? 'push-in' : 'still', strength: CALM, dust: 0, mist: 0 });
+export const asItIs = (clip: Clip): LivingChoice => (clip.living ? livingChoice(clip) : { move: moveOf(clip) === null ? 'push-in' : 'still', strength: CALM, dust: 0, mist: 0 });
 /** The people staying, blowing away or forming out of dust. Null: it only has to be put back as the plain photo. */
 export function peopleChoice(clip: Clip, people: People, gold: boolean): LivingChoice | null {
   const choice = withPeople(asItIs(clip), people, gold);
@@ -165,7 +165,7 @@ export const weatherPictures = (timeline: Timeline, isPicture: (mediaId: number)
 export const movingSeconds = (clip: Clip) => Math.round(Math.min(60, clipLength(clip) + HANDLE * 2) * 100) / 100;
 
 /** The still framing without any zoom of its own: the camera's move takes its place. */
-function resting(clip: Clip): Clip['transform'] {
+export function resting(clip: Clip): Clip['transform'] {
   const { x: _x, y: _y, scale: _s, rotation: _r, ...rest } = clip.transform.keyframes ?? {};
   return { ...clip.transform, keyframes: Object.keys(rest).length ? rest : undefined };
 }
@@ -177,7 +177,7 @@ export function stopMoving(timeline: Timeline, id: string, newId: () => string):
 }
 
 /** The middle of a made camera move, over `length` seconds; more slowly when the video is shorter than that. */
-function centred(length: number, made: number): Pick<Clip, 'in' | 'out' | 'speed'> {
+export function centred(length: number, made: number): Pick<Clip, 'in' | 'out' | 'speed'> {
   const speed = length > made ? Math.floor((made / length) * 10000) / 10000 : 1;
   const start = Math.max(0, round((made - length * speed) / 2));
   return { in: start, out: round(start + length * speed), speed };

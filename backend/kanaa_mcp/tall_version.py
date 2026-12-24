@@ -391,12 +391,13 @@ def turn_card(timeline: dict, main: dict, clip: dict, words: list[dict], size: S
 def turn(timeline: dict, *, size_of: Callable[[int], Size | None], people_in: Callable[[int, float], dict | None], remake: Callable[[dict], 'tuple[int, bool] | None'] = lambda clip: None,
          intro: Callable[[dict], int | None] = lambda clip: None, effect: Callable[[int], 'tuple[str, int] | None'] = lambda media_id: None,
          drawn: Callable[[int, bool], 'tuple[float, float, float, float] | None'] = lambda media_id, film: None, card: Callable[[int], bool] = lambda media_id: False,
-         credits: Callable[[dict, dict], dict] = lambda timeline, old: timeline, measure=clear_words.ink, say: Callable[[str, int], None] = lambda phase, percent: None) -> tuple[dict, dict]:
+         credits: Callable[[dict, dict], dict] = lambda timeline, old: timeline, refly: Callable[[dict], int | None] = lambda clip: None, measure=clear_words.ink, say: Callable[[str, int], None] = lambda phase, percent: None) -> tuple[dict, dict]:
     """(the tall timeline, what was done). `timeline` itself is not touched.
     remake(clip): a living picture made by an older Kanaa again -> (media id, True), or (photo, False) to keep a plain zoom.
     intro(clip): the same intro made tall; effect(media id): a light's name and the same light made tall.
     drawn(media id, film): the part of a see-through picture (film: of a dark film) that has anything in it. card(media id):
-    whether it is a signature card with its words typed over it. credits(timeline, the old format) sets the credits."""
+    whether it is a signature card with its words typed over it. credits(timeline, the old format) sets the credits.
+    refly(clip): a living picture made again with the flight its link now asks for -> media id, or None."""
     from app.services.timeline_schema import Timeline
     problem = why_not(timeline)
     if problem:
@@ -525,7 +526,38 @@ def turn(timeline: dict, *, size_of: Callable[[int], Size | None], people_in: Ca
         style, sizes = layer.get('style') or {}, [item['size'] for item in layer['items'] if item['id'] in lyric_ids]
         if sizes and style.get('size'):  # The layer's own size, which new lines take.
             style['size'] = max(set(sizes), key=sizes.count)
+    fly_again(timeline, size, refly)
     return Timeline.model_validate(timeline).model_dump(by_alias=True, mode='json'), done
+
+
+def fly_again(timeline: dict, size: Callable[[int], Size | None], refly: Callable[[dict], int | None]) -> None:
+    """The camera flying on into the next picture (fly_through.py) is drawn for how both are framed, so it is made again."""
+    from app.services import fly_through
+    items, frame = main_layer(timeline)['items'], (timeline['format']['width'], timeline['format']['height'])
+
+    def lies(clip: dict, end: bool) -> dict:
+        keys = clip['transform'].get('keyframes') or {}
+        return {key: keys[key][-1 if end else 0]['v'] if keys.get(key) else clip['transform'].get(key, 1 if key == 'scale' else 0.5) for key in ('x', 'y', 'scale')}
+    for clip, following in zip(items, [*items[1:], None]):
+        fly = (clip.get('living') or {}).get('fly')
+        if not fly:
+            continue
+        sizes = following and following.get('living') and (size(clip['media_id']), size(following['media_id']))
+        if sizes and all(sizes):
+            clip['living']['fly'] = {**fly, **fly_through.framed(lies(clip, True), lies(following, False), frame, sizes)}
+        else:  # The next picture is no longer one it can fly into.
+            clip['living']['fly'] = None
+        made = refly(clip)
+        if made is None:
+            clip['living']['fly'] = fly  # As it was: a small jump at the cut, and the editor puts it right.
+            continue
+        was = clip['media_id']
+        for layer in timeline['layers']:
+            for item in layer['items'] if layer['kind'] == 'video' else []:
+                if item['media_id'] == was and clip['start'] - 1e-3 <= item['start'] < clip['start'] + length_of(clip):
+                    item['media_id'] = made
+                    if item is not clip and item.get('living'):
+                        item['living'] = deepcopy(clip['living'])
 
 
 def same_shape(item: dict, size: Size, clip: dict, under: Size) -> bool:
@@ -688,6 +720,15 @@ def make(api, timeline: dict, say: Callable[[str, int], None] = lambda phase, pe
         except Exception as problem:  # noqa: BLE001
             return (int(photo['id']), False) if living.ROUGH in str(problem) else None  # Anything else: the one it has is still good.
 
+    def refly(clip: dict) -> int | None:
+        link, video = clip['living'], media(clip['media_id'])
+        if not video or not video.get('duration'):
+            return None
+        try:
+            return finished(api.post(f"/photos/{link['original_media_id']}/living", {**{key: value for key, value in link.items() if key != 'original_media_id'}, 'seconds': round(float(video['duration']), 2), 'fps': old['fps']}), 'output_photo_id')
+        except Exception:  # noqa: BLE001 - the flight it has is still a flight.
+            return None
+
     def intro(clip: dict) -> int | None:
         name = Path((media(clip['media_id']) or {}).get('absolute_path') or '').name
         pictures = {item['media_id'] for layer in timeline['layers'] if layer['kind'] == 'video' for item in layer['items'] if 'logo' in item['id']}
@@ -716,7 +757,7 @@ def make(api, timeline: dict, say: Callable[[str, int], None] = lambda phase, pe
         if not any(layer['id'].startswith('credits-') for layer in turned['layers']):
             return turned
         return film_credits.place(turned, {}, kind='tall', focus=film_credits.opening_focus(api, turned), **{'from': was})['timeline']
-    return turn(timeline, size_of=size_of, people_in=clear_words.finder(api), remake=remake, intro=intro, effect=effect, drawn=drawn, card=cards.__contains__, credits=credits, say=say)
+    return turn(timeline, size_of=size_of, people_in=clear_words.finder(api), remake=remake, intro=intro, effect=effect, drawn=drawn, card=cards.__contains__, credits=credits, refly=refly, say=say)
 
 
 def create(api, project_id: int, timeline: dict | None = None, say: Callable[[str, int], None] = lambda phase, percent: None) -> dict:

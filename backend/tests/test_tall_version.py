@@ -106,6 +106,20 @@ class Pictures(unittest.TestCase):
         self.assertEqual(by_id(made, 'front-2')['transform'], plain['transform'])
 
 
+    def test_a_flight_into_the_next_picture_is_made_again_for_how_both_now_lie(self):
+        shot = {'move': 'push-in', 'strength': 1, 'dust': 0, 'mist': 0}
+        fly = {'next': {'original_media_id': 8, **shot}, 'length': 11.2, 'at': 10, 'begin': 0, 'lasts': 2, 'place': [1, 0, 0], 'view': [0, 0, 1, 1]}
+        wide = film([clip('lyric-scene-1', 2, living={'original_media_id': 1, **shot, 'fly': fly}), clip('lyric-scene-2', 4, 10, living={'original_media_id': 8, **shot})], None,
+                    {'id': 'front', 'kind': 'video', 'items': [clip('front-1', 2, cutout='remove')]})
+        asked = []
+        made, _ = turn(wide, refly=lambda item: asked.append(item['living']['fly']) or 6)
+        self.assertEqual([by_id(made, name)['media_id'] for name in ('lyric-scene-1', 'front-1', 'lyric-scene-2')], [6, 6, 4])
+        view = asked[0]['view']
+        self.assertLess(view[2] - view[0], 0.5, 'a tall frame shows a slice of the picture')
+        self.assertEqual((view[1], view[3]), (0, 1))
+        self.assertEqual(turn(wide)[0]['layers'][0]['items'][0]['living']['fly']['view'], [0, 0, 1, 1], 'what could not be made again stays')
+
+
 class Over(unittest.TestCase):
     def test_a_copy_and_a_light_made_for_the_picture_stay_exactly_on_it(self):
         move = {'x': 0.47, 'y': 0.48, 'scale': 1.3}

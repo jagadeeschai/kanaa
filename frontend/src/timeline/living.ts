@@ -23,8 +23,8 @@ export const LIVING_SECONDS: [number, number] = [1, 60];
 export const livingChoice = (clip: Clip): LivingChoice => (clip.living ? { move: clip.living.move, strength: clip.living.strength, dust: clip.living.dust, mist: clip.living.mist, ...extrasOf(clip.living) } : LIVING_START);
 /** The weather as it is asked for; nothing at all when there is none, so a picture without any is the same as before there was weather. */
 export const weatherOf = (link: Partial<LivingLink> | null | undefined): Pick<LivingLink, 'weather' | 'weather_amount'> => (link?.weather && link.weather !== 'none' && (link.weather_amount ?? 0) > 0 ? { weather: link.weather, weather_amount: link.weather_amount } : {});
-/** Weather and dust: all that lies in the picture besides its camera, dust in the air and mist. */
-export const extrasOf = (link: Partial<LivingLink> | null | undefined): Pick<LivingLink, 'weather' | 'weather_amount' | 'to_dust'> => ({ ...weatherOf(link), ...(link?.to_dust && link.to_dust !== 'none' ? { to_dust: link.to_dust } : {}) });
+/** Weather, dust and the flight on into the next picture: all there is besides its camera, dust in the air and mist. */
+export const extrasOf = (link: Partial<LivingLink> | null | undefined): Pick<LivingLink, 'weather' | 'weather_amount' | 'to_dust' | 'fly'> => ({ ...weatherOf(link), ...(link?.to_dust && link.to_dust !== 'none' ? { to_dust: link.to_dust } : {}), ...(link?.fly ? { fly: link.fly } : {}) });
 
 export type People = 'stay' | 'away' | 'form';
 export const PEOPLE: { id: People; label: string }[] = [{ id: 'stay', label: 'Stay' }, { id: 'away', label: 'Blow away' }, { id: 'form', label: 'Appear' }];

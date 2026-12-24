@@ -341,7 +341,7 @@ class Recipe(unittest.TestCase):
                 conn.__enter__.return_value.execute.return_value = [(json.dumps(recipe),) for recipe in recipes]
                 with mock.patch('app.db.database.get_connection', return_value=conn), mock.patch('app.services.media_service.get_media', return_value={'absolute_path': str(photo)}):
                     return living.recipe_of(video, 5.3667, 30)
-            self.assertEqual(found(link('rise'), link('push-in')), {'picture': photo, 'move': 'push-in', 'strength': 1.3, 'to_dust': 'none', 'version': living.LAYERS})
+            self.assertEqual(found(link('rise'), link('push-in')), {'picture': photo, 'move': 'push-in', 'strength': 1.3, 'to_dust': 'none', 'fly': '', 'version': living.LAYERS})
             rainy = link('push-in')
             rainy['layers'][0]['items'][0]['living'].update(weather='rain', weather_amount=0.6)
             self.assertIsNone(found(rainy), 'the same move in the rain is another video')

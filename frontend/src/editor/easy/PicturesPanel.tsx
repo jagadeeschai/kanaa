@@ -13,7 +13,9 @@ import { Inspector, type InspectorBindings } from '../inspectors/ClipInspector';
 import { dropLiving, orderLiving, useMaking } from '../living';
 import { clipLength, mainLayer, type Clip, type SourceFacts, type Timeline } from '../../timeline/model';
 import { livingSource, PEOPLE, peopleOf, type LivingChoice, type People } from '../../timeline/living';
-import { allPictures, arrivalOf, ARRIVALS, arrives, arrivingPictures, changePicture, COLOUR_LOOKS, colourOf, hasAir, isOnMain, moveChoice, moveOf, MOVES, movingSeconds, peopleChoice, setArrival, setColour, setStay, setWeather, stayOf, stopMoving, weatherIn, weatherPictures, WEATHERS, type HowMuch, type Move, type WeatherId } from '../../timeline/simple-pictures';
+import { type Arrival, allPictures, arrivalOf, ARRIVALS, arrives, arrivingPictures, changePicture, COLOUR_LOOKS, colourOf, hasAir, isOnMain, moveChoice, moveOf, MOVES, movingSeconds, peopleChoice, setArrival, setColour, setStay, setWeather, stayOf, stopMoving, weatherIn, weatherPictures, WEATHERS, type HowMuch, type Move, type WeatherId } from '../../timeline/simple-pictures';
+import { beforeIt, canFlyInto, flownInto } from '../../timeline/flights';
+import { orderFlights, stopFlights, useFlights } from '../flights';
 import { markMine } from '../../timeline/simple-feel';
 import { makeFeelMoves, stopFeelMoves, useFeelMoves } from './feel-moves';
 import { t } from '../../i18n';
@@ -84,6 +86,16 @@ function SimplePicture({ clip, onMore }: { clip: Clip; onMore: () => void }) {
     pause(); order(clip, source, moveChoice(clip, id), true); setProblem(null);
   };
 
+  const isPhoto = (id: number) => mediaById?.get(id)?.media_type === 'image';
+  const arriving = all ? arrivingPictures(timeline).map((item) => item.id) : [clip.id], reachable = canFlyInto(timeline, arriving, isPhoto);
+  const arrive = (id: Arrival, seconds: number) => {
+    const flown = arriving.filter((each) => flownInto(timeline, each)), next = markMine(setArrival(timeline, arriving, id), arriving, 'mine:transition_in', !all);
+    stopFlights();
+    apply(next, all ? ez('All {count} pictures changed.', { count: arriving.length }) : ez('Only this picture changed.'), canArrive ? [Math.max(0, clip.start - seconds / 2 - 0.6), clip.start + seconds / 2 + 0.6] : undefined);
+    if (flown.length) orderFlights(next, new Map(flown.map((each) => [beforeIt(next, each)!.id, false])));
+  };
+  const fly = () => { pause(); setProblem(null); setSaid(null); orderFlights(timeline, new Map(reachable.map((each) => [beforeIt(timeline, each)!.id, true])), !all); };
+
   const people = (who: People, gold: boolean) => {
     const choice = peopleChoice(clip, who, gold);
     setAsked('people'); setProblem(null);
@@ -110,7 +122,8 @@ function SimplePicture({ clip, onMore }: { clip: Clip; onMore: () => void }) {
   const moving = making && 'progress' in making ? making : null;
   const outside = weatherIn(clip), everywhere = makingAll?.why === 'weather' ? makingAll : null, busy = all && Boolean(makingAll && 'done' in makingAll);
   const { people: who, gold } = peopleOf(clip.living);
-  const arrival = arrivalOf(clip), colour = colourOf(clip), now = moveOf(clip);
+  const flights = useFlights(), flying = flights && 'done' in flights ? flights : null;
+  const arrival = flownInto(timeline, clip.id) ? 'fly' : arrivalOf(clip), colour = colourOf(clip), now = moveOf(clip);
   const stay = stayOf(timeline, clip.id, facts);
 
   const progress = <>{moving && <p className="ez-making" role="status"><LoaderCircle className="spin" size={14}/>{ez(asked === 'weather' ? 'Laying it in the picture… {percent}%' : asked === 'people' ? 'Turning them to dust… {percent}%' : 'Making the camera move… {percent}%', { percent: Math.round(moving.progress) })}</p>}
@@ -149,9 +162,15 @@ function SimplePicture({ clip, onMore }: { clip: Clip; onMore: () => void }) {
       {everywhere && 'finished' in everywhere && <p className={everywhere.problem ? 'ez-problem' : 'ez-note'} role="status">{ez('All {count} pictures changed.', { count: everywhere.finished })}{everywhere.problem && ` ${t('Some could not be made:')} ${t(everywhere.problem)}`}</p>}
     </Part>}
     {(canArrive || all) && <Part title={all ? 'How they arrive' : 'How it arrives'} now={arrival ? null : 'Its own way'}>
-      <div className="ez-tiles">{ARRIVALS.map(({ id, label, seconds }) => <button key={id} className={`ez-tile${arrival === id ? ' on' : ''}`} aria-pressed={arrival === id}
-        onClick={() => { const ids = all ? arrivingPictures(timeline).map((item) => item.id) : [clip.id]; apply(markMine(setArrival(timeline, ids, id), ids, 'mine:transition_in', !all), all ? ez('All {count} pictures changed.', { count: ids.length }) : ez('Only this picture changed.'), canArrive ? [Math.max(0, clip.start - seconds / 2 - 0.6), clip.start + seconds / 2 + 0.6] : undefined); }}>
-        <span className="ez-tile-picture" style={{ backgroundImage: `url("${before ?? thumb}")` } as CSSProperties}><i className={`ez-shot ez-arrive-${id}`} style={{ backgroundImage: `url("${thumb}")` }}/></span><span>{ez(label)}</span></button>)}</div>
+      <div className="ez-tiles">{ARRIVALS.map(({ id, label, seconds }) => <button key={id} className={`ez-tile${arrival === id ? ' on' : ''}`} aria-pressed={arrival === id} onClick={() => arrive(id, seconds)}>
+        <span className="ez-tile-picture" style={{ backgroundImage: `url("${before ?? thumb}")` } as CSSProperties}><i className={`ez-shot ez-arrive-${id}`} style={{ backgroundImage: `url("${thumb}")` }}/></span><span>{ez(label)}</span></button>)}
+        {reachable.length > 0 && <button className={`ez-tile${arrival === 'fly' ? ' on' : ''}`} aria-pressed={arrival === 'fly'} disabled={Boolean(flying && !flying.quiet)} onClick={fly}>
+          <span className="ez-tile-picture ez-fly" style={{ backgroundImage: `url("${thumb}")` } as CSSProperties}><i className="ez-shot ez-arrive-fly" style={{ backgroundImage: `url("${before ?? thumb}")` }}/></span><span>{ez('Fly in')}</span></button>}</div>
+      {flying && !flying.quiet && <div className="ez-offer" role="status">
+        <p className="ez-making"><LoaderCircle className="spin" size={14}/>{ez(flying.total > 1 ? 'Flying through the pictures: {done} of {total}' : 'Making the flight… {percent}%', { done: flying.done + 1, total: flying.total, percent: Math.round(flying.part) })}</p>
+        <progress max={flying.total} value={flying.done + flying.part / 100}/><button className="ez-soft" onClick={stopFlights}>{ez('Stop')}</button></div>}
+      {flights && 'finished' in flights && flights.problem && <p className="ez-problem" role="alert">{t(flights.problem)}</p>}
+      {arrival === 'fly' && !flying && !all && <p className="ez-note">{ez('The camera flies through the picture before, into this one.')}</p>}
     </Part>}
     <Part title="Colour">
       <div className="ez-tiles">{COLOUR_LOOKS.map(({ id, label }) => <button key={id} className={`ez-tile${colour === id ? ' on' : ''}`} aria-pressed={colour === id}

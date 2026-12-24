@@ -7,6 +7,7 @@ import type { TransitionKind } from './animation.ts';
 import { livingSource, extrasOf, type LivingChoice } from './living.ts';
 import { clipLength, mainLayer, textLayers, updateClip, type Clip, type LivingMove, type TextItem, type Timeline } from './model.ts';
 import { arrivingPictures, movingSeconds, startMoving } from './simple-pictures.ts';
+import { flownInto } from './flights.ts';
 import { allLyrics, entranceOf, setEntrance, type Entrance } from './simple-words.ts';
 
 export type FeelId = 'calm' | 'romantic' | 'grand' | 'lively';
@@ -53,7 +54,7 @@ export function applyFeel(timeline: Timeline, id: FeelId): { timeline: Timeline;
   const oddWords = few(words, (text) => (had ? entranceOf(text) !== had.words : (text.own ?? []).includes('enter')));
   const oddPictures = had ? few(pictures, (clip) => !sameArrival(clip.transition_in, had.scene) && !sameArrival(clip.transition_in, had.shot)) : [];
   const keptWords = words.filter((text) => isMine(text, 'mine:enter') || oddWords.includes(text));
-  const keptPictures = pictures.filter((clip) => isMine(clip, 'mine:transition_in') || oddPictures.includes(clip));
+  const keptPictures = pictures.filter((clip) => isMine(clip, 'mine:transition_in') || oddPictures.includes(clip) || flownInto(timeline, clip.id));
   let next = setEntrance(timeline, words.filter((text) => !keptWords.includes(text)).map((text) => text.id), feel.words);
   next = markMine(next, keptWords.map((text) => text.id), 'mine:enter', true);
   next = markMine(next, keptPictures.map((clip) => clip.id), 'mine:transition_in', true);

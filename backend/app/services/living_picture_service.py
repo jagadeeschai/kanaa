@@ -424,9 +424,9 @@ def people_box(folder: Path) -> tuple[float, float, float, float]:
 
 
 def frames(move: dict, count: int, fps: float, facts: dict, strength: float = 1.0, dust: float = 0.0, mist: float = 0.0, seed: float = 1.0, far: float = FAR,
-           people_only: bool = False, weather: str = 'none', amount: float = 0.0, to_dust: str = 'none') -> bytes:
+           people_only: bool = False, weather: str = 'none', amount: float = 0.0, to_dust: str = 'none', ends: float | None = None) -> bytes:
     """The camera at every frame, as living_render reads it (its Frame): starts and stops gently, and zoomed in just
-    enough that no edge of the picture ever shows."""
+    enough that no edge of the picture ever shows. `ends`: when people blowing away must be gone, if before the end."""
     width, height = facts['width'], facts['height']
     across, up, zoom = (move.get(key, 0.0) * strength for key in ('across', 'up', 'zoom'))
     pivot = facts['pivot'] if move.get('orbit') else 0.0
@@ -441,7 +441,7 @@ def frames(move: dict, count: int, fps: float, facts: dict, strength: float = 1.
     box, gold = facts.get('box') or (0, 0, width, height), float(to_dust.endswith('gold'))
     out = []
     for index in range(count):
-        gone = dusted(to_dust, index / fps, count / fps)
+        gone = dusted(to_dust, index / fps, count / fps if ends is None or not to_dust.startswith('away') else min(count / fps, ends + DUST_REST))
         t = index / max(1, count - 1)
         eased = 0.75 * t * t * (3 - 2 * t) + 0.25 * t
         if move.get('back'):
@@ -453,14 +453,17 @@ def frames(move: dict, count: int, fps: float, facts: dict, strength: float = 1.
 
 
 def render(folder: Path, cameras: bytes, fps: float, target: Path | None, on_progress: Callable[[int], None] = lambda _: None,
-           should_cancel: Callable[[], bool] = lambda: False, mask: Path | None = None, marks: np.ndarray | None = None) -> None:
+           should_cancel: Callable[[], bool] = lambda: False, mask: Path | None = None, marks: np.ndarray | None = None,
+           onward: tuple[Path, np.ndarray | None] | None = None) -> None:
     """The move drawn on the GPU into `target`; `mask`, when given, gets what stands in front, moved with it.
-    With no `target`, only the mask is made. `marks` says which standing things count, instead of the picture's own."""
+    With no `target`, only the mask is made. `marks` says which standing things count, instead of the picture's own.
+    `onward`: the next picture's layers and its marks, when the camera flies on into it; `cameras` are then fly_through.records."""
     import cv2
-    from app.services import cutout_service
+    from app.services import cutout_service, fly_through
     from app.services.lens_service import hardware_encoder
     facts = json.loads((folder / 'facts.json').read_text())
-    width, height, total = facts['width'], facts['height'], len(cameras) // FRAME_BYTES
+    each = fly_through.RECORD if onward else FRAME_BYTES
+    width, height, total = facts['width'], facts['height'], len(cameras) // each
     tool, ffmpeg = helper(RENDERER), shutil.which('ffmpeg')
     place = target or mask
     assert place
@@ -477,13 +480,18 @@ def render(folder: Path, cameras: bytes, fps: float, target: Path | None, on_pro
     else:
         graph = f'[0:v]{convert}[picture]'
     with tempfile.TemporaryDirectory() as raw, tempfile.TemporaryFile() as problems:
-        for name in ('back', 'middle', 'front'):
-            pixels = cv2.cvtColor(cv2.imread(str(folder / f'{name}.png'), cv2.IMREAD_UNCHANGED), cv2.COLOR_BGRA2RGBA)
-            if name == 'back' and marks is not None:
-                pixels[..., 3] = marks
-            pixels.tofile(Path(raw) / f'{name}.rgba')
-            (cv2.imread(str(folder / f'{name}-near.png'), cv2.IMREAD_UNCHANGED).astype(np.float32) / 65535).tofile(Path(raw) / f'{name}.f32')
-        draw = subprocess.Popen([str(tool), str(width), str(height), raw], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=problems)
+        sources = []
+        for index, (source, wanted) in enumerate([(folder, marks), *([onward] if onward else [])]):
+            place, size = Path(raw) / str(index), json.loads((source / 'facts.json').read_text())
+            place.mkdir()
+            for name in ('back', 'middle', 'front'):
+                pixels = cv2.cvtColor(cv2.imread(str(source / f'{name}.png'), cv2.IMREAD_UNCHANGED), cv2.COLOR_BGRA2RGBA)
+                if name == 'back' and wanted is not None:
+                    pixels[..., 3] = wanted
+                pixels.tofile(place / f'{name}.rgba')
+                (cv2.imread(str(source / f'{name}-near.png'), cv2.IMREAD_UNCHANGED).astype(np.float32) / 65535).tofile(place / f'{name}.f32')
+            sources += [str(size['width']), str(size['height']), str(place)]
+        draw = subprocess.Popen([str(tool), *sources], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=problems)
         write = subprocess.Popen([ffmpeg, '-nostdin', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', f'{width}x{height}', '-r', f'{fps}', '-i', '-',
                                   '-filter_complex', graph, *picture], stdin=draw.stdout, stderr=problems)
         assert draw.stdin and draw.stdout
@@ -493,7 +501,7 @@ def render(folder: Path, cameras: bytes, fps: float, target: Path | None, on_pro
                 for index in range(total):
                     if should_cancel():
                         raise JobCancelled()
-                    draw.stdin.write(cameras[index * FRAME_BYTES:(index + 1) * FRAME_BYTES])
+                    draw.stdin.write(cameras[index * each:(index + 1) * each])
                     draw.stdin.flush()
                     on_progress(100 * (index + 1) // total)
                 draw.stdin.close()
@@ -522,20 +530,25 @@ def render(folder: Path, cameras: bytes, fps: float, target: Path | None, on_pro
 
 
 def target_path(picture: Path, seconds: float, fps: int, move: str, strength: float, dust: float, mist: float, weather: str = 'none', amount: float = 0.0,
-                to_dust: str = 'none', version: int = LAYERS) -> Path:
+                to_dust: str = 'none', fly: str = '', version: int = LAYERS) -> Path:
+    from app.services import fly_through
     from app.services.asset_service import content_key
     ident = [VERSION, version, content_key(picture), round(seconds, 2), fps, move, round(strength, 2), round(dust, 2), round(mist, 2)]
     if weather != 'none' and amount > 0:  # Left out otherwise, so videos made before there was weather keep their names.
         ident += [weather, round(amount, 2)]
     if to_dust != 'none':
         ident += ['dust', to_dust]
+    if fly:
+        ident += fly_through.named(fly_through.resolved(fly))
     return settings.data_dir / 'media' / f'living-{hashlib.sha256(json.dumps(ident).encode()).hexdigest()[:16]}.mp4'
 
 
 def choice_of(link: dict) -> tuple:
-    """A clip's `living` link as version_of and target_path take it: move, strength, dust, mist, weather, how much, to dust."""
+    """A clip's `living` link as version_of and target_path take it: move, strength, dust, mist, weather, how much, to dust,
+    and the flight on into the next picture as JSON ('' for none)."""
     return (str(link['move']), float(link.get('strength', 1)), float(link.get('dust', 0)), float(link.get('mist', 0)),
-            str(link.get('weather') or 'none'), float(link.get('weather_amount') or 0), str(link.get('to_dust') or 'none'))
+            str(link.get('weather') or 'none'), float(link.get('weather_amount') or 0), str(link.get('to_dust') or 'none'),
+            json.dumps(link['fly'], sort_keys=True) if link.get('fly') else '')
 
 
 def level_of(folder: Path) -> float:
@@ -568,10 +581,13 @@ def version_of(video: Path, picture: Path, seconds: float, fps: float, choice: t
     dust, mist, weather, how much, to dust): its file name is made from all of them. None when it is not."""
     if not picture.is_file():
         return None
-    for version in range(LAYERS, 1, -1):  # Videos made before the layers got better still play in people's projects.
-        for step in (0, -1, 1, -2, 2):  # The video's length is whole frames; what was asked for may be a little either side.
-            if target_path(picture, round(seconds + step / 100, 2), round(fps), *choice, version=version).name == video.name:
-                return version
+    try:
+        for version in range(LAYERS, 1, -1):  # Videos made before the layers got better still play in people's projects.
+            for step in (0, -1, 1, -2, 2):  # The video's length is whole frames; what was asked for may be a little either side.
+                if target_path(picture, round(seconds + step / 100, 2), round(fps), *choice, version=version).name == video.name:
+                    return version
+    except Exception:  # noqa: BLE001  It flew on into a picture that is no longer in Kanaa.
+        logger.info('The picture after %s is gone, so how it was made cannot be told.', video.name)
     return None
 
 
@@ -607,7 +623,7 @@ def recipe_of(video: Path, seconds: float, fps: float) -> dict | None:
             continue
         version = version_of(video, picture, seconds, fps, choice[1:])
         if version:
-            return {'picture': picture, 'move': choice[1], 'strength': choice[2], 'to_dust': choice[7], 'version': version}
+            return {'picture': picture, 'move': choice[1], 'strength': choice[2], 'to_dust': choice[7], 'fly': choice[8], 'version': version}
     return None
 
 
@@ -622,17 +638,37 @@ def person_mask(video: Path, seconds: float, fps: float, mask: Path, on_progress
     marks = figures(folder)
     if marks is not None and not marks.any():
         return False
-    facts = json.loads((folder / 'facts.json').read_text())
-    if recipe['to_dust'] != 'none':
-        facts['box'] = people_box(folder)
-    cameras = frames(MOVES[recipe['move']], max(2, round(seconds * fps)), fps, facts, recipe['strength'], people_only=marks is None, seed=seed_of(folder), to_dust=recipe['to_dust'])
-    render(folder, cameras, fps, None, on_progress, should_cancel, mask, marks)
+    cameras, onward = shot(folder, seconds, fps, recipe['move'], recipe['strength'], to_dust=recipe['to_dust'], fly=recipe['fly'], people_only=marks is None, for_mask=True)
+    render(folder, cameras, fps, None, on_progress, should_cancel, mask, marks, onward)
     return True
+
+
+def shot(folder: Path, seconds: float, fps: float, move: str, strength: float, dust: float = 0.0, mist: float = 0.0, weather: str = 'none', amount: float = 0.0,
+         to_dust: str = 'none', fly: str = '', people_only: bool = False, for_mask: bool = False) -> tuple[bytes, tuple[Path, np.ndarray | None] | None]:
+    """What render() draws: the camera at every frame, and the next picture's layers and marks when it flies on into that."""
+    from app.services import fly_through
+
+    def own(place: Path, length: float, people: bool, choice: tuple, ends: float | None = None) -> tuple[bytes, dict]:
+        which, much, specks, haze, falls, how_much, dusty = choice[:7]
+        facts = json.loads((place / 'facts.json').read_text())
+        if falls != 'none':
+            facts['level'] = level_of(place)
+        if dusty != 'none':
+            facts['box'] = people_box(place)
+        return frames(MOVES[which], max(2, round(length * fps)), fps, facts, much, specks, haze, seed_of(place), people_only=people, weather=falls, amount=how_much, to_dust=dusty, ends=ends), facts
+    onto = fly_through.resolved(fly) if fly else None
+    here, facts = own(folder, seconds, people_only, (move, strength, dust, mist, weather, amount, to_dust), onto and onto['at'] - onto['lasts'])
+    if not onto:
+        return here, None
+    onward = prepare(onto['picture'])
+    marks = figures(onward) if for_mask else None
+    theirs, _ = own(onward, onto['length'], for_mask and marks is None, onto['choice'])
+    return fly_through.records(here, theirs, FRAME_BYTES, onto, fps, facts, folder), (onward, marks)
 
 
 def make(picture: Path, seconds: float, fps: int = 30, move: str = 'orbit-right', strength: float = 1.0, dust: float = 0.0, mist: float = 0.0,
          on_progress: Callable[[int], None] = lambda _: None, should_cancel: Callable[[], bool] = lambda: False, clean_only: bool = False,
-         weather: str = 'none', amount: float = 0.0, to_dust: str = 'none') -> Path:
+         weather: str = 'none', amount: float = 0.0, to_dust: str = 'none', fly: str = '') -> Path:
     """The picture as a silent `seconds`-long shot. Made once for each set of choices. `clean_only`: refused when someone in
     it could not be cut out whole, for builds that make many at once and keep a plain zoom there instead."""
     if move not in MOVES:
@@ -641,7 +677,7 @@ def make(picture: Path, seconds: float, fps: int = 30, move: str = 'orbit-right'
         raise ValueError('Choose one of the kinds of weather.')
     if to_dust not in TO_DUST:
         raise ValueError('Choose how the people turn to dust.')
-    target = target_path(picture, seconds, fps, move, strength, dust, mist, weather, amount, to_dust)
+    target = target_path(picture, seconds, fps, move, strength, dust, mist, weather, amount, to_dust, fly)
     if target.is_file() and not clean_only:
         return target
     folder = prepare(picture, on_progress)
@@ -653,12 +689,7 @@ def make(picture: Path, seconds: float, fps: int = 30, move: str = 'orbit-right'
         raise ValueError(ROUGH)
     if target.is_file():
         return target
-    seed = seed_of(folder)
-    if weather != 'none':
-        facts['level'] = level_of(folder)
-    if to_dust != 'none':
-        facts['box'] = people_box(folder)
-    render(folder, frames(MOVES[move], max(2, round(seconds * fps)), fps, facts, strength, dust, mist, seed, weather=weather, amount=amount, to_dust=to_dust), fps, target,
-           lambda done: on_progress(60 + done * 39 // 100), should_cancel)
+    cameras, onward = shot(folder, seconds, fps, move, strength, dust, mist, weather, amount, to_dust, fly)
+    render(folder, cameras, fps, target, lambda done: on_progress(60 + done * 39 // 100), should_cancel, onward=onward)
     on_progress(100)
     return target

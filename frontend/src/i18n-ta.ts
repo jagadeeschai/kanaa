@@ -355,7 +355,7 @@ export const TAMIL: Record<string, string> = {
   'Pull out': 'வெளிநோக்கி', 'Drift': 'மிதவை', 'Drifting': 'மிதக்கும்', 'Flash': 'மின்னல்', 'Flashes': 'மின்னல்கள்',
   'Crossfade': 'குறுக்கு மங்கல்', 'Cross blur': 'குறுக்கு மங்கல் மாற்றம்', 'Cross zoom': 'குறுக்கு பெரிதாக்கல்', 'Dip to black': 'கருப்புக்கு மங்கு', 'Wipe': 'துடை', 'Whip': 'விசுக்கு',
   'Push and wipe': 'தள்ளித் துடை', 'Circle open': 'வட்டம் திற', 'Circle close': 'வட்டம் மூடு', 'Spin in': 'சுழன்று வா', 'Spin out': 'சுழன்று போ', 'Doorway': 'கதவு', 'Mosaic': 'மொசைக்',
-  'Puzzle left': 'புதிர் இடது', 'Puzzle right': 'புதிர் வலது', 'Ripple': 'அலை', 'Swap': 'மாற்றிடு', 'Cube': 'கனசதுரம்', 'Page curl left': 'பக்கம் புரள் இடது', 'Page curl right': 'பக்கம் புரள் வலது', 'Shatter': 'கண்ணாடி உடைவு',
+  'Puzzle left': 'புதிர் இடது', 'Puzzle right': 'புதிர் வலது', 'Ripple': 'அலை', 'At the end': 'முடிவில்', 'Fly on into the next picture': 'அடுத்த படத்திற்குள் பறந்து செல்', 'Making the flight…': 'பறக்கும் காட்சி தயாராகிறது…', 'At the end the camera flies on past the people, and the distance opens onto the next picture. If that picture changes later, the flight is made again.': 'முடிவில் கேமரா அவர்களைக் கடந்து பறக்கும்; தொலைவு அடுத்த படமாகத் திறக்கும். அந்தப் படம் பின்னர் மாறினால், இது மீண்டும் தயாராகும்.', 'Swap': 'மாற்றிடு', 'Cube': 'கனசதுரம்', 'Page curl left': 'பக்கம் புரள் இடது', 'Page curl right': 'பக்கம் புரள் வலது', 'Shatter': 'கண்ணாடி உடைவு',
   'Zoom and spin': 'பெரிதாக்கிச் சுழற்று', 'Lean back': 'பின்சாய்', 'Turn': 'திருப்பு', 'Tilt': 'சாய்', 'Depth': 'ஆழம்', 'Light on the sides': 'பக்கங்களில் ஒளி', '3D': '3D',
   'Lean the title back or turn it in true perspective, and give the letters solid sides.': 'தலைப்பைப் பின்சாய், திருப்பு, எழுத்துகளுக்குத் திடமான பக்கங்கள் கொடு.',
   // Titles

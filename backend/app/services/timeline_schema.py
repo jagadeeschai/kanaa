@@ -185,8 +185,8 @@ class Freeze3DLink(Strict):
     tune: Optional[Dict[str, float]] = Field(default=None, max_length=8)  # Fine-tuning over the preset (look_tune).
 
 
-class LivingLink(Strict):
-    """A living picture: a made video of the camera moving through a still picture; what it was, so Remove puts it back."""
+class LivingShot(Strict):
+    """How a living picture is made: a video of the camera moving through a still picture."""
     original_media_id: int
     move: Literal['orbit-right', 'orbit-left', 'push-in', 'pull-out', 'drift-right', 'drift-left', 'rise', 'still'] = 'orbit-right'
     strength: float = Field(default=1, ge=0.3, le=1.6)
@@ -195,6 +195,24 @@ class LivingLink(Strict):
     weather: Literal['none', 'rain', 'snow', 'petals', 'leaves', 'fireflies'] = 'none'  # Behind and in front of the people.
     weather_amount: float = Field(default=0, ge=0, le=1)
     to_dust: Literal['none', 'away', 'away-gold', 'form', 'form-gold'] = 'none'  # The people turn to dust, or form out of it.
+
+
+class Flight(Strict):
+    """The camera flies on into the next picture at the end of a living one (fly_through.py). It is drawn into this
+    picture's own video, so it says what the next clip was when it was made; flights.ts makes it again when that changes."""
+    next: LivingShot  # How the next clip's video was made,
+    length: float = Field(ge=0.5, le=61)  # and how long that is.
+    at: float = Field(ge=0)  # Where in this video the next clip takes over,
+    begin: float = Field(ge=0)  # and where in the next video that is.
+    lasts: float = Field(ge=0.4, le=3)
+    speed: float = Field(default=1, gt=0, le=4)  # How fast the next clip plays, against this one.
+    place: List[float] = Field(min_length=3, max_length=3)  # This picture's pixel p is the next one's p · [0] + ([1], [2]).
+    view: List[float] = Field(min_length=4, max_length=4)  # The part of this picture that shows: left, top, right, bottom, as shares.
+
+
+class LivingLink(LivingShot):
+    """A clip that is a living picture; what it was, so Remove puts it back."""
+    fly: Optional[Flight] = None
 
 
 class SkyLink(Strict):

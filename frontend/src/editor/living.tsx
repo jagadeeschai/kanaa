@@ -8,10 +8,12 @@ import { getPhoto, requestJson, waitForJob } from '../api/client';
 import { t } from '../i18n';
 import { findClip, type Clip } from '../timeline/model';
 import { LIVING_MOVES, LIVING_SECONDS, LIVING_WEATHER, PEOPLE, peopleOf, WEATHER_AMOUNT, withPeople, livingChoice, livingSeconds, livingSource, removeLiving, setLiving, type LivingChoice } from '../timeline/living';
+import { flownInto, pairFrom } from '../timeline/flights';
 import { startMoving } from '../timeline/simple-pictures';
 import { markMine } from '../timeline/simple-feel';
 import { ValueSlider } from './controls';
 import { FeelMovesHost } from './easy/feel-moves';
+import { FlightsHost, orderFlights, stopFlights, useFlights } from './flights';
 import { openLivingAll } from './LivingAllDialog';
 import { Group, InfoHead, More, Hint } from './layout';
 import { EditorContext, useEditor } from './state/EditorContext';
@@ -33,6 +35,8 @@ function mark(clipId: string, state: Making | null) {
 export const orderLiving = (order: Order) => window.dispatchEvent(new CustomEvent<Order>(OPEN, { detail: order }));
 /** The clip no longer wants the move being made for it. */
 export function dropLiving(clipId: string) { delete wanted[clipId]; if (making[clipId]) mark(clipId, null); }
+/** Whether any clip's camera move is being made now. */
+export const anyMaking = () => Object.values(making).some((state) => 'progress' in state);
 export const useMaking = (clipId: string): Making | undefined => useSyncExternalStore((tell) => { watchers.add(tell); return () => { watchers.delete(tell); }; }, () => making[clipId]);
 
 export function LivingHost() {
@@ -65,11 +69,13 @@ export function LivingHost() {
     window.addEventListener(OPEN, order);
     return () => { here = false; window.removeEventListener(OPEN, order); };
   }, []);
-  return <FeelMovesHost/>;
+  return <><FeelMovesHost/><FlightsHost/></>;
 }
 
 export function LivingGroup({ clip, fps }: { clip: Clip; fps: number }) {
-  const { timeline, change } = useEditor();
+  const { timeline, change, mediaById } = useEditor();
+  const flights = useFlights(), flying = flights && 'done' in flights ? flights : null;
+  const pair = pairFrom(timeline, clip.id, (id) => mediaById?.get(id)?.media_type === 'image'), flies = Boolean(pair && flownInto(timeline, pair[1].id));
   const [choice, setChoice] = useState<LivingChoice>(() => livingChoice(clip));
   const [seconds, setSeconds] = useState(() => livingSeconds(clip));
   const link = JSON.stringify(clip.living ?? null), length = livingSeconds(clip);
@@ -84,7 +90,7 @@ export function LivingGroup({ clip, fps }: { clip: Clip; fps: number }) {
   const { people, gold } = peopleOf(choice);
   const about = LIVING_MOVES.find((move) => move.id === choice.move)!.about;
   const zooming = Object.values(clip.transform.keyframes ?? {}).some((keys) => keys && keys.length > 1);
-  return <Group title="Living picture" tab="motion" startOpen changed={on} keywords="living picture photo 3d parallax depth camera move orbit push dolly pan still alive ken burns dust mist weather rain snow petals flowers leaves fireflies disintegrate vanish disappear ash particles thanos snap gold" tip="The camera really moves through this photo: near things pass, far things stay." help="living-pictures">
+  return <Group title="Living picture" tab="motion" startOpen changed={on} keywords="living picture photo 3d parallax depth camera move orbit push dolly pan still alive ken burns dust mist weather rain snow petals flowers leaves fireflies disintegrate vanish disappear ash particles thanos snap gold fly through next scene flight tunnel transition" tip="The camera really moves through this photo: near things pass, far things stay." help="living-pictures">
     <div className="ed-chips" role="group" aria-label={t('Camera move')}>{LIVING_MOVES.map((move) => <button key={move.id} className={choice.move === move.id ? 'on' : ''} aria-pressed={choice.move === move.id} title={t(move.about)} disabled={Boolean(busy)} onClick={() => set({ move: move.id })}>{t(move.label)}</button>)}</div>
     <Hint>{t(about)}</Hint>
     {choice.move !== 'still' && <ValueSlider label={t('Camera travel')} value={choice.strength} min={0.3} max={1.6} step={0.05} defaultValue={1} unit="%" factor={100} onChange={(strength) => { if (!busy) set({ strength }); }}/>}
@@ -95,6 +101,10 @@ export function LivingGroup({ clip, fps }: { clip: Clip; fps: number }) {
     <InfoHead info={t('They turn to dust on the wind near the end of the shot, or gather out of it at the start. The scene behind them is already filled in.')}>{t('The people in it')}</InfoHead>
     <div className="ed-chips" role="group" aria-label={t('The people in it')}>{PEOPLE.map(({ id, label }) => <button key={id} className={people === id ? 'on' : ''} aria-pressed={people === id} disabled={Boolean(busy)} onClick={() => setChoice(withPeople(choice, id, gold))}>{t(label)}</button>)}</div>
     {people !== 'stay' && <label className="ed-check"><input type="checkbox" checked={gold} disabled={Boolean(busy)} onChange={(event) => setChoice(withPeople(choice, people, event.target.checked))}/> {t('Gold dust')}</label>}
+    {pair && <><InfoHead info={t('At the end the camera flies on past the people, and the distance opens onto the next picture. If that picture changes later, the flight is made again.')}>{t('At the end')}</InfoHead>
+      <label className="ed-check"><input type="checkbox" checked={flies} disabled={Boolean(busy || flying)} onChange={(event) => orderFlights(timeline, new Map([[clip.id, event.target.checked]]), true)}/> {t('Fly on into the next picture')}</label>
+      {flying && !flying.quiet && <p className="ed-tip" role="status"><LoaderCircle className="spin" size={13}/> {t('Making the flight…')} {Math.round((100 * flying.done + flying.part) / Math.max(1, flying.total))}% <button className="ed-link" onClick={stopFlights}>{t('Stop')}</button></p>}
+      {flights && 'finished' in flights && flights.problem && <p className="ed-error" role="alert">{t(flights.problem)}</p>}</>}
     <More label={t('Dust and mist')}>
       <ValueSlider label={t('Floating dust')} value={choice.dust} min={0} max={1} step={0.05} defaultValue={0} unit="%" factor={100} onChange={(dust) => { if (!busy) set({ dust }); }}/>
       <ValueSlider label={t('Mist far away')} value={choice.mist} min={0} max={1} step={0.05} defaultValue={0} unit="%" factor={100} onChange={(mist) => { if (!busy) set({ mist }); }}/>

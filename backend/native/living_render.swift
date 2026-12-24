@@ -4,13 +4,16 @@
 // Usage: living_render WIDTH HEIGHT FOLDER
 // FOLDER holds back, middle and front, each as .rgba (8-bit; alpha is the layer's edge, or in back,
 // which has none, how far each thing counts as in front of words laid in the scene) and .f32 (nearness 0..1).
-// Each frame is 28 float32s on stdin (see Frame). Writes one RGBA frame each on stdout: alpha is what covers such words, moved.
+// Each frame is 28 float32s on stdin (see Frame).
+// With a second picture (its size and folder) the camera can fly on into it: each record is then this picture's Frame, the
+// next one's, a Flight and four more numbers: how much of the frame this moment is, whether it is the frame's first and
+// whether it is its last. Writes one RGBA frame each on stdout: alpha is what covers such words, moved.
 import Foundation
 import Metal
 
 func fail(_ words: String) -> Never { FileHandle.standardError.write((words + "\n").data(using: .utf8)!); exit(2) }
 let arguments = CommandLine.arguments
-guard arguments.count == 4, let width = Int(arguments[1]), let height = Int(arguments[2]) else { fail("usage: living_render WIDTH HEIGHT FOLDER") }
+guard arguments.count == 4 || arguments.count == 7, let width = Int(arguments[1]), let height = Int(arguments[2]) else { fail("usage: living_render WIDTH HEIGHT FOLDER [WIDTH HEIGHT FOLDER]") }
 let folder = URL(fileURLWithPath: arguments[3])
 
 let source = """
@@ -37,6 +40,18 @@ struct Frame {
     float gold;           // 1: they go as gold dust, not in their own colours.
     float2 from, to;      // The box the people fill, in the picture's own pixels.
     float2 spare;
+};
+// Flying on into the next picture (fly_through.py). `on` 0: an ordinary frame.
+struct Flight {
+    float on;
+    float back, middle, front;  // How much larger each layer is as the camera nears it, about `at`.
+    float2 at;            // Where the camera heads, in this picture's pixels.
+    float opened;         // 0..1: how far the distance has opened onto the next picture.
+    float here;           // How near the next picture is: 1 is in place.
+    packed_float3 place;  // This picture's pixel p is the next one's p · x + yz.
+    float things, people; // How much of what stands and of the people is still to be seen.
+    float reach;          // How wide the part of this picture that shows is, in its pixels.
+    float2 soft;          // How far out of focus they are as they pass the lens, in the frame's pixels.
 };
 constexpr sampler smooth(filter::linear, address::clamp_to_edge, coord::pixel);
 constexpr sampler nearness(filter::linear, address::clamp_to_edge, coord::pixel);
@@ -244,18 +259,48 @@ static float4 dust(texture2d<float> front, texture2d<float> grains, float2 q, ui
     float a = over.a + whole.a * (1.0 - over.a);
     return a > 0.001 || over.r > 0.0 ? float4((over.rgb + whole.rgb * whole.a * (1.0 - over.a)) / max(a, 0.02), max(a, min(0.02, over.r))) : float4(0.0);
 }
+// A layer that is passing the lens: out of focus by `radius` of the frame's pixels, from 24 places on a sunflower's spiral.
+static float4 passing(texture2d<float> t, float2 q, float radius, float turn) {
+    float4 sum = 0.0;
+    for (int k = 0; k < 24; k++) {
+        float a = (float(k) + turn) * 2.39996, r = radius * sqrt((float(k) + 0.5) / 24.0);
+        float4 one = t.sample(smooth, q + r * float2(cos(a), sin(a)));
+        sum += float4(one.rgb * one.a, one.a);
+    }
+    return sum.a > 0.001 ? float4(sum.rgb / sum.a, sum.a / 24.0) : float4(0.0);
+}
 // How much of something `near` is seen past what is at `depth`.
 static float seen(float near, float depth) { return 1.0 - smoothstep(near - 0.02, near + 0.08, depth); }
 
 kernel void draw(texture2d<float> back [[texture(0)]], texture2d<float> middle [[texture(1)]], texture2d<float> front [[texture(2)]],
                  texture2d<float> backNear [[texture(3)]], texture2d<float> middleNear [[texture(4)]], texture2d<float> frontNear [[texture(5)]],
-                 texture2d<float, access::write> out [[texture(6)]], texture2d<float> grains [[texture(7)]], constant Frame &c [[buffer(0)]], uint2 id [[thread_position_in_grid]]) {
+                 texture2d<float, access::write> out [[texture(6)]], texture2d<float> grains [[texture(7)]],
+                 texture2d<float> next [[texture(8)]], constant Frame &c [[buffer(0)]], constant Flight &fly [[buffer(1)]], uint2 id [[thread_position_in_grid]]) {
     float2 p = float2(id) + 0.5, size = float2(out.get_width(), out.get_height());
     float backDepth, middleDepth, frontDepth;
-    float2 b = found(backNear, p, c, backDepth), m = found(middleNear, p, c, middleDepth), f = found(frontNear, p, c, frontDepth);
+    bool flying = fly.on > 0.5;
+    float3 grown = flying ? float3(fly.back, fly.middle, fly.front) : float3(1.0);
+    float2 b = found(backNear, flying ? (p - fly.at) / grown.x + fly.at : p, c, backDepth);
+    float2 m = found(middleNear, flying ? (p - fly.at) / grown.y + fly.at : p, c, middleDepth);
+    float2 f = found(frontNear, flying ? (p - fly.at) / grown.z + fly.at : p, c, frontDepth);
     float3 colour = sharp(back, b).rgb;
     float unit = max(size.x, size.y) / 1920.0;
     float4 things = sharp(middle, m), people = c.dusted <= 0.0 ? sharp(front, f) : dust(front, grains, f, id, c, size);
+    float scene = 1.0;  // How much of this scene still hides the next one: the farthest opens first, from where the camera heads.
+    float2 coming = 0.0;  // Where in the next picture this is.
+    if (flying) {
+        float turn = hash(p + 3.1);
+        if (fly.soft.x > 0.7) things = passing(middle, m, fly.soft.x / grown.y, turn);
+        if (fly.soft.y > 0.7 && c.dusted <= 0.0) people = passing(front, f, fly.soft.y / grown.z, turn);
+        things.a *= fly.things; people.a *= fly.people;
+        float order = 0.34 * smoothstep(0.0, 0.85, backDepth) + 0.48 * min(1.0, distance(b, fly.at) / (0.62 * fly.reach)) + 0.18 * cloud(b / (260.0 * max(size.x, size.y) / 1920.0) + c.seed);
+        scene = 1.0 - smoothstep(order * 0.72, order * 0.72 + 0.28, fly.opened);
+        // Not past the next picture's edge while that is still far: this scene stays there until it has come near enough.
+        float2 there = float2(next.get_width(), next.get_height());
+        coming = ((p - fly.at) / fly.here + fly.at) * fly.place.x + float2(fly.place.y, fly.place.z);
+        float2 past = max(max(-coming, coming - there), 0.0) / max(there.x, there.y);
+        scene = max(scene, smoothstep(0.0, 0.045, max(past.x, past.y)));
+    }
     float depth = mix(mix(backDepth, middleDepth, things.a), frontDepth, people.a);
     if (c.mist > 0.0) {  // Thicker the farther away, drifting slowly, and never over what stands in front.
         float2 at = b / (520.0 * unit) + float2(c.seconds * 0.05, 0.0);
@@ -265,6 +310,12 @@ kernel void draw(texture2d<float> back [[texture(0)]], texture2d<float> middle [
         colour = mix(colour, mix(float3(c.light), float3(dot(colour, float3(0.2126, 0.7152, 0.0722))), 0.25), thick);
     }
     colour = mix(mix(colour, things.rgb, things.a), people.rgb, people.a);
+    float shown = 1.0 - (1.0 - scene) * (1.0 - things.a) * (1.0 - people.a);
+    if (flying && shown > 0.0 && shown < 1.0) {  // What is left of this scene alone, so nothing it has let go of shows round its edges.
+        float3 left = sharp(back, b).rgb * scene;
+        left = mix(mix(left, things.rgb, things.a), people.rgb, people.a);
+        colour = clamp(left / shown, 0.0, 1.0);
+    }
     if (c.dust > 0.0) {  // Three distances; a speck shows only where nothing nearer is in the way.
         float light = 0.0;
         light += specks(p, 0.35, 80.0 * unit, 4.0 * unit, c) * (1.0 - smoothstep(0.25, 0.45, depth)) * 0.9;
@@ -304,18 +355,35 @@ kernel void draw(texture2d<float> back [[texture(0)]], texture2d<float> middle [
             }
         }
     }
+    float nextCovers = 0.0;
+    if (flying) {
+        float2 there = float2(next.get_width(), next.get_height()), q = there - abs(there - fmod(abs(coming), 2.0 * there));  // Just past its edge, its reflection.
+        float4 one = next.sample(smooth, q);
+        float edge = 4.0 * scene * (1.0 - scene) * (1.0 - things.a) * (1.0 - people.a);
+        colour = mix(one.rgb, colour, shown);
+        colour = 1.0 - (1.0 - colour) * (1.0 - clamp(float3(c.light) * edge * 0.30, 0.0, 1.0));  // Light spills round the opening.
+        nextCovers = one.a * (1.0 - shown);
+    }
     colour += (hash(p + 0.37) - 0.5) / 255.0;  // Smooth skies stay smooth in 8 bits.
     // What covers words laid in the scene: people, and the things marked for it in the back picture's alpha.
     float covers = c.peopleOnly > 0.5 ? people.a : max(people.a, things.a * back.sample(nearness, m).a);
-    out.write(float4(clamp(colour, 0.0, 1.0), covers), id);
+    out.write(float4(clamp(colour, 0.0, 1.0), max(covers * (flying ? shown : 1.0), nextCovers)), id);
 }
+// The moments of one frame while the shutter is open, added up and shared out.
+kernel void gather(texture2d<float> one [[texture(0)]], texture2d<float, access::read_write> sum [[texture(1)]], constant float2 &share [[buffer(0)]], uint2 id [[thread_position_in_grid]]) {
+    float4 before = share.y > 0.5 ? float4(0.0) : sum.read(id);
+    sum.write(before + one.read(id) * share.x, id);
+}
+kernel void given(texture2d<float> sum [[texture(0)]], texture2d<float, access::write> out [[texture(1)]], uint2 id [[thread_position_in_grid]]) { out.write(sum.read(id), id); }
 """
 
 guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { fail("No GPU found.") }
-let pipeline: MTLComputePipelineState, grainPipeline: MTLRenderPipelineState
+let pipeline: MTLComputePipelineState, gatherPipeline: MTLComputePipelineState, givenPipeline: MTLComputePipelineState, grainPipeline: MTLRenderPipelineState
 do {
     let library = try device.makeLibrary(source: source, options: nil)
     pipeline = try device.makeComputePipelineState(function: library.makeFunction(name: "draw")!)
+    gatherPipeline = try device.makeComputePipelineState(function: library.makeFunction(name: "gather")!)
+    givenPipeline = try device.makeComputePipelineState(function: library.makeFunction(name: "given")!)
     let points = MTLRenderPipelineDescriptor()
     points.vertexFunction = library.makeFunction(name: "grainPoint"); points.fragmentFunction = library.makeFunction(name: "grainDrawn")
     points.inputPrimitiveTopology = .point
@@ -327,56 +395,86 @@ do {
 }
 catch { fail("Could not set up the GPU: \(error)") }
 
-func texture(_ format: MTLPixelFormat, _ usage: MTLTextureUsage, _ storage: MTLStorageMode = .shared) -> MTLTexture {
+func texture(_ format: MTLPixelFormat, _ usage: MTLTextureUsage, _ storage: MTLStorageMode = .shared, _ width: Int = width, _ height: Int = height) -> MTLTexture {
     let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: width, height: height, mipmapped: false)
     d.usage = usage; d.storageMode = storage
     guard let t = device.makeTexture(descriptor: d) else { fail("The picture is too big for the GPU.") }
     return t
 }
-func load(_ name: String, _ format: MTLPixelFormat) -> MTLTexture {
-    guard let data = try? Data(contentsOf: folder.appendingPathComponent(name)), data.count == width * height * 4 else { fail("\(name) is missing or the wrong size.") }
-    let t = texture(format, .shaderRead)
-    data.withUnsafeBytes { t.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: width * 4) }
-    return t
+/// One picture's layers, and the textures its frames are drawn into.
+struct Picture { let width: Int, height: Int, grainCount: Int, layers: [MTLTexture], out: MTLTexture, grains: MTLTexture }
+func opened(_ folder: URL, _ width: Int, _ height: Int, _ out: MTLTexture) -> Picture {
+    func load(_ name: String, _ format: MTLPixelFormat) -> MTLTexture {
+        guard let data = try? Data(contentsOf: folder.appendingPathComponent(name)), data.count == width * height * 4 else { fail("\(name) is missing or the wrong size.") }
+        let t = texture(format, .shaderRead, .shared, width, height)
+        data.withUnsafeBytes { t.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: width * 4) }
+        return t
+    }
+    let names = ["back", "middle", "front"], grain = max(2.0, 2.3 * Float(max(width, height)) / 1920.0)  // grainSize in the shader.
+    return Picture(width: width, height: height, grainCount: Int((Float(width) / grain).rounded(.up)) * Int((Float(height) / grain).rounded(.up)),
+                   layers: names.map { load($0 + ".rgba", .rgba8Unorm) } + names.map { load($0 + ".f32", .r32Float) }, out: out,
+                   grains: texture(.rgba16Float, [.shaderRead, .renderTarget], .private, width, height))
 }
-let names = ["back", "middle", "front"]
-let textures = names.map { load($0 + ".rgba", .rgba8Unorm) } + names.map { load($0 + ".f32", .r32Float) }
-let out = texture(.rgba8Unorm, [.shaderWrite])
-let grains = texture(.rgba16Float, [.shaderRead, .renderTarget], .private)
-let grain = max(2.0, 2.3 * Float(max(width, height)) / 1920.0)  // grainSize in the shader.
-let grainCount = Int((Float(width) / grain).rounded(.up)) * Int((Float(height) / grain).rounded(.up))
+func compute(_ pipeline: MTLComputePipelineState, _ textures: [MTLTexture], _ width: Int, _ height: Int, _ buffer: MTLCommandBuffer, _ numbers: (MTLComputeCommandEncoder) -> Void = { _ in }) {
+    guard let encoder = buffer.makeComputeCommandEncoder() else { fail("The GPU stopped.") }
+    encoder.setComputePipelineState(pipeline)
+    for (k, t) in textures.enumerated() { encoder.setTexture(t, index: k) }
+    numbers(encoder)
+    encoder.dispatchThreads(MTLSize(width: width, height: height, depth: 1), threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
+    encoder.endEncoding()
+}
+/// One frame of a picture, `v` its Frame and `flight` its Flight, over `next` when it is flying.
+func draw(_ picture: Picture, _ v: [Float], _ flight: [Float], over next: MTLTexture, _ buffer: MTLCommandBuffer) {
+    if v[20] > 0 {  // Someone is turning to dust: the loose grains first, the picture under them after.
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = picture.grains
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        pass.colorAttachments[0].storeAction = .store
+        guard let drawing = buffer.makeRenderCommandEncoder(descriptor: pass) else { fail("The GPU stopped.") }
+        if v[20] < 1 {
+            drawing.setRenderPipelineState(grainPipeline)
+            drawing.setVertexTexture(picture.layers[2], index: 0); drawing.setVertexTexture(picture.layers[5], index: 1)
+            drawing.setVertexBytes(v, length: 112, index: 0)
+            drawing.drawPrimitives(type: .point, vertexStart: 0, vertexCount: picture.grainCount)
+        }
+        drawing.endEncoding()
+    }
+    compute(pipeline, picture.layers + [picture.out, picture.grains, next], picture.width, picture.height, buffer) { $0.setBytes(v, length: 112, index: 0); $0.setBytes(flight, length: 64, index: 1) }
+}
+let out = texture(.rgba8Unorm, [.shaderRead, .shaderWrite])
+let first = opened(folder, width, height, out)
+var second: Picture?, sum: MTLTexture?
+if arguments.count == 7 {
+    guard let w = Int(arguments[4]), let h = Int(arguments[5]) else { fail("The next picture's size is wrong.") }
+    second = opened(URL(fileURLWithPath: arguments[6]), w, h, texture(.rgba16Float, [.shaderRead, .shaderWrite], .private, w, h))
+    sum = texture(.rgba32Float, [.shaderRead, .shaderWrite], .private)
+}
+let nothing = texture(.rgba8Unorm, .shaderRead, .shared, 1, 1), still = [Float](repeating: 0, count: 16)
 let input = FileHandle.standardInput, output = FileHandle.standardOutput
 var pixels = Data(count: width * height * 4)
+let record = second == nil ? 112 : 304
 
-while let head = try? input.read(upToCount: 112), head.count == 112 {
+while let head = try? input.read(upToCount: record), head.count == record {
     autoreleasepool {
-        var v = [Float](repeating: 0, count: 28)
+        var v = [Float](repeating: 0, count: record / 4)
         _ = v.withUnsafeMutableBytes { head.copyBytes(to: $0) }
         guard let buffer = queue.makeCommandBuffer() else { fail("The GPU stopped.") }
-        if v[20] > 0 {  // Someone is turning to dust: the loose grains first, the picture under them after.
-            let pass = MTLRenderPassDescriptor()
-            pass.colorAttachments[0].texture = grains
-            pass.colorAttachments[0].loadAction = .clear
-            pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
-            pass.colorAttachments[0].storeAction = .store
-            guard let drawing = buffer.makeRenderCommandEncoder(descriptor: pass) else { fail("The GPU stopped.") }
-            if v[20] < 1 {
-                drawing.setRenderPipelineState(grainPipeline)
-                drawing.setVertexTexture(textures[2], index: 0); drawing.setVertexTexture(textures[5], index: 1)
-                drawing.setVertexBytes(&v, length: 112, index: 0)
-                drawing.drawPrimitives(type: .point, vertexStart: 0, vertexCount: grainCount)
-            }
-            drawing.endEncoding()
+        var given = true
+        if let second = second, let sum = sum, v[56] > 0.5 {
+            draw(second, Array(v[28..<56]), still, over: nothing, buffer)
+            draw(first, Array(v[0..<28]), Array(v[56..<72]), over: second.out, buffer)
+            compute(gatherPipeline, [out, sum], width, height, buffer) { $0.setBytes([v[72], v[73]], length: 8, index: 0) }
+            given = v[74] > 0.5
+            if given { compute(givenPipeline, [sum, out], width, height, buffer) }
+        } else {
+            draw(first, Array(v[0..<28]), still, over: nothing, buffer)
         }
-        guard let encoder = buffer.makeComputeCommandEncoder() else { fail("The GPU stopped.") }
-        encoder.setComputePipelineState(pipeline)
-        for (k, t) in textures.enumerated() { encoder.setTexture(t, index: k) }
-        encoder.setTexture(out, index: 6); encoder.setTexture(grains, index: 7)
-        encoder.setBytes(&v, length: 112, index: 0)
-        encoder.dispatchThreads(MTLSize(width: width, height: height, depth: 1), threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
-        encoder.endEncoding(); buffer.commit(); buffer.waitUntilCompleted()
+        buffer.commit(); buffer.waitUntilCompleted()
         if buffer.error != nil { fail("The GPU stopped: \(buffer.error!)") }
-        pixels.withUnsafeMutableBytes { out.getBytes($0.baseAddress!, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0) }
-        output.write(pixels)
+        if given {
+            pixels.withUnsafeMutableBytes { out.getBytes($0.baseAddress!, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0) }
+            output.write(pixels)
+        }
     }
 }
