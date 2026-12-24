@@ -86,8 +86,13 @@ describe('Song to video', () => {
     click('Make 4 pictures');
     expect((await screen.findAllByRole('button', { name: 'Make again' }, { timeout: 3000 })).length).toBe(4);
     expect(asked['/api/song-video/make']).toBeUndefined();
-    vi.mocked(uploadMedia).mockResolvedValue({ id: 500 } as never);
+    let arrived = (_photo: never) => {};
+    vi.mocked(uploadMedia).mockReturnValue(new Promise((done) => { arrived = done; }));
     fireEvent.change(screen.getByLabelText('Use my photo 4'), { target: { files: [new File(['x'], 'me.jpg')] } });
+    const go = () => (screen.getByRole('button', { name: 'Make my video' }) as HTMLButtonElement).disabled;
+    await waitFor(() => expect(go()).toBe(true));  // Nothing is built while a photo is on its way.
+    arrived({ id: 500 } as never);
+    await waitFor(() => expect(go()).toBe(false));
     await waitFor(() => expect(screen.getAllByRole('button', { name: 'Make again' }).length).toBe(3));
     fireEvent.click(screen.getAllByRole('button', { name: 'Make again' })[1]);
     fireEvent.change(screen.getByLabelText('What it should show, in English'), { target: { value: 'a boat at dusk' } });

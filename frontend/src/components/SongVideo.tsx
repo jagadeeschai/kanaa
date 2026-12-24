@@ -115,14 +115,15 @@ function StylePicker({ like, onChange, onProblem }: { like: Like | null; onChang
 const styleOf = async (id: number): Promise<Like> => { const found = await requestJson<{ name: string; media_id: number; style: SongStyle }>(`/api/song-styles/of/${id}`); return { from: { project_id: id }, ...found }; };
 
 /** Every picture beside the words it is shown with. The ones made by AI can be asked for again, and any can give way to the person's own photo. */
-function Looking({ scenes, words, again, onAgain, onSwap, onProblem }: { scenes: SceneToMake[]; words: string[][]; again: Record<number, string>; onAgain: (next: Record<number, string>) => void; onSwap: (scene: number, media: number) => void; onProblem: (text: string) => void }) {
+/** `onBusy`: a photo is on its way, and nothing should be paid for or built until it is in its place. */
+function Looking({ scenes, words, again, onAgain, onSwap, onBusy, onProblem }: { onBusy: (now: boolean) => void; scenes: SceneToMake[]; words: string[][]; again: Record<number, string>; onAgain: (next: Record<number, string>) => void; onSwap: (scene: number, media: number) => void; onProblem: (text: string) => void }) {
   const [adding, setAdding] = useState<number | null>(null);
   const flip = (n: number) => { const { [n]: was, ...others } = again; onAgain(was === undefined ? { ...again, [n]: scenes[n].visual } : others); };
   return <ol className="song-look">{scenes.map((scene, n) => <li key={n} className={again[n] !== undefined ? 'again' : ''}>
     <figure>{scene.media_id !== null && <img src={photoThumbUrl(scene.media_id)} alt={t('Picture {n}', { n: n + 1 })}/>}<figcaption lang="ta">{words[n]?.join(' / ')}</figcaption></figure>
     <div>{scene.drawn && <button type="button" aria-pressed={again[n] !== undefined} onClick={() => flip(n)}><RotateCcw size={14}/>{t('Make again')}</button>}
       <FileButton label={t('Use my photo')} name={`${t('Use my photo')} ${n + 1}`} accept="image/*" disabled={adding !== null} icon={adding === n ? <LoaderCircle className="spin" size={14}/> : <ImagePlus size={14}/>} onFile={(file) => {
-        setAdding(n); uploadMedia(file).then((photo) => onSwap(n, photo.id)).catch((error: Error) => onProblem(error.message)).finally(() => setAdding(null)); }}/></div>
+        setAdding(n); onBusy(true); uploadMedia(file).then((photo) => onSwap(n, photo.id)).catch((error: Error) => onProblem(error.message)).finally(() => { setAdding(null); onBusy(false); }); }}/></div>
     {again[n] !== undefined && <label><span>{t('What it should show, in English')}</span><textarea value={again[n]} maxLength={600} rows={3} onChange={(event) => onAgain({ ...again, [n]: event.target.value })}/></label>}
   </li>)}</ol>;
 }
@@ -349,7 +350,7 @@ export function SongVideoHost({ onOpen }: { onOpen: (project: Project) => void }
     {step === 'look' && drawing?.state !== 'on' && planned && <>
       {drawing?.state === 'failed' && <p role="alert" className="tall-problem">{t(drawing.error ?? 'That did not work.')}</p>}
       <p className="tall-small">{t('Each picture with the words it is shown with. Only the ones you turn down are made again.')}</p>
-      <Looking scenes={scenes.map((scene, n) => (swapped[n] !== undefined ? { ...scene, media_id: swapped[n], drawn: false } : scene))} words={planned.scenes.map((scene) => scene.lines)} again={again} onAgain={setAgain} onProblem={setProblem}
+      <Looking scenes={scenes.map((scene, n) => (swapped[n] !== undefined ? { ...scene, media_id: swapped[n], drawn: false } : scene))} words={planned.scenes.map((scene) => scene.lines)} again={again} onAgain={setAgain} onBusy={setBusy} onProblem={setProblem}
         onSwap={(n, media) => { setSwapped((now) => ({ ...now, [n]: media })); setAgain(({ [n]: _gone, ...others }) => others); }}/>
       {missing > 0 && cost(missing)}{said}
       <div className="song-nav"><button className="secondary" onClick={() => setStep('pictures')}>{t('Back')}</button>
