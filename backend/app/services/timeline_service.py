@@ -565,7 +565,9 @@ def sound_steps(item: Clip | Sound, layer_volume: float = 1) -> list[str]:
         steps.append(f'afade=t=in:st=0:d={fade_in}')
     if fade_out:
         steps.append(f'afade=t=out:st={length - fade_out}:d={fade_out}')
-    return [*steps, f'adelay={round(item.start * 1000)}:all=1']
+    # The sound of a trimmed video file loses its times after adelay, and apad then puts it at the start of the film unless
+    # something else is heard earlier: counting its samples gives the times back.
+    return [*steps, f'adelay={round(item.start * 1000)}:all=1', 'asetpts=N/SR/TB']
 
 
 TAMIL_FONT = 'Noto Sans Tamil'

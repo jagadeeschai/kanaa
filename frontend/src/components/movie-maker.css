@@ -1,0 +1,35 @@
+/* Clips to movie: its window's parts beyond Song to video's (song-video.css). */
+.studio-dialog.movie-maker{width:600px}.studio-dialog.movie-maker.wide{width:940px}
+.movie-browse{display:flex;align-items:center;gap:9px;width:100%;margin:9px 0 14px;padding:10px 14px;border:0;border-radius:11px;background:none;box-shadow:inset 0 0 0 1px #8884;color:inherit;font:inherit;font-size:13.5px;line-height:20px;font-weight:600;text-align:left;cursor:pointer}
+.movie-browse:hover{background:#8881}.movie-maker .movie-browse svg{margin:0;opacity:.7}
+.movie-library .song-grid{grid-template-columns:repeat(6,1fr);max-height:236px}.movie-library .song-grid button:disabled{opacity:.4;cursor:default}.movie-library .song-grid svg{margin:0;color:#fff}
+.movie-count{display:flex;align-items:baseline;gap:10px;margin:4px 0 8px;font-size:14px;line-height:20px;font-weight:600}.movie-count small{font-size:12.5px;font-weight:400;opacity:.7;font-variant-numeric:tabular-nums}
+.movie-maker .movie-clips{display:grid;grid-template-columns:repeat(6,1fr);gap:7px;max-height:300px;margin:0 0 18px;padding:2px;overflow-y:auto;list-style:none}
+.movie-maker :is(.movie-clips,.movie-shots,.movie-left ul) li{position:relative;display:block;min-width:0}
+.movie-clips img{display:block;width:100%;aspect-ratio:3/2;border-radius:7px;background:#8883;object-fit:cover}
+:is(.movie-clips,.movie-shots) li>span{position:absolute;left:6px;bottom:6px;display:flex;align-items:center;gap:5px;padding:1px 6px;border-radius:5px;background:#000a;color:#fff;font-size:11px;line-height:17px;font-variant-numeric:tabular-nums}
+.movie-maker :is(.movie-clips,.movie-shots) li>span svg{margin:0;color:#ffd98a}
+:is(.movie-clips,.movie-shots) li>button{position:absolute;top:5px;right:5px;display:grid;place-items:center;width:24px;height:24px;padding:0;border:0;border-radius:12px;background:#000a;color:#fff;opacity:0;cursor:pointer;transition:opacity .12s}
+.movie-maker :is(.movie-clips,.movie-shots) li>button svg{margin:0;color:inherit}
+:is(.movie-clips,.movie-shots) li:hover>button,:is(.movie-clips,.movie-shots) li>button:focus-visible{opacity:1}:is(.movie-clips,.movie-shots) li>button:hover{background:#d5415a}
+.movie-adding{margin:2px 0 12px}.movie-watching{padding:46px 0 26px;text-align:center}.movie-watching svg{margin:0 0 16px;color:#7c5cf0}.movie-watching progress{max-width:380px;margin:0 auto 13px}
+.movie-songs .movie-song{display:grid;grid-template-columns:36px 1fr auto;align-items:center;gap:6px;margin-bottom:7px;padding:4px 14px 4px 6px;border-radius:11px;background:#8881;box-shadow:inset 0 0 0 1px #8884}
+.movie-songs>.movie-song{display:grid}.movie-song.on{background:#7c5cf01f;box-shadow:inset 0 0 0 2px #7c5cf0}.movie-song>i{display:grid;place-items:center;width:32px;height:32px;color:#7c5cf0}.movie-maker .movie-song>i svg{margin:0}
+.movie-song :is(b,small){display:inline}.movie-song b{font-size:14px;line-height:22px;font-weight:600}.movie-song small{margin-left:9px;font-size:12.5px;opacity:.7;font-variant-numeric:tabular-nums}
+.movie-song button{border:0;background:none;color:inherit;font:inherit;cursor:pointer}.movie-listen{display:grid;place-items:center;width:32px;height:32px;padding:0;border-radius:16px}.movie-song .movie-listen:hover{background:#8884}.movie-maker .movie-listen svg{margin:0;color:inherit}
+.movie-pick{min-width:0;padding:7px 0;overflow:hidden;text-align:left;text-overflow:ellipsis;white-space:nowrap}
+.song-choice .movie-song-more{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.movie-song-more>button{display:inline-flex;align-items:center;gap:7px;padding:7px 13px;border:0;border-radius:9px;background:#8882;box-shadow:inset 0 0 0 1px #8884;color:inherit;font:inherit;font-size:13px;line-height:20px;font-weight:600;cursor:pointer}
+.movie-song-more>button:hover{background:#8884}.movie-song-more>button.on{background:#7c5cf01f;box-shadow:inset 0 0 0 2px #7c5cf0}.movie-maker .movie-song-more svg{margin:0;color:inherit}
+.movie-songs .movie-song-more .file-button{padding:7px 13px;border-radius:9px}.movie-songs .movie-song-more .file-button b{font-size:13px}
+.movie-film{transition:opacity .15s}.movie-film.busy{opacity:.55}.movie-maker .movie-facts{margin:0 0 12px;font-size:14px;font-weight:600}
+.movie-maker .movie-shots{display:grid;grid-template-columns:repeat(5,1fr);gap:9px;margin:0 0 20px;padding:0;list-style:none}
+.movie-shots :is(img,video){display:block;width:100%;aspect-ratio:16/9;border-radius:8px;background:#8883;object-fit:cover}.movie-shots video{position:absolute;inset:0}.movie-shots li>:is(span,button){z-index:1}
+.movie-left{margin-bottom:18px;padding-top:15px;border-top:1px solid #8883}.movie-left h3{margin:0 0 2px;font-size:14px;line-height:20px;font-weight:600}
+.movie-maker .movie-left ul{display:grid;grid-template-columns:repeat(8,1fr);gap:9px;margin:0;padding:0;list-style:none}.movie-left button{position:relative;display:block;width:100%;padding:0;border:0;border-radius:7px;background:none;overflow:hidden;cursor:pointer}
+.movie-left img{display:block;width:100%;aspect-ratio:16/9;background:#8883;object-fit:cover;opacity:.5}.movie-left button:is(:hover,:focus-visible) img{opacity:1}.movie-left button:disabled{cursor:default}.movie-left button:disabled img{opacity:.3}
+.movie-maker .movie-left i{position:absolute;inset:0;display:grid;place-items:center;width:auto;height:auto;margin:0;background:none;color:#fff;opacity:0}.movie-maker .movie-left i svg{margin:0;filter:drop-shadow(0 1px 3px #000)}.movie-left button:not(:disabled):is(:hover,:focus-visible) i{opacity:1}
+.movie-left small{display:block;margin-top:4px;font-size:11.5px;line-height:15px;opacity:.72}
+.movie-nav{grid-template-columns:auto auto 1fr}.movie-nav button{display:inline-flex;align-items:center;justify-content:center;gap:8px}.movie-maker .movie-nav svg{margin:0;color:inherit}
+.movie-maker :is(button,input):focus-visible{outline:2px solid #7c5cf0;outline-offset:2px}
+@media (hover:none){:is(.movie-clips,.movie-shots) li>button{opacity:1}}
+@media (max-width:700px){.studio-dialog.movie-maker{width:100%}.movie-maker :is(.movie-clips,.movie-shots){grid-template-columns:repeat(3,1fr)}.movie-library .song-grid{grid-template-columns:repeat(4,1fr)}.movie-maker .movie-left ul{grid-template-columns:repeat(4,1fr)}.movie-nav{grid-template-columns:1fr 1fr}.movie-nav .primary{grid-column:1/-1}}

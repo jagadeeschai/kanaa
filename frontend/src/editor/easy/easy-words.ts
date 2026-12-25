@@ -57,6 +57,8 @@ const TAMIL: Record<string, string> = {
   'Making the camera moves: {done} of {total}': 'கேமரா நகர்வுகள்: {total}-இல் {done}',
   'Stop': 'நிறுத்து',
   '{count} pictures now move this way.': '{count} படங்கள் இப்போது இப்படி நகர்கின்றன.',
+  'Another version of this film': 'இந்தக் குறும்படத்தின் வேறொரு வடிவம்',
+  'Other shots, another song, longer or shorter': 'வேறு காட்சிகள், வேறு பாட்டு, நீளமாக அல்லது குறுகலாக',
   'Themes for a wedding, a birthday…': 'திருமணம், பிறந்தநாள் தீம்கள்…',
   'How loud': 'சத்தம்',
   'Song changed.': 'பாட்டு மாறியது.',

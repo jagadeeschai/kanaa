@@ -2,6 +2,7 @@
  * Living pictures in the editor: the section in a photo's Motion tab, and the host that makes them. The host stays
  * mounted, so a move being made still lands on its clip when something else is selected meanwhile.
  */
+import { useMovieLanding } from '../components/MovieMaker';
 import { useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { LoaderCircle, Sparkles } from 'lucide-react';
 import { getPhoto, requestJson, waitForJob } from '../api/client';
@@ -73,7 +74,14 @@ export function LivingHost() {
     window.addEventListener(OPEN, order);
     return () => { here = false; window.removeEventListener(OPEN, order); };
   }, []);
-  return <><FeelMovesHost/><FlightsHost/><SequenceHost/><MagicHost/><VideoMagicHost/><EffectSoundsHost/></>;
+  return <><FeelMovesHost/><FlightsHost/><SequenceHost/><MagicHost/><VideoMagicHost/><EffectSoundsHost/><MovieLanding/></>;
+}
+
+/** The film made again in Clips to movie takes the place of this one, as one step to undo. */
+function MovieLanding() {
+  const editor = useContext(EditorContext);  // None until the project is read.
+  useMovieLanding(({ timeline, clips }) => { clips.forEach((clip) => editor?.addMedia(clip)); editor?.change(timeline); });
+  return null;
 }
 
 export function LivingGroup({ clip, fps }: { clip: Clip; fps: number }) {

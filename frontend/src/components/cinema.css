@@ -112,8 +112,8 @@ html[lang=ta] .studio-shell .section-heading h1{font-size:30px;line-height:1.5}h
 .hero-number{position:absolute;z-index:-1;right:32px;top:72px;font:700 min(34vh,340px)/.76 Inter,sans-serif;letter-spacing:-.06em;color:var(--ink);opacity:.35}
 
 /* Starting something new: one quiet strip, after your own work */
-.at-home .action-tiles{gap:0;margin-top:28px;border-block:1px solid var(--hairline)}
-.at-home .action-tile{height:68px;padding:0 20px;border:0;border-radius:0;background:none;transition:background .15s}
+.at-home .action-tiles{grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:0;margin-top:28px;border-block:1px solid var(--hairline)}
+.at-home .action-tile{height:auto;min-height:68px;padding:12px 14px;border:0;border-radius:0;background:none;transition:background .15s}
 .at-home .action-tile+.action-tile{border-left:1px solid var(--hairline)}
 .at-home .action-tile:hover{background:var(--wash);box-shadow:none}
 .at-home .tile-icon.tile-icon{width:24px;height:24px;background:none;color:var(--text-2)}

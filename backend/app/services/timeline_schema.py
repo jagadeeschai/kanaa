@@ -1146,6 +1146,25 @@ class Finish(Strict):
     grain: float = Field(default=0, ge=0, le=1)
 
 
+class MovieSong(Strict):
+    asset_id: str = Field(pattern=r'^[a-f0-9]{32}$')
+    name: str = Field(max_length=200)
+    seconds: float = Field(gt=0)
+
+
+class Movie(Strict):
+    """What Clips to movie (movie_service.py) was asked for, so another version can be made. Only remembered."""
+    media_ids: list[int] = Field(min_length=1, max_length=80)
+    seconds: float = Field(ge=10, le=600)
+    version: int = Field(default=0, ge=0, le=99)
+    voices: bool = True
+    must: list[int] = Field(default_factory=list, max_length=80)
+    without: list[int] = Field(default_factory=list, max_length=80)
+    song: Optional[MovieSong] = None
+    title: str = Field(default='', max_length=120)
+    dated: bool = True
+
+
 class DocumentarySound(Strict):
     enabled:bool=True
     asset_id:str=Field(pattern=r'^[a-f0-9]{32}$')
@@ -1193,6 +1212,7 @@ class Timeline(Strict):
     shutter_blur: bool = False
     # How the whole video moves (simple-feel.ts). Only remembered: the items hold the movement itself.
     feel: Optional[Literal['calm', 'romantic', 'grand', 'lively']] = None
+    movie: Optional[Movie] = None
     # The film effects have sounds of their own (effect-sounds.ts), on layers called effect-sounds. The list is every effect given one so
     # far, so a sound the person took off stays off; none means the video goes without them.
     effect_sounds: Optional[List[str]] = Field(default=None, max_length=MAX_ITEMS)

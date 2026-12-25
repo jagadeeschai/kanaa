@@ -58,7 +58,13 @@ LOCAL_DATE_TAGS = ('com.apple.quicktime.creationdate', 'com.blackmagic-design.ca
 
 
 def recorded_at(path: Path) -> str | None:
-    """When a video was filmed or a photo taken, as local wall-clock time 'YYYY-MM-DDTHH:MM', or None when it isn't recorded.
+    """`filmed_at` to the minute: 'YYYY-MM-DDTHH:MM'."""
+    found = filmed_at(path)
+    return found[:16] if found else None
+
+
+def filmed_at(path: Path) -> str | None:
+    """When a video was filmed or a photo taken, as local wall-clock time 'YYYY-MM-DDTHH:MM:SS', or None when it isn't recorded.
 
     A tag written with the camera's own time and offset is used as written; a UTC creation_time is turned into this
     Mac's time; a photo's EXIF DateTimeOriginal is already local."""
@@ -73,7 +79,7 @@ def recorded_at(path: Path) -> str | None:
             with Image.open(path) as image:
                 exif = image.getexif()
                 value = exif.get_ifd(0x8769).get(36867) or exif.get(306)
-            return datetime.strptime(str(value).strip(), '%Y:%m:%d %H:%M:%S').strftime('%Y-%m-%dT%H:%M') if value else None
+            return datetime.strptime(str(value).strip(), '%Y:%m:%d %H:%M:%S').strftime('%Y-%m-%dT%H:%M:%S') if value else None
         except Exception:
             return None
     try:
@@ -85,14 +91,14 @@ def recorded_at(path: Path) -> str | None:
     for name in LOCAL_DATE_TAGS:
         if value := tags.get(name):
             try:
-                return datetime.fromisoformat(value.replace('Z', '+00:00')[:19]).strftime('%Y-%m-%dT%H:%M')
+                return datetime.fromisoformat(value.replace('Z', '+00:00')[:19]).strftime('%Y-%m-%dT%H:%M:%S')
             except ValueError:
                 continue
     if value := tags.get('creation_time'):
         try:
             moment = datetime.fromisoformat(value.replace('Z', '+00:00'))
             if moment.year > 1971:  # Cameras with no clock write 1970 or 1904.
-                return (moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)).astimezone().strftime('%Y-%m-%dT%H:%M')
+                return (moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)).astimezone().strftime('%Y-%m-%dT%H:%M:%S')
         except ValueError:
             pass
     return None

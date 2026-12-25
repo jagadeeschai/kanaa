@@ -42,8 +42,8 @@ BUILD_KINDS = {'lyric_build', 'tall_version', 'release_pack', 'lyric_timing', 's
 def lane_of(kind: str) -> str:
     if kind == 'youtube_upload':
         return 'upload'  # Uploading waits on the network, not this Mac: it never holds up exports or other work.
-    if kind == 'who_is_in':
-        return 'ask'  # A few seconds of looking at who can be chosen: somebody is waiting to choose, even while another video is made.
+    if kind in ('who_is_in', 'movie_look'):
+        return 'ask'  # Looking at who can be chosen, or through the clips of a day: somebody is waiting for it, even while another video is made.
     return 'export' if kind in EXPORT_KINDS else 'build' if kind in BUILD_KINDS else 'work'
 
 

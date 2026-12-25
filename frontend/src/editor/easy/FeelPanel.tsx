@@ -3,8 +3,10 @@
  * at once; the camera moves take minutes to make, so they are asked for separately. The themes are under More choices.
  */
 import { useContext, useMemo, useState } from 'react';
-import { ArrowLeft, ChevronRight, LoaderCircle, Sparkles } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Clapperboard, LoaderCircle, Sparkles } from 'lucide-react';
 import { photoThumbUrl } from '../../api/client';
+import { openMovieMaker } from '../../components/MovieMaker';
+import { redress } from '../../timeline/movie';
 import { livingSource } from '../../timeline/living';
 import { mainLayer } from '../../timeline/model';
 import { applyFeel, feelMoves, feelOf, FEELS, feelWords, movesTake, type FeelId } from '../../timeline/simple-feel';
@@ -47,7 +49,7 @@ function SimpleFeel({ onMore, onMagic }: { onMore: () => void; onMagic: () => vo
 
   const pick = (id: FeelId) => {
     if (making?.why === 'feel' && 'done' in making) stopFeelMoves();  // They were for the feel before.
-    const { timeline: next, kept } = applyFeel(timeline, id);
+    const { timeline: next, kept } = timeline.movie ? redress(timeline, id) : applyFeel(timeline, id);
     change(next);
     // The next change of picture, played at once: that is where the feel shows.
     const arriving = arrivingPictures(next), show = arriving.find((clip) => clip.start >= now) ?? arriving[0];
@@ -56,7 +58,8 @@ function SimpleFeel({ onMore, onMagic }: { onMore: () => void; onMagic: () => vo
   };
 
   return <div className="ez-words-panel">
-    {!nothing && <button className="ez-magic-card" onClick={onMagic}><i style={{ backgroundImage: second ?? first }}/>
+    {timeline.movie && <button className="ez-row ez-movie" onClick={() => openMovieMaker(timeline)}><Clapperboard size={17} strokeWidth={1.6}/><span><b>{ez('Another version of this film')}</b><small>{ez('Other shots, another song, longer or shorter')}</small></span><ChevronRight size={16} strokeWidth={1.6}/></button>}
+    {!nothing && !(timeline.movie && pictures.every((clip) => mediaById?.get(clip.media_id)?.media_type === 'video')) && <button className="ez-magic-card" onClick={onMagic}><i style={{ backgroundImage: second ?? first }}/>
       <span><b><Sparkles size={15}/>{ez('Movie magic')}</b><small>{magic && 'done' in magic ? ez('Being made now…') : ez('Titles, weather, light and glass, placed to the song')}</small></span><ChevronRight size={17} strokeWidth={1.6}/></button>}
     <p className="ez-lead">{ez('How should the whole video move?')}</p>
     {nothing ? <p className="ez-note">{ez('Add a few pictures or words first.')}</p>

@@ -26,7 +26,7 @@ export const feelOf = (timeline: Timeline): Feel | null => FEELS.find((feel) => 
  * there, which say only that a value differs from its layer's style.
  */
 export type Mine = 'mine:enter' | 'mine:transition_in' | 'mine:living';
-const isMine = (item: { own?: string[] }, key: Mine) => (item.own ?? []).includes(key);
+export const isMine = (item: { own?: string[] }, key: Mine) => (item.own ?? []).includes(key);
 /** Notes that the person chose this for these items alone, or (`mine` false) for the whole video. */
 export function markMine(timeline: Timeline, ids: string[], key: Mine, mine: boolean): Timeline {
   const wanted = new Set(ids);
