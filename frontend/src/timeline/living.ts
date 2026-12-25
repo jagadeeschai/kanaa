@@ -41,7 +41,7 @@ export const livingSource = (clip: Clip) => clip.living?.original_media_id ?? cl
 export const livingSeconds = (clip: Clip) => Math.round(Math.min(LIVING_SECONDS[1], Math.max(LIVING_SECONDS[0], clipLength(clip))) * 100) / 100;
 
 /** Looks made from the clip's old video: they don't belong to the new one. */
-export const NO_LOOKS: Partial<Clip> = { colour_match: null, new_sky: null, night: null, rays: null, atmosphere: null, lens: null, halation: null, shake: null, weave: null, breathing: null, slowmo: null, motion_blur: null };
+export const NO_LOOKS: Partial<Clip> = { colour_match: null, new_sky: null, night: null, rays: null, atmosphere: null, lens: null, magic: null, halation: null, shake: null, weave: null, breathing: null, slowmo: null, motion_blur: null };
 
 /** The clip playing the made video, `seconds` long. Nothing changes if the clip has since gone or shows another picture. */
 export function setLiving(timeline: Timeline, clipId: string, picture: number, made: number, seconds: number, choice: LivingChoice): Timeline {

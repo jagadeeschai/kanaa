@@ -288,6 +288,18 @@ class BreathingLink(Strict):
     tune: Optional[Dict[str, float]] = Field(default=None, max_length=8)
 
 
+class MagicLink(Strict):
+    """A video with movie magic (video_magic_service, a made copy of its part): weather in its depth, light round somebody, or
+    people turned to dust; what it was, so Remove puts it back."""
+    original_media_id: int
+    original_in: float = Field(ge=0)
+    original_out: float = Field(gt=0)
+    weather: Literal['none', 'rain', 'snow', 'petals', 'leaves', 'fireflies'] = 'none'
+    amount: float = Field(default=0.5, ge=0, le=1)
+    energy: Literal['none', 'ribbons-gold', 'ribbons-blue', 'ribbons-rose', 'ribbons-fire', 'energy-gold', 'energy-blue', 'energy-rose', 'energy-fire'] = 'none'
+    to_dust: Literal['none', 'away', 'away-gold', 'form', 'form-gold'] = 'none'
+
+
 class BlurLink(Strict):
     """A clip with real motion blur (a made copy of its part); what it was, so Remove puts it back."""
     original_media_id: int
@@ -532,6 +544,7 @@ class Clip(Strict):
     gallery: Optional[GalleryLink] = None  # Photos hanging in the night air, a camera flying past them (a made video).
     living: Optional[LivingLink] = None  # A living picture (a made video of the camera moving through a still).
     atmosphere: Optional[AtmosphereLink] = None
+    magic: Optional[MagicLink] = None  # Weather, light or dust in a video (a made copy).
     halation: Optional[HalationLink] = None  # Film halation (a made copy).
     shake: Optional[ShakeLink] = None  # Handheld camera shake (a made copy).
     weave: Optional[WeaveLink] = None  # Film gate weave (a made copy).

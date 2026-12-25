@@ -21,7 +21,10 @@ import { markMine } from '../../timeline/simple-feel';
 import { makeFeelMoves, stopFeelMoves, useFeelMoves } from './feel-moves';
 import { t } from '../../i18n';
 import { ez } from './easy-words';
+import { howMuch, magicOf, magicVideos, withWeather } from '../../timeline/video-magic';
+import { orderMagic, useMagicLeft } from '../video-magic';
 import { AirPicture } from './AirPicture';
+import { VideoMagic } from './VideoMagic';
 import { Part, Said, Seg, Switch, useSaid } from './parts';
 
 const newId = () => crypto.randomUUID();
@@ -60,6 +63,7 @@ function SimplePicture({ clip, onMore }: { clip: Clip; onMore: () => void }) {
   const source = livingSource(clip), items = mainLayer(timeline).items, at = items.findIndex((item) => item.id === clip.id);
   const thumb = photoThumbUrl(source), before = items[at - 1] ? photoThumbUrl(livingSource(items[at - 1])) : null;
   const isPicture = mediaById?.get(source)?.media_type !== 'video';
+  const isVideo = !isPicture && !clip.living && !clip.title_sequence && clip.id !== 'brand-intro';
   const canArrive = arrives(timeline, clip.id), all = scope === 'all';
 
   const apply = (next: Timeline, message: string, play?: [number, number]) => {
@@ -105,15 +109,17 @@ function SimplePicture({ clip, onMore }: { clip: Clip; onMore: () => void }) {
     if (choice) { pause(); order(clip, source, choice); return; }
     dropLiving(clip.id); apply(stopMoving(timeline, clip.id, newId), ez('Changed.'));
   };
+  const films = all ? magicVideos(timeline, (each) => mediaById?.get(each)?.media_type === 'video') : [];
   const weather = (id: WeatherId | 'none', much: HowMuch) => {
     const ids = all ? weatherPictures(timeline, (each) => mediaById?.get(each)?.media_type === 'image').map((item) => item.id) : [clip.id];
     const { timeline: next, moves } = setWeather(timeline, ids, id, much, newId);
     if (!all && making) dropLiving(clip.id);
     setAsked('weather'); setProblem(null);
     if (next !== timeline) change(next);
+    if (all && id !== 'mist') orderMagic(films.map((each) => each.id), (each) => withWeather(magicOf(films.find((film) => film.id === each)!), id, much));
     if (all && moves.length) makeFeelMoves(moves, next, 'weather');
     else for (const { choice } of moves) { pause(); order(clip, source, choice); }
-    if (!moves.length) setSaid(ez('Changed.'));
+    if (!moves.length && !(all && films.length)) setSaid(ez('Changed.'));
   };
 
   /** This video's own pictures in the order they show, then everything else, newest first. */
@@ -123,7 +129,7 @@ function SimplePicture({ clip, onMore }: { clip: Clip; onMore: () => void }) {
   }, [backgrounds, items, source]);
 
   const moving = making && 'progress' in making ? making : null;
-  const outside = weatherIn(clip), everywhere = makingAll?.why === 'weather' ? makingAll : null, busy = all && Boolean(makingAll && 'done' in makingAll);
+  const outside = isVideo ? { id: magicOf(clip).weather, much: howMuch(magicOf(clip)) } : weatherIn(clip), filmsLeft = useMagicLeft(), everywhere = makingAll?.why === 'weather' ? makingAll : null, busy = all && Boolean(makingAll && 'done' in makingAll);
   const { people: who, gold } = peopleOf(clip.living), { light, hue } = lightOf(clip.living), turn: DayTurn = clip.living?.day ?? 'none';
   const flights = useFlights(), flying = flights && 'done' in flights ? flights : null;
   const arrival = flownInto(timeline, clip.id) ? 'fly' : arrivalOf(clip), colour = colourOf(clip), now = moveOf(clip);
@@ -164,12 +170,14 @@ function SimplePicture({ clip, onMore }: { clip: Clip; onMore: () => void }) {
       {light !== 'none' && !moving && <p className="ez-note">{ez(light === 'ribbons' ? 'Light flies round them, behind and in front.' : 'Light burns along their outline.')}</p>}
       {asked === 'light' && progress}
     </Part>}
+    {isVideo && <VideoMagic clip={clip} weather={!all}/>}
     <div className="ez-scope"><Seg label="Change" options={[['one', 'Only this one'], ['all', 'All pictures']]} value={scope} onPick={setScope}/></div>
     {(isPicture || all) && <Part title="Weather">
       <div className="ez-tiles">{WEATHERS.map(({ id, label }) => <button key={id} className={`ez-tile${outside.id === id ? ' on' : ''}`} aria-pressed={outside.id === id} disabled={busy} onClick={() => weather(id, outside.id === 'none' ? 'some' : outside.much)}>
         <span className="ez-tile-picture"><i className="ez-shot" style={{ backgroundImage: `url("${thumb}")` }}/><AirPicture id={id}/></span><span>{ez(label)}</span></button>)}</div>
       {outside.id !== 'none' && <div className="ez-much"><Seg label="How much" options={[['little', 'A little'], ['some', 'Some'], ['lots', 'A lot']]} value={outside.much} onPick={(much) => { if (!busy) weather(outside.id, much); }}/></div>}
       {asked === 'weather' && progress}
+      {all && filmsLeft > 0 && <p className="ez-making" role="status"><LoaderCircle className="spin" size={14}/>{ez('Videos still to do: {count}', { count: filmsLeft })}</p>}
       {everywhere && 'done' in everywhere && <div className="ez-offer" role="status">
         <p className="ez-making"><LoaderCircle className="spin" size={14}/>{ez('Laying it in the pictures: {done} of {total}', { done: everywhere.done + 1, total: everywhere.total })}</p>
         <progress max={everywhere.total} value={everywhere.done + everywhere.part / 100}/>

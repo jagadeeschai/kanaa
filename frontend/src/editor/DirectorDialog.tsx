@@ -3,7 +3,7 @@
  * suggests looks with their tuning, each with a reason; Apply makes them through the stack (timeline/stack.ts), and
  * Check the result has it judge the result and correct it. Nothing changes until the person presses Apply; ⌘Z undoes.
  */
-import { useContext, useEffect, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { LoaderCircle, Sparkles } from 'lucide-react';
 import { requestJson, waitForJob } from '../api/client';
@@ -31,7 +31,8 @@ export function DirectorHost() {
 }
 
 function DirectorDialog({ clipId, onClose }: { clipId: string; onClose: () => void }) {
-  const store = useContext(EditorContext)!;
+  const store = useContext(EditorContext)!, live = useRef(store);
+  live.current = store;
   const clip = findClip(store.timeline!, clipId)!;
   const [wish, setWish] = useState('');
   const [plan, setPlan] = useState<Plan | null>(null);
@@ -58,7 +59,7 @@ function DirectorDialog({ clipId, onClose }: { clipId: string; onClose: () => vo
     setError(null); setBusy({ what: 'Making the looks…', progress: 0 });
     const now = findClip(store.timeline!, clipId);
     if (!now) { setError(t('This clip is no longer in the timeline.')); setBusy(null); return; }
-    try { await restyle(store, clipId, looksToMake(plan, looksOf(now)), (progress) => setBusy({ what: 'Making the looks…', progress })); setApplied(true); setPlan({ ...plan, verdict: undefined }); }
+    try { await restyle(() => live.current, clipId, looksToMake(plan, looksOf(now)), (progress) => setBusy({ what: 'Making the looks…', progress })); setApplied(true); setPlan({ ...plan, verdict: undefined }); }
     catch (problem) { setError((problem as Error).message); } finally { setBusy(null); }
   };
   const good = plan?.verdict === 'good';

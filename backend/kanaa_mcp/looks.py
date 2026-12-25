@@ -8,19 +8,23 @@ import math
 import statistics
 
 # Looks stack in this order, each made from the one before (stack.ts LOOK_ORDER).
-ORDER = ['match', 'new_sky', 'night', 'rays', 'atmosphere', 'lens', 'halation', 'shake', 'weave', 'breathing', 'slowmo', 'blur']
+ORDER = ['match', 'new_sky', 'night', 'rays', 'atmosphere', 'lens', 'magic', 'halation', 'shake', 'weave', 'breathing', 'slowmo', 'blur']
 # Each look's link on the clip, its service route and its settings (all but the kind).
-FIELD = {'match': 'colour_match', 'new_sky': 'new_sky', 'night': 'night', 'rays': 'rays', 'atmosphere': 'atmosphere', 'lens': 'lens',
+FIELD = {'match': 'colour_match', 'new_sky': 'new_sky', 'night': 'night', 'rays': 'rays', 'atmosphere': 'atmosphere', 'lens': 'lens', 'magic': 'magic',
          'halation': 'halation', 'shake': 'shake', 'weave': 'weave', 'breathing': 'breathing', 'slowmo': 'slowmo', 'blur': 'motion_blur'}
-ROUTE = {'match': 'match', 'new_sky': 'sky', 'night': 'night', 'rays': 'rays', 'atmosphere': 'atmosphere', 'lens': 'lens', 'slowmo': 'slowmo',
+ROUTE = {'match': 'match', 'new_sky': 'sky', 'night': 'night', 'rays': 'rays', 'atmosphere': 'atmosphere', 'lens': 'lens', 'magic': 'magic', 'slowmo': 'slowmo',
          'blur': 'blur', 'halation': 'halation', 'shake': 'shake', 'weave': 'weave', 'breathing': 'breathing'}
 CHOICES = {  # Each look's choices; the first is used when switched on without one.
     'new_sky': {'sky': ['sunset', 'night', 'storm', 'blue']}, 'night': {'mood': ['moonlit', 'dark']}, 'rays': {'preset': ['soft', 'strong', 'dusty']},
     'atmosphere': {'preset': ['mist', 'sunset', 'rain', 'low-fog'], 'strength': ['medium', 'light', 'heavy']},
     'lens': {'preset': ['portrait', 'dreamy', 'rack-out', 'rack-in'], 'strength': ['medium', 'soft', 'strong']},
+    # Weather, light round somebody, and people turned to dust, together or alone (video_magic_service.py).
+    'magic': {'weather': ['none', 'rain', 'snow', 'petals', 'leaves', 'fireflies'], 'amount': [0.6, 0.3, 1.0],
+              'energy': ['none', *(f'{kind}-{hue}' for kind in ('ribbons', 'energy') for hue in ('gold', 'blue', 'rose', 'fire'))], 'to_dust': ['none', 'away', 'away-gold', 'form', 'form-gold']},
     'halation': {'preset': ['classic', 'subtle', 'dreamy']}, 'shake': {'preset': ['docu', 'float', 'impact', 'beat']},
     'weave': {'preset': ['classic', 'subtle', 'worn']}, 'breathing': {'preset': ['classic', 'subtle', 'deep']},
     'slowmo': {'factor': [2, 4, 8]}, 'blur': {'preset': ['natural', 'dreamy', 'action']}, 'match': {}}
+UNTUNED = ('slowmo', 'magic')  # Looks without fine-tuning.
 # Film stocks (filmstock.ts): one call sets these kinds, keeping the scene's own looks.
 STOCK_KINDS = ['lens', 'halation', 'shake', 'weave', 'breathing', 'blur']
 FILM_STOCKS = {
@@ -58,7 +62,7 @@ def looks_of(clip: dict) -> list[dict]:
                 look[name] = link.get(name) or options[0]
             if kind == 'shake' and link.get('hits'):
                 look['hits'] = link['hits']
-        if kind != 'slowmo' and link.get('tune'):
+        if kind not in UNTUNED and link.get('tune'):
             look['tune'] = link['tune']
         found.append(look)
     return found
@@ -98,7 +102,9 @@ def checked(look: dict) -> dict:
         out[name] = look.get(name) if look.get(name) in options else options[0]
     if kind == 'shake' and look.get('hits'):
         out['hits'] = [float(hit) for hit in look['hits']]
-    if kind != 'slowmo' and isinstance(look.get('tune'), dict) and look['tune']:
+    if kind == 'magic' and all(out[name] == 'none' for name in ('weather', 'energy', 'to_dust')):
+        raise ValueError('magic needs a weather, an energy (light round somebody) or a to_dust.')
+    if kind not in UNTUNED and isinstance(look.get('tune'), dict) and look['tune']:
         out['tune'] = {str(key): float(value) for key, value in look['tune'].items()}
     return out
 
@@ -141,7 +147,7 @@ def set_looks(clip: dict, part: dict, looks: list[dict], made: dict | None) -> d
                 link[name] = look[name]
             if kind == 'shake' and look.get('hits'):
                 link['hits'] = look['hits']
-        if kind != 'slowmo':
+        if kind not in UNTUNED:
             link['tune'] = look.get('tune')
         if kind in ('shake', 'weave') and was_steady:
             link['steadied'] = True

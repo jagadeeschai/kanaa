@@ -54,14 +54,13 @@ function MatchDialog({ clipId, others, onClose }: { clipId: string; others: bool
         for (const [index, target] of targets.entries()) {
           const now = findClip(live.current.timeline!, target.id);
           if (!now) continue;
-          await restyle(live.current, target.id, withLook(looksOf(now), { kind: 'match', reference, ...(Object.keys(tune).length ? { tune } : {}) }),
+          await restyle(() => live.current, target.id, withLook(looksOf(now), { kind: 'match', reference, ...(Object.keys(tune).length ? { tune } : {}) }),
             (progress) => setBusy(`${t('Matching clip')} ${index + 1} / ${targets.length}… ${Math.round(progress)}%`));
-          await new Promise((resolve) => setTimeout(resolve, 50));  // Let the editor take the change before the next.
         }
       } else {
         const heroClip = findClip(live.current.timeline!, hero!);
         if (!heroClip) throw new Error(t('Choose the shot to match to.'));
-        await restyle(live.current, clipId, withLook(looksOf(findClip(live.current.timeline!, clipId)!), { kind: 'match', reference: shown(heroClip), ...(Object.keys(tune).length ? { tune } : {}) }),
+        await restyle(() => live.current, clipId, withLook(looksOf(findClip(live.current.timeline!, clipId)!), { kind: 'match', reference: shown(heroClip), ...(Object.keys(tune).length ? { tune } : {}) }),
           (progress) => setBusy(`${t('Matching the colour…')} ${Math.round(progress)}%`));
       }
       onClose();

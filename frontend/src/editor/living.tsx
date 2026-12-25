@@ -17,6 +17,7 @@ import { MagicHost } from './easy/magic';
 import { FlightsHost, orderFlights, stopFlights, useFlights } from './flights';
 import { EffectSoundsHost } from './effect-sounds';
 import { SequenceHost } from './title-sequence';
+import { VideoMagicHost } from './video-magic';
 import { openLivingAll } from './LivingAllDialog';
 import { Group, InfoHead, More, Hint } from './layout';
 import { EditorContext, useEditor } from './state/EditorContext';
@@ -72,7 +73,7 @@ export function LivingHost() {
     window.addEventListener(OPEN, order);
     return () => { here = false; window.removeEventListener(OPEN, order); };
   }, []);
-  return <><FeelMovesHost/><FlightsHost/><SequenceHost/><MagicHost/><EffectSoundsHost/></>;
+  return <><FeelMovesHost/><FlightsHost/><SequenceHost/><MagicHost/><VideoMagicHost/><EffectSoundsHost/></>;
 }
 
 export function LivingGroup({ clip, fps }: { clip: Clip; fps: number }) {

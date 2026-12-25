@@ -13,6 +13,9 @@ import { hitsFor } from '../../timeline/beatsync';
 import { t } from '../../i18n';
 import { ATMOSPHERE_PRESETS } from '../../timeline/atmosphere';
 import { LENS_PRESETS } from '../../timeline/lens';
+import { LIGHTS, LIGHT_HUES, LIVING_WEATHER, type LightId } from '../../timeline/living';
+import { AMOUNTS, type HowMuch } from '../../timeline/simple-pictures';
+import { howMuch, isPlain, lightRound, NO_MAGIC, withLightRound } from '../../timeline/video-magic';
 import { clipLength, mainLayer, type Clip } from '../../timeline/model';
 import { BLUR_PRESETS } from '../../timeline/motionblur';
 import { NIGHT_MOODS } from '../../timeline/night';
@@ -37,6 +40,7 @@ const CARDS: Record<LookKind, { title: string; about: string; tune?: TuneLook }>
   rays: { title: 'God rays', about: 'Beams of light from the sun.', tune: 'rays' },
   atmosphere: { title: 'Atmosphere', about: 'Mist, haze or fog by distance.', tune: 'atmosphere' },
   lens: { title: 'Cinematic lens', about: 'Real depth of field.', tune: 'lens' },
+  magic: { title: 'Weather, light and dust', about: 'Rain, snow or petals that fall behind and in front of people, light around them, or people turning to dust.' },
   halation: { title: 'Film halation', about: 'The warm glow film gives bright highlights.', tune: 'halation' },
   shake: { title: 'Handheld shake', about: 'A believable human camera wobble.', tune: 'shake' },
   weave: { title: 'Gate weave', about: 'A slow, small film-gate drift.', tune: 'weave' },
@@ -44,7 +48,7 @@ const CARDS: Record<LookKind, { title: string; about: string; tune?: TuneLook }>
   slowmo: { title: 'Smooth slow motion', about: 'New frames made between the clip’s own.' },
   blur: { title: 'Motion blur', about: 'The smear of a film camera on what moves.', tune: 'blur' },
 };
-const MOVING: LookKind[] = ['slowmo', 'blur', 'shake', 'weave', 'breathing'];
+const MOVING: LookKind[] = ['magic', 'slowmo', 'blur', 'shake', 'weave', 'breathing'];
 
 /** A look of `kind` with its first preset, to switch it on. */
 function startLook(kind: LookKind, hero: Clip | undefined): Look | null {
@@ -55,6 +59,7 @@ function startLook(kind: LookKind, hero: Clip | undefined): Look | null {
     case 'rays': return { kind, preset: 'soft' };
     case 'atmosphere': return { kind, preset: 'mist', strength: 'medium' };
     case 'lens': return { kind, preset: 'portrait', strength: 'medium' };
+    case 'magic': return { kind, ...NO_MAGIC, weather: 'snow' };
     case 'halation': return { kind, preset: 'classic' };
     case 'shake': return { kind, preset: 'docu' };
     case 'weave': return { kind, preset: 'classic' };
@@ -75,6 +80,14 @@ function choices(look: Look): { label: string; options: Option[]; value: string 
       { label: 'How thick', options: strengths(['light', 'medium', 'heavy']), value: look.strength, set: (value) => ({ ...look, strength: value as typeof look.strength }) }];
     case 'lens': return [{ label: 'Lens', options: LENS_PRESETS, value: look.preset, set: (value) => ({ ...look, preset: value as typeof look.preset }) },
       { label: 'Blur', options: strengths(['soft', 'medium', 'strong']), value: look.strength, set: (value) => ({ ...look, strength: value as typeof look.strength }) }];
+    case 'magic': {
+      const { light, hue } = lightRound(look), plain = <T extends { id: string; label: string }>(list: readonly T[]) => list.map(({ id, label }) => ({ id, label, about: '' }));
+      return [{ label: 'Weather', options: plain(LIVING_WEATHER), value: look.weather, set: (value) => ({ ...look, weather: value as typeof look.weather }) },
+        ...(look.weather !== 'none' ? [{ label: 'How much', options: MUCH, value: howMuch(look), set: (value: string | number) => ({ ...look, amount: AMOUNTS[value as HowMuch] }) }] : []),
+        { label: 'Light around them', options: [{ id: 'none', label: 'No light', about: '' }, ...plain(LIGHTS.filter((each) => each.id !== 'none'))], value: light, set: (value) => ({ ...look, ...withLightRound(look, value as LightId, hue) }) },
+        ...(light !== 'none' ? [{ label: 'Its colour', options: plain(LIGHT_HUES), value: hue, set: (value: string | number) => ({ ...look, ...withLightRound(look, light, value as typeof hue) }) }] : []),
+        { label: 'People', options: DUSTS, value: look.to_dust, set: (value) => ({ ...look, to_dust: value as typeof look.to_dust }) }];
+    }
     case 'halation': return [{ label: 'Glow', options: [...HALATION_PRESETS], value: look.preset, set: (value) => ({ ...look, preset: value as typeof look.preset }) }];
     case 'shake': return [{ label: 'Camera', options: [...SHAKE_PRESETS], value: look.preset, set: (value) => ({ ...look, preset: value as typeof look.preset }) }];
     case 'weave': return [{ label: 'Weave', options: [...WEAVE_PRESETS], value: look.preset, set: (value) => ({ ...look, preset: value as typeof look.preset }) }];
@@ -96,6 +109,10 @@ function tunePreset(look: Look): string {
     default: return '';
   }
 }
+
+const MUCH: Option[] = [{ id: 'little', label: 'A little', about: '' }, { id: 'some', label: 'Some', about: '' }, { id: 'lots', label: 'A lot', about: '' }];
+const DUSTS: Option[] = [{ id: 'none', label: 'Stay', about: '' }, { id: 'away', label: 'Blow away', about: 'They turn to dust near the end of the clip, and the empty scene stays' }, { id: 'away-gold', label: 'Blow away in gold', about: '' },
+  { id: 'form', label: 'Appear', about: 'They gather out of the dust at the start' }, { id: 'form-gold', label: 'Appear out of gold', about: '' }];
 
 const same = (a: Look[], b: Look[]) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -160,18 +177,19 @@ export function CinematicPanel({ clip }: { clip: Clip }) {
       setDraft(withLook(draft, { ...look, hits }));
       return;
     }
+    if (look.kind === 'magic' && isPlain(look)) { setDraft(withoutLook(draft, 'magic')); return; }
     setDraft(withLook(draft, look.kind === 'shake' ? { ...look, hits: undefined } : look));
   };
   const apply = async () => {
     setError(null); setBusy(0);
-    try { await restyle(live.current, clip.id, draft, setBusy); } catch (problem) { setError((problem as Error).message); } finally { setBusy(null); }
+    try { await restyle(() => live.current, clip.id, draft, setBusy); } catch (problem) { setError((problem as Error).message); } finally { setBusy(null); }
   };
   // Every clip on the main track: these looks, made one clip after another (an Undo takes them all back).
   const applyEvery = async () => {
     const plan = looksForEvery(live.current.timeline!, draft, beats ?? []);
     if (!plan.length) { setError(t('Every clip already has these looks.')); return; }
     setError(null); setBusy(0);
-    try { await restyleEach(live.current, plan, setBusy); } catch (problem) { setError((problem as Error).message); } finally { setBusy(null); }
+    try { await restyleEach(() => live.current, plan, setBusy); } catch (problem) { setError((problem as Error).message); } finally { setBusy(null); }
   };
   const dirty = !same(draft, applied);
   const kinds = useShort(LOOK_ORDER.filter((kind) => kind !== 'match' || others.length || draft.some((each) => each.kind === kind)), (kind) => draft.some((each) => each.kind === kind));

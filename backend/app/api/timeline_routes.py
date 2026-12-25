@@ -930,6 +930,48 @@ def gate_weave(identifier: int, body: dict):
     return {'status': 'preparing', 'job_id': job_id}
 
 
+@router.post('/photos/{identifier}/magic')
+def video_magic(identifier: int, body: dict):
+    """Weather, light and dust in a video: a copy of its part with weather, light round somebody or people turned to dust (video_magic_service.py)."""
+    from app.db.database import get_connection
+    from app.services import video_magic_service as magic
+    from app.services.job_service import update_job
+    from app.services.media_service import index_media
+    from app.services.render_queue_service import enqueue_render
+    try:
+        facts = media_facts(identifier)
+        start, end = float(body['start']), float(body['end'])
+        weather, amount, energy, to_dust = str(body.get('weather') or 'none'), float(body.get('amount', 0.5)), str(body.get('energy') or 'none'), str(body.get('to_dust') or 'none')
+    except (KeyError, ValueError, TypeError) as exc:
+        raise HTTPException(400, 'This clip is not valid.') from exc
+    if facts.media_type != 'video' or not 0 <= start < end:
+        raise HTTPException(400, 'Weather, light and dust need a part of a video clip.')
+    if not magic.available():
+        raise HTTPException(409, 'This needs the depth model, which is not on this Mac.')
+    end = min(end, facts.duration or end)
+    try:
+        magic.check(weather, amount, energy, to_dust)
+        if not magic.SECONDS[0] <= end - start <= magic.SECONDS[1]:
+            raise ValueError('Weather, light and dust work on a part from half a second to a minute long. Cut the clip shorter first.')
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    target = magic.target_path(facts.path, start, end, weather, amount, energy, to_dust)
+
+    def known():
+        with get_connection() as conn:
+            row = conn.execute('SELECT id FROM photos WHERE absolute_path = ?', (str(target.resolve()),)).fetchone()
+        return row[0] if row else None
+    if target.is_file() and known():
+        return {'status': 'ready', 'output_photo_id': known()}
+    holder: dict = {}
+
+    def run(should_cancel):
+        made = magic.make(facts, start, end, weather, amount, energy, to_dust, lambda value: update_job(holder['id'], progress=value), should_cancel)
+        return {'progress': 100, 'output_photo_id': known() or index_media(made, made_name(identifier, 'weather and light'))['id']}
+    job_id = enqueue_render('magic', 'Weather, light and dust', run, reserve=lambda job: holder.update(id=job), total=100)
+    return {'status': 'preparing', 'job_id': job_id}
+
+
 @router.post('/photos/{identifier}/breathing')
 def lens_breathing(identifier: int, body: dict):
     """Lens breathing: a copy of the clip's part (film_service.py)."""

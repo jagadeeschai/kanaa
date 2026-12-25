@@ -9,13 +9,20 @@
 // With a second picture (its size and folder) the camera can fly on into it: each record is then this picture's Frame, the
 // next one's, a Flight and four more numbers: how much of the frame this moment is, whether it is the frame's first and
 // whether it is its last. Writes one RGBA frame each on stdout: alpha is what covers such words, moved.
+// Or: living_render WIDTH HEIGHT video RECORDS MASK_WIDTH MASK_HEIGHT MASKS NEAR_WIDTH NEAR_HEIGHT NEARS [PLATE_WIDTH PLATE_HEIGHT PLATE SHEET_WIDTH SHEET_HEIGHT SHEETS]
+// A real video instead of a picture (video_magic_service.py): its frames (BGRA) on stdin, and beside each one, from two pipes,
+// what is cut out of it (three grey pictures one under another: the people, the ones the light and the dust are for, and where
+// they are to be painted out) and how near everything is (grey). The camera is the video's own, so each layer lies where it was
+// filmed. RECORDS holds a Frame and a Film for every frame; PLATE is the scene without them, seen from one of its
+// moments, and SHEETS a small picture a frame (half floats): above, how far the plate gives there to fit, in shares of the width;
+// below, how much lighter or darker the frame is.
 import Foundation
 import Metal
 import MetalPerformanceShaders
 
 func fail(_ words: String) -> Never { FileHandle.standardError.write((words + "\n").data(using: .utf8)!); exit(2) }
-let arguments = CommandLine.arguments
-guard arguments.count == 4 || arguments.count == 7, let width = Int(arguments[1]), let height = Int(arguments[2]) else { fail("usage: living_render WIDTH HEIGHT FOLDER [WIDTH HEIGHT FOLDER]") }
+let arguments = CommandLine.arguments, filming = arguments.count > 4 && arguments[3] == "video"
+guard arguments.count == 4 || arguments.count == 7 || (filming && [11, 17].contains(arguments.count)), let width = Int(arguments[1]), let height = Int(arguments[2]) else { fail("usage: living_render WIDTH HEIGHT FOLDER [WIDTH HEIGHT FOLDER]") }
 let folder = URL(fileURLWithPath: arguments[3])
 
 let source = """
@@ -45,7 +52,14 @@ struct Frame {
     float hue;            // Its colour: 0 gold, 1 blue, 2 rose, 3 fire.
     float night;          // How far night has fallen: 0 day, 1 night.
     float lamps;          // How many of the lights are on, 0..1.
-    float2 spare;
+    float2 pan;           // How far a video's own camera has turned the scene since its first frame, in pixels: what falls stays in the place, not on the lens.
+};
+// What only a video has: a picture's is all zero.
+struct Film {
+    float2 anchor;        // The middle of whom the dust is made of, so its grains sit on them as they move.
+    float catching;       // 1: a grain keeps the place and colour it came loose with (blowing away); 0: it heads for where they are now.
+    float painted;        // How much of the plate is seen where they were, 0..1.
+    float4 a, b, c;       // This frame's pixel to the plate's (a homography's rows).
 };
 // Flying on into the next picture (fly_through.py). `on` 0: an ordinary frame.
 struct Flight {
@@ -99,7 +113,7 @@ static float cloud(float2 p) { return 0.5 * noise(p) + 0.27 * noise(p * 2.1 + 7.
 // Specks at one distance: each cell of a grid holds one, floating on its own path and catching the light now and then.
 static float specks(float2 p, float near, float cell, float radius, constant Frame &c) {
     float w = weight(near, c);
-    float2 q = (p - c.centre - c.shift * w) / (1.0 + c.zoom * w) + c.centre;
+    float2 q = (p - c.pan - c.centre - c.shift * w) / (1.0 + c.zoom * w) + c.centre;
     q += float2(6.0, -4.0) * c.seconds * (0.4 + near) * cell / 90.0;
     float total = 0.0;
     float2 home = floor(q / cell);
@@ -119,7 +133,7 @@ static float3 hash3(float2 p) { return float3(hash(p + 0.13), hash(p * 1.37 + 5.
 // Where a point `near` the camera would be in a frame whose camera had not moved.
 static float2 still(float2 p, float near, constant Frame &c) {
     float w = weight(near, c), swing = w - (c.pivot > 0.0 ? weight(c.pivot, c) : 0.0);
-    return (p - c.centre - c.shift * swing) / (1.0 + c.zoom * w) + c.centre;
+    return (p - c.pan - c.centre - c.shift * swing) / (1.0 + c.zoom * w) + c.centre;
 }
 
 // Rain at one distance: each column of a slanted grid has drops falling one after another at its own speed, each a
@@ -210,8 +224,8 @@ static float fireflies(float2 p, float near, float cell, float radius, constant 
 // People turned to dust. They are cut into grains a few pixels wide. A grain is part of the person until the wind, coming
 // across them from one side, works it loose; then it is a point of its own (grainPoint), with its own speed and eddies.
 static float grainSize(float2 size) { return max(2.0, 2.3 * max(size.x, size.y) / 1920.0); }
-static float loose(float2 cell, float grain, constant Frame &c) {  // How long since this grain came loose, 0..1; 0 or less: it has not.
-    float2 at = (cell + 0.5) * grain, share = clamp((at - c.from) / max(float2(1.0), c.to - c.from), 0.0, 1.0);
+static float loose(float2 cell, float grain, float2 anchor, constant Frame &c) {  // How long since this grain came loose, 0..1; 0 or less: it has not.
+    float2 at = (cell + 0.5) * grain, share = clamp((at + anchor - c.from) / max(float2(1.0), c.to - c.from), 0.0, 1.0);
     float order = 0.58 * (1.0 - share.x) + 0.10 * share.y + 0.16 * smoothstep(0.25, 0.75, cloud(at / (45.0 * grain) + c.seed)) + 0.13 * hash(cell + 0.71);
     return (c.dusted - order * 0.57) / 0.44;
 }
@@ -220,16 +234,10 @@ static float2 eddy(float2 p) {  // The way round a hill of noise, never into it.
     return float2(noise(p + float2(0, e)) - a, a - noise(p + float2(e, 0))) / e;
 }
 struct Grain { float4 place [[position]]; float size [[point_size]]; float4 colour; float glow; float wide; /* The size again: a fragment cannot read point_size. */ };
-vertex Grain grainPoint(uint id [[vertex_id]], texture2d<float> front [[texture(0)]], texture2d<float> near [[texture(1)]], constant Frame &c [[buffer(0)]]) {
-    float2 size = float2(front.get_width(), front.get_height());
-    float grain = grainSize(size), unit = max(size.x, size.y) / 1920.0;
-    uint across = uint(ceil(size.x / grain));
-    float2 cell = float2(id % across, id / across), at = (cell + 0.5) * grain;
-    Grain out; out.place = float4(-9.0, -9.0, 0.0, 1.0); out.size = 1.0; out.colour = 0.0; out.glow = 0.0; out.wide = 1.0;
-    float age = loose(cell, grain, c);
-    if (age <= 0.0 || age >= 1.0 || any(at < c.from - grain) || any(at > c.to + grain)) return out;
-    float4 one = front.sample(smooth, at);
-    if (one.a < 0.05) return out;
+static Grain nowhere() { Grain out; out.place = float4(-9.0, -9.0, 0.0, 1.0); out.size = 1.0; out.colour = 0.0; out.glow = 0.0; out.wide = 1.0; return out; }
+// A grain of the colour `one` that came loose from `at`, `age` of the way to nothing.
+static Grain blown(float2 cell, float2 at, float4 one, float near, float age, float grain, float2 size, constant Frame &c) {
+    Grain out = nowhere(); float unit = max(size.x, size.y) / 1920.0;
     float3 own = hash3(cell * 1.17 + 3.3), also = hash3(cell * 2.31 + 9.1);
     // Off with a tug, then away on the wind, up a little; the eddies carry neighbours together, so it streams.
     float reach = (0.35 + 0.9 * own.x * own.x + 0.25 * own.y) * 780.0 * pow(age, 1.55);
@@ -238,7 +246,7 @@ vertex Grain grainPoint(uint id [[vertex_id]], texture2d<float> front [[texture(
     went += eddy(on / 210.0 + float2(-c.seconds * 0.35, c.seed)) * 135.0 * age + eddy(on / 62.0 + float2(-c.seconds * 0.7, c.seed * 2.0)) * 34.0 * age;
     went += (also.xy - 0.5) * 46.0 * age;
     float2 q = at + went * unit;
-    float w = weight(near.sample(nearness, at).r, c), swing = w - (c.pivot > 0.0 ? weight(c.pivot, c) : 0.0);
+    float w = weight(near, c), swing = w - (c.pivot > 0.0 ? weight(c.pivot, c) : 0.0);
     float2 p = ((q - c.centre) * (1.0 + c.zoom * w) + c.shift * swing) * c.base + c.centre;  // As found() goes back.
     float big = 1.0 + 1.1 * pow(also.z, 6.0);  // A few larger flakes among them.
     float across_ = grain * c.base * mix(1.35, (0.55 + 0.55 * own.y) * big, smoothstep(0.0, 0.45, age));
@@ -252,6 +260,32 @@ vertex Grain grainPoint(uint id [[vertex_id]], texture2d<float> front [[texture(
     out.place = float4(p.x / size.x * 2.0 - 1.0, 1.0 - p.y / size.y * 2.0, 0.0, 1.0);
     return out;
 }
+vertex Grain grainPoint(uint id [[vertex_id]], texture2d<float> front [[texture(0)]], texture2d<float> near [[texture(1)]], constant Frame &c [[buffer(0)]]) {
+    float2 size = float2(front.get_width(), front.get_height());
+    float grain = grainSize(size);
+    uint across = uint(ceil(size.x / grain));
+    float2 cell = float2(id % across, id / across), at = (cell + 0.5) * grain;
+    float age = loose(cell, grain, float2(0.0), c);
+    if (age <= 0.0 || age >= 1.0 || any(at < c.from - grain) || any(at > c.to + grain)) return nowhere();
+    float4 one = front.sample(smooth, at);
+    return one.a < 0.05 ? nowhere() : blown(cell, at, one, near.sample(nearness, at).r, age, grain, size, c);
+}
+// In a video whoever turns to dust goes on moving, and so does the camera. The grid of grains sits on them; each grain keeps
+// the colour and the place in the scene it had when it came loose.
+struct Kept { float2 at; float2 spare; float4 colour; };
+static float2 cellOf(uint id, float2 size, float grain) { uint2 many = uint2(ceil(size / grain)); return float2(int2(id % many.x, id / many.x) - int2(many / 2)); }
+kernel void keepGrains(texture2d<float> front [[texture(0)]], device Kept *kept [[buffer(1)]], constant Frame &c [[buffer(0)]], constant Film &film [[buffer(4)]], uint id [[thread_position_in_grid]]) {
+    float2 size = float2(front.get_width(), front.get_height()); float grain = grainSize(size);
+    float2 cell = cellOf(id, size, grain), at = (cell + 0.5) * grain + film.anchor;
+    if (film.catching > 0.5 && loose(cell, grain, film.anchor, c) > 0.0) return;
+    bool inside_ = all(at >= 0.0) && all(at <= size) && all(at >= c.from - grain) && all(at <= c.to + grain);
+    kept[id].at = at - c.pan; kept[id].colour = inside_ ? front.sample(smooth, at) : float4(0.0);
+}
+vertex Grain keptPoint(uint id [[vertex_id]], constant Kept *kept [[buffer(1)]], constant Frame &c [[buffer(0)]], constant Film &film [[buffer(4)]], constant float2 &size [[buffer(2)]]) {
+    float grain = grainSize(size); float2 cell = cellOf(id, size, grain);
+    float age = loose(cell, grain, film.anchor, c); float4 one = kept[id].colour;
+    return age <= 0.0 || age >= 1.0 || one.a < 0.05 ? nowhere() : blown(cell, kept[id].at + c.pan, one, c.who, age, grain, size, c);
+}
 fragment float4 grainDrawn(Grain in [[stage_in]], float2 where [[point_coord]]) {
     float d = length(where - 0.5) * in.wide, r = (in.wide - 1.0) * (in.glow > 0.02 ? 0.125 : 0.5);
     float cover = (1.0 - smoothstep(r - 0.6, r + 0.5, d)) * in.colour.a;
@@ -259,9 +293,9 @@ fragment float4 grainDrawn(Grain in [[stage_in]], float2 where [[point_coord]]) 
     return float4(in.colour.rgb * cover + float3(1.0, 0.66, 0.28) * halo * 0.6, cover);  // The halo is light, so it covers nothing.
 }
 // The people as they are now: what has not come loose, under the grains that have.
-static float4 dust(texture2d<float> front, texture2d<float> grains, float2 q, uint2 id, constant Frame &c, float2 size) {
+static float4 dust(texture2d<float> front, texture2d<float> grains, float2 q, uint2 id, constant Frame &c, float2 anchor, float2 size) {
     float grain = grainSize(size);
-    float4 whole = c.dusted >= 1.0 || loose(floor(q / grain), grain, c) > 0.0 ? float4(0.0) : sharp(front, q), over = grains.read(id);
+    float4 whole = c.dusted >= 1.0 || loose(floor((q - anchor) / grain), grain, anchor, c) > 0.0 ? float4(0.0) : sharp(front, q), over = grains.read(id);
     float a = over.a + whole.a * (1.0 - over.a);
     return a > 0.001 || over.r > 0.0 ? float4((over.rgb + whole.rgb * whole.a * (1.0 - over.a)) / max(a, 0.02), max(a, min(0.02, over.r))) : float4(0.0);
 }
@@ -458,7 +492,7 @@ kernel void draw(texture2d<float> back [[texture(0)]], texture2d<float> middle [
                  texture2d<float, access::write> out [[texture(6)]], texture2d<float> grains [[texture(7)]],
                  texture2d<float> next [[texture(8)]], texture2d<float> trails [[texture(9)]],
                  texture2d<float> outside [[texture(10)]], texture2d<float> inside [[texture(11)]],
-                 texture2d<float> evenings [[texture(12)]], texture2d<float> farLamps [[texture(13)]], texture2d<float> nearLamps [[texture(14)]], constant Night &night [[buffer(2)]], constant Lamp *lamps [[buffer(3)]], constant Frame &c [[buffer(0)]], constant Flight &fly [[buffer(1)]], uint2 id [[thread_position_in_grid]]) {
+                 texture2d<float> evenings [[texture(12)]], texture2d<float> farLamps [[texture(13)]], texture2d<float> nearLamps [[texture(14)]], constant Night &night [[buffer(2)]], constant Lamp *lamps [[buffer(3)]], constant Frame &c [[buffer(0)]], constant Flight &fly [[buffer(1)]], constant Film &film [[buffer(4)]], uint2 id [[thread_position_in_grid]]) {
     float2 p = float2(id) + 0.5, size = float2(out.get_width(), out.get_height());
     float backDepth, middleDepth, frontDepth;
     bool flying = fly.on > 0.5;
@@ -468,7 +502,7 @@ kernel void draw(texture2d<float> back [[texture(0)]], texture2d<float> middle [
     float2 f = found(frontNear, flying ? (p - fly.at) / grown.z + fly.at : p, c, frontDepth);
     float3 colour = sharp(back, b).rgb;
     float unit = max(size.x, size.y) / 1920.0;
-    float4 things = sharp(middle, m), people = c.dusted <= 0.0 ? sharp(front, f) : dust(front, grains, f, id, c, size);
+    float4 things = sharp(middle, m), people = c.dusted <= 0.0 ? sharp(front, f) : dust(front, grains, f, id, c, film.anchor, size);
     float scene = 1.0;  // How much of this scene still hides the next one: the farthest opens first, from where the camera heads.
     float2 coming = 0.0;  // Where in the next picture this is.
     if (flying) {
@@ -499,7 +533,7 @@ kernel void draw(texture2d<float> back [[texture(0)]], texture2d<float> middle [
     }
     float3 ground = colour;  // The scene as it is now, for what is left of it in a flight.
     if (c.mist > 0.0) {  // Thicker the farther away, drifting slowly, and never over what stands in front.
-        float2 at = b / (520.0 * unit) + float2(c.seconds * 0.05, 0.0);
+        float2 at = (b - c.pan) / (520.0 * unit) + float2(c.seconds * 0.05, 0.0);
         float bank = smoothstep(0.32, 0.72, cloud(at * float2(1.0, 2.4) + c.seed));
         float low = smoothstep(0.15, 0.6, p.y / size.y) * (1.0 - smoothstep(0.75, 1.0, p.y / size.y) * 0.5);
         float thick = c.mist * bank * low * (1.0 - smoothstep(0.15, 0.75, backDepth)) * 0.6;
@@ -507,14 +541,14 @@ kernel void draw(texture2d<float> back [[texture(0)]], texture2d<float> middle [
     }
     float lit_ = c.energy > 0.5 ? (flying ? fly.people : 1.0) : 0.0;
     float3 tint = hued(c.hue);
-    float4 trail = c.energy > 0.5 && c.energy < 1.5 ? trails.read(id) * lit_ : float4(0.0);
+    float4 trail = c.energy > 0.5 && c.energy < 1.5 ? trails.read(id) * lit_ * (1.0 - smoothstep(0.35, 0.95, c.dusted)) : float4(0.0);  // Nobody left to fly round.
     if (c.energy > 1.5) {
         float there = lit_ * (1.0 - smoothstep(0.0, 0.6, c.dusted)) * smoothstep(0.0, 1.2, c.seconds);
         // Round them, never where they stood: nothing is left of it once they have blown away.
-        float2 e = burning(f / unit, outside.sample(smooth, f).r / unit, c) * there * exp(-inside.sample(smooth, f).r / unit / 3.0);
+        float2 e = burning((f - film.anchor) / unit, outside.sample(smooth, f).r / unit, c) * there * exp(-inside.sample(smooth, f).r / unit / 3.0);
         trail = float4(0.0, 0.0, e);
         float deep = inside.sample(smooth, f).r / unit, rim = (0.55 * exp(-deep / 10.0) + 1.5 * exp(-deep / 2.2)) * there * (1.0 - smoothstep(1.0, 4.0, outside.sample(smooth, f).r / unit));  // Not on anyone further off.
-        people.rgb = over_(people.rgb, tint * rim * (0.35 + 0.5 * dot(people.rgb, float3(0.3, 0.59, 0.11))) * (0.6 + 0.8 * cloud(f / unit / 60.0 + float2(0.0, c.seconds))));
+        people.rgb = over_(people.rgb, tint * rim * (0.35 + 0.5 * dot(people.rgb, float3(0.3, 0.59, 0.11))) * (0.6 + 0.8 * cloud((f - film.anchor) / unit / 60.0 + float2(0.0, c.seconds))));
     }
     colour = mix(colour, things.rgb, things.a);
     colour = over_(colour * (1.0 - lampsNear.a), lampsNear.rgb);
@@ -586,11 +620,38 @@ kernel void gather(texture2d<float> one [[texture(0)]], texture2d<float, access:
     float4 before = share.y > 0.5 ? float4(0.0) : sum.read(id);
     sum.write(before + one.read(id) * share.x, id);
 }
+// A video's frame laid out as a picture's layers: the scene (with them painted out as far as they have gone) and the people.
+kernel void footage(texture2d<float> frame [[texture(0)]], texture2d<float> masks [[texture(1)]], texture2d<float> nears [[texture(2)]], texture2d<float> plate [[texture(3)]], texture2d<float> sheet [[texture(8)]],
+                    texture2d<float, access::write> back [[texture(4)]], texture2d<float, access::write> front [[texture(5)]], texture2d<float, access::write> backNear [[texture(6)]], texture2d<float, access::write> frontNear [[texture(7)]],
+                    constant Frame &c [[buffer(0)]], constant Film &film [[buffer(4)]], uint2 id [[thread_position_in_grid]]) {
+    float2 p = float2(id) + 0.5, share = p / float2(frame.get_width(), frame.get_height()), size = float2(masks.get_width(), masks.get_height() / 3);
+    float2 on = clamp(share * size, 0.5, size - 0.5);
+    float everyone = masks.sample(smooth, on).r, them = masks.sample(smooth, on + float2(0.0, size.y)).r;
+    float3 colour = frame.read(id).rgb, scene = colour;
+    if (film.painted > 0.0) {
+        float gone = masks.sample(smooth, on + float2(0.0, 2.0 * size.y)).r * film.painted;
+        if (gone > 0.0) {
+            float2 grid = float2(sheet.get_width(), sheet.get_height() / 2), cell = clamp(share * grid, 0.5, grid - 0.5);
+            float2 at = p + sheet.sample(smooth, cell).rg * float(frame.get_width());
+            float3 q = float3(dot(film.a.xyz, float3(at, 1.0)), dot(film.b.xyz, float3(at, 1.0)), dot(film.c.xyz, float3(at, 1.0)));
+            scene = mix(scene, clamp(sharp(plate, q.xy / q.z).rgb + sheet.sample(smooth, cell + float2(0.0, grid.y)).rgb, 0.0, 1.0), gone);
+        }
+    }
+    bool chosen = c.dusted > 0.0 || film.painted > 0.0 || c.energy > 0.5;
+    back.write(float4(scene, 0.0), id);
+    front.write(float4(colour, chosen ? them : everyone), id);
+    backNear.write(float4(nears.sample(smooth, share * float2(nears.get_width(), nears.get_height())).r), id);
+    frontNear.write(float4(c.who), id);
+}
+kernel void marked(texture2d<float> front [[texture(0)]], texture2d<float, access::write> outside [[texture(1)]], texture2d<float, access::write> inside [[texture(2)]], uint2 id [[thread_position_in_grid]]) {
+    bool on = front.read(id).a > 0.5; outside.write(float4(on ? 1.0 : 0.0), id); inside.write(float4(on ? 0.0 : 1.0), id);
+}
 kernel void given(texture2d<float> sum [[texture(0)]], texture2d<float, access::write> out [[texture(1)]], uint2 id [[thread_position_in_grid]]) { out.write(sum.read(id), id); }
 """
 
 guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { fail("No GPU found.") }
 let pipeline: MTLComputePipelineState, gatherPipeline: MTLComputePipelineState, givenPipeline: MTLComputePipelineState, grainPipeline: MTLRenderPipelineState, ribbonPipeline: MTLRenderPipelineState, sparkPipeline: MTLRenderPipelineState, lampPipeline: MTLRenderPipelineState
+let footagePipeline: MTLComputePipelineState, markedPipeline: MTLComputePipelineState, keepPipeline: MTLComputePipelineState, keptPipeline: MTLRenderPipelineState
 do {
     let library = try device.makeLibrary(source: source, options: nil)
     pipeline = try device.makeComputePipelineState(function: library.makeFunction(name: "draw")!)
@@ -604,6 +665,11 @@ do {
     into.sourceRGBBlendFactor = .one; into.sourceAlphaBlendFactor = .one
     into.destinationRGBBlendFactor = .oneMinusSourceAlpha; into.destinationAlphaBlendFactor = .oneMinusSourceAlpha
     grainPipeline = try device.makeRenderPipelineState(descriptor: points)
+    points.vertexFunction = library.makeFunction(name: "keptPoint")
+    keptPipeline = try device.makeRenderPipelineState(descriptor: points)
+    footagePipeline = try device.makeComputePipelineState(function: library.makeFunction(name: "footage")!)
+    markedPipeline = try device.makeComputePipelineState(function: library.makeFunction(name: "marked")!)
+    keepPipeline = try device.makeComputePipelineState(function: library.makeFunction(name: "keepGrains")!)
     func added(_ vertex: String, _ fragment: String, _ kind: MTLPrimitiveTopologyClass) throws -> MTLRenderPipelineState {  // Light on light adds up.
         let d = MTLRenderPipelineDescriptor()
         d.vertexFunction = library.makeFunction(name: vertex); d.fragmentFunction = library.makeFunction(name: fragment); d.inputPrimitiveTopology = kind
@@ -677,7 +743,7 @@ func measure(_ picture: Picture, _ box: [Float], _ buffer: MTLCommandBuffer) {
     picture.edges.inside = away { $0 <= 127 }
 }
 /// One frame of a picture, `v` its Frame and `flight` its Flight, over `next` when it is flying.
-func draw(_ picture: Picture, _ v: [Float], _ flight: [Float], over next: MTLTexture, _ buffer: MTLCommandBuffer) {
+func draw(_ picture: Picture, _ v: [Float], _ flight: [Float], over next: MTLTexture, _ buffer: MTLCommandBuffer, film: [Float] = [Float](repeating: 0, count: 16), kept: MTLBuffer? = nil) {
     if v[20] > 0 {  // Someone is turning to dust: the loose grains first, the picture under them after.
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = picture.grains
@@ -685,7 +751,12 @@ func draw(_ picture: Picture, _ v: [Float], _ flight: [Float], over next: MTLTex
         pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
         pass.colorAttachments[0].storeAction = .store
         guard let drawing = buffer.makeRenderCommandEncoder(descriptor: pass) else { fail("The GPU stopped.") }
-        if v[20] < 1 {
+        if v[20] < 1, let kept = kept {
+            drawing.setRenderPipelineState(keptPipeline)
+            drawing.setVertexBytes(v, length: 128, index: 0); drawing.setVertexBuffer(kept, offset: 0, index: 1)
+            drawing.setVertexBytes([Float(picture.width), Float(picture.height)], length: 8, index: 2); drawing.setVertexBytes(film, length: 64, index: 4)
+            drawing.drawPrimitives(type: .point, vertexStart: 0, vertexCount: picture.grainCount)
+        } else if v[20] < 1 {
             drawing.setRenderPipelineState(grainPipeline)
             drawing.setVertexTexture(picture.layers[2], index: 0); drawing.setVertexTexture(picture.layers[5], index: 1)
             drawing.setVertexBytes(v, length: 128, index: 0)
@@ -730,12 +801,79 @@ func draw(_ picture: Picture, _ v: [Float], _ flight: [Float], over next: MTLTex
     }
     if v[26] > 1.5 && picture.edges.outside == nil { measure(picture, Array(v[22..<26]), buffer) }
     compute(pipeline, picture.layers + [picture.out, picture.grains, next, picture.trails, picture.edges.outside ?? nothing, picture.edges.inside ?? nothing, picture.evening?.sky ?? nothing, picture.evening?.far ?? nothing, picture.evening?.near ?? nothing], picture.width, picture.height, buffer) {
-        $0.setBytes(v, length: 128, index: 0); $0.setBytes(flight, length: 64, index: 1)
+        $0.setBytes(v, length: 128, index: 0); $0.setBytes(flight, length: 64, index: 1); $0.setBytes(film, length: 64, index: 4)
         if let evening = picture.evening { $0.setBuffer(evening.facts, offset: 0, index: 2); $0.setBuffer(evening.lamps, offset: 0, index: 3) } else { $0.setBytes(still, length: 64, index: 2); $0.setBytes(still, length: 64, index: 3) }
     }
 }
-let nothing = texture(.rgba8Unorm, .shaderRead, .shared, 1, 1)
+let nothing = texture(.rgba8Unorm, .shaderRead, .shared, 1, 1), still = [Float](repeating: 0, count: 16)
+/// A video, frame by frame: its own pixels, what is cut out of them and how near they are, laid out as a picture's layers.
+func runVideo() {
+    func number(_ at: Int) -> Int { guard let n = Int(arguments[at]) else { fail("A size is wrong.") }; return n }
+    let maskWidth = number(5), maskHeight = number(6), nearWidth = number(8), nearHeight = number(9)
+    guard let records = try? Data(contentsOf: URL(fileURLWithPath: arguments[4])), let maskPipe = FileHandle(forReadingAtPath: arguments[7]), let nearPipe = FileHandle(forReadingAtPath: arguments[10]) else { fail("A part of the video is missing.") }
+    var plate = nothing
+    var sheet = nothing, sheetPipe: FileHandle?
+    if arguments.count == 17 {
+        guard let pipe = FileHandle(forReadingAtPath: arguments[16]) else { fail("A part of the video is missing.") }
+        sheet = texture(.rgba16Float, .shaderRead, .shared, number(14), number(15)); sheetPipe = pipe
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: arguments[13])), data.count == number(11) * number(12) * 4 else { fail("The scene behind them is not whole.") }
+        plate = texture(.rgba8Unorm, .shaderRead, .shared, number(11), number(12))
+        data.withUnsafeBytes { plate.replace(region: MTLRegionMake2D(0, 0, plate.width, plate.height), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: plate.width * 4) }
+    }
+    let full: MTLTextureUsage = [.shaderRead, .shaderWrite]
+    let frame = texture(.bgra8Unorm, .shaderRead), masks = texture(.r8Unorm, .shaderRead, .shared, maskWidth, maskHeight * 3), nears = texture(.r8Unorm, .shaderRead, .shared, nearWidth, nearHeight)
+    let back = texture(.rgba8Unorm, full, .private), front = texture(.rgba8Unorm, full, .private), backNear = texture(.r16Float, full, .private), frontNear = texture(.r16Float, full, .private), far = texture(.r32Float, .shaderRead, .shared, 1, 1)
+    let grain = max(2.0, 2.3 * Float(max(width, height)) / 1920.0), many = Int((Float(width) / grain).rounded(.up)) * Int((Float(height) / grain).rounded(.up))
+    let picture = Picture(width: width, height: height, grainCount: many, layers: [back, nothing, front, backNear, far, frontNear], out: out,
+                          grains: texture(.rgba16Float, [.shaderRead, .renderTarget], .private), trails: texture(.rgba16Float, [.shaderRead, .renderTarget], .private), edges: Edges(), evening: nil)
+    let each = 192
+    var pixels = Data(count: width * height * 4), kept: MTLBuffer?, marks: [MTLTexture] = []
+    func filled(_ from: FileHandle, _ t: MTLTexture, _ row: Int) -> Bool {
+        guard let data = try? from.read(upToCount: row * t.height), data.count == row * t.height else { return false }
+        data.withUnsafeBytes { t.replace(region: MTLRegionMake2D(0, 0, t.width, t.height), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: row) }
+        return true
+    }
+    for index in 0..<(records.count / each) {
+        let more: Bool = autoreleasepool {
+            // The last cut-out stays when there is no newer one, so a frame more or less than were looked at is no trouble.
+            guard filled(FileHandle.standardInput, frame, width * 4) else { return false }
+            _ = filled(maskPipe, masks, maskWidth); _ = filled(nearPipe, nears, nearWidth)
+            if let pipe = sheetPipe { _ = filled(pipe, sheet, sheet.width * 8) }
+            var numbers = [Float](repeating: 0, count: each / 4)
+            _ = numbers.withUnsafeMutableBytes { records.copyBytes(to: $0, from: (index * each)..<((index + 1) * each)) }
+            let v = Array(numbers[0..<32]), film = Array(numbers[32..<48])
+            guard let buffer = queue.makeCommandBuffer() else { fail("The GPU stopped.") }
+            compute(footagePipeline, [frame, masks, nears, plate, back, front, backNear, frontNear, sheet], width, height, buffer) { $0.setBytes(v, length: 128, index: 0); $0.setBytes(film, length: 64, index: 4) }
+            if v[20] > 0 || film[3] > 0 {
+                if kept == nil { kept = device.makeBuffer(length: many * 32, options: .storageModePrivate) }
+                guard let kept = kept, let encoder = buffer.makeComputeCommandEncoder() else { fail("The GPU stopped.") }
+                encoder.setComputePipelineState(keepPipeline); encoder.setTexture(front, index: 0); encoder.setBytes(v, length: 128, index: 0); encoder.setBuffer(kept, offset: 0, index: 1); encoder.setBytes(film, length: 64, index: 4)
+                encoder.dispatchThreads(MTLSize(width: many, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 256, height: 1, depth: 1))
+                encoder.endEncoding()
+            }
+            if v[26] > 1.5 {
+                if marks.isEmpty {
+                    marks = [texture(.r32Float, full, .private), texture(.r32Float, full, .private)]
+                    picture.edges.outside = texture(.r32Float, full, .private); picture.edges.inside = texture(.r32Float, full, .private)
+                }
+                compute(markedPipeline, [front, marks[0], marks[1]], width, height, buffer)
+                let distance = MPSImageEuclideanDistanceTransform(device: device)
+                distance.searchLimitRadius = 400
+                distance.encode(commandBuffer: buffer, sourceTexture: marks[0], destinationTexture: picture.edges.outside!)
+                distance.encode(commandBuffer: buffer, sourceTexture: marks[1], destinationTexture: picture.edges.inside!)
+            }
+            draw(picture, v, still, over: nothing, buffer, film: film, kept: kept)
+            buffer.commit(); buffer.waitUntilCompleted()
+            if buffer.error != nil { fail("The GPU stopped: \(buffer.error!)") }
+            pixels.withUnsafeMutableBytes { out.getBytes($0.baseAddress!, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0) }
+            FileHandle.standardOutput.write(pixels)
+            return true
+        }
+        if !more { break }
+    }
+}
 let out = texture(.rgba8Unorm, [.shaderRead, .shaderWrite])
+if filming { runVideo(); exit(0) }
 let first = opened(folder, width, height, out)
 var second: Picture?, sum: MTLTexture?
 if arguments.count == 7 {
@@ -743,7 +881,6 @@ if arguments.count == 7 {
     second = opened(URL(fileURLWithPath: arguments[6]), w, h, texture(.rgba16Float, [.shaderRead, .shaderWrite], .private, w, h))
     sum = texture(.rgba32Float, [.shaderRead, .shaderWrite], .private)
 }
-let still = [Float](repeating: 0, count: 16)
 let input = FileHandle.standardInput, output = FileHandle.standardOutput
 var pixels = Data(count: width * height * 4)
 let record = second == nil ? 128 : 336

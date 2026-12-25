@@ -85,14 +85,15 @@ def register(server, api, media, timeline_of, save, find, look_up, list_media, R
                 'notes': ['Looks are made copies of a video clip (not photos), stacked in `order`; each can take "tune": {setting: value}.',
                           'colour match needs "reference": {"media", "start", "end"} (the shot to match).',
                           'shake preset "beat" jolts on each beat of the project\'s song (found for you).',
-                          'Moving looks (shake, weave, breathing, slow motion, blur) do not show in preview_looks; look after applying.']}
+                          '"magic" is weather that falls behind and in front of people, light round the largest person (energy) and people turning to dust (to_dust), together or alone; the first time takes about ten times the length of the clip, which can be up to a minute long.',
+                          'Moving looks (magic, shake, weave, breathing, slow motion, blur) do not show in preview_looks; look after applying.']}
 
     @server.tool(annotations=CHANGES)
     def set_cinematic_looks(project_id: int, clip_ids: list[str], looks: LookList | None = None, film_stock: Literal['classic', 'retro', 'docu', 'dream', 'action', 'none'] | None = None) -> list[dict]:
         """Gives video clips exactly these cinematic looks (as the editor's Cinematic tab): `looks` [{"kind", choices...,
         "tune"?}] replaces the clip's looks ([] takes them all off); without it the clip keeps its own. `film_stock` then
         sets the camera and film looks (lens, halation, shake, weave, breathing, blur) to that bundle, keeping the
-        scene's own (match, sky, night, rays, atmosphere, slow motion); "none" takes the bundle off. Each look is made on
+        scene's own (match, sky, night, rays, atmosphere, magic, slow motion); "none" takes the bundle off. Each look is made on
         this Mac's GPU (the first time can take a minute a look); all clips change as one undo step. See look_options."""
         before = timeline_of(project_id)
         after = copy.deepcopy(before)

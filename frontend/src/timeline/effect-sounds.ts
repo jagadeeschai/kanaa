@@ -39,6 +39,12 @@ const AIR: Record<string, SoundKind> = { rain: 'rain', snow: 'breeze', petals: '
 const isFlower = (preset: string) => preset === 'marigold' || preset === 'roses' || preset === 'jasmine';
 export const orderKey = ({ kind, seconds, lands }: SoundOrder) => `${kind} ${seconds} ${lands}`;
 
+/** What falls, shines or blows away in a clip: a living picture's own, or the movie magic laid in a video. */
+function inIt(clip: Clip): { weather: string; amount: number; energy: string; dust: string } {
+  const { living, magic } = clip, or = (...found: (string | undefined)[]) => found.find((each) => each && each !== 'none') ?? 'none', weather = or(living?.weather, magic?.weather);
+  return { weather, amount: (living?.weather === weather ? living.weather_amount : magic?.amount) ?? 0.6, energy: or(living?.energy, magic?.energy), dust: or(living?.to_dust, magic?.to_dust) };
+}
+
 /** Every effect with a sound, in time order. `madeLength`: how long a clip's own video is, when known. */
 export function soundCues(timeline: Timeline, madeLength: (mediaId: number) => number | null | undefined = () => null): SoundCue[] {
   const { fps } = timeline.format, main = mainLayer(timeline).items.filter((clip) => clip.enabled !== false), cues: SoundCue[] = [];
@@ -52,12 +58,12 @@ export function soundCues(timeline: Timeline, madeLength: (mediaId: number) => n
 
   /** When this shot's people start to go, or have all come, in its own seconds. As dusted in living_picture_service.py. */
   const dust = (clip: Clip): { from: number; lasts: number; away: boolean } | null => {
-    const kind = clip.living?.to_dust ?? 'none';
+    const kind = inIt(clip).dust, slower = clip.slowmo?.factor ?? 1;  // Slow motion is made after the dust, so it stretches it.
     if (kind === 'none') return null;
-    const own = madeLength(clip.media_id) ?? clip.in + clip.out, fly = clip.living!.fly, away = kind.startsWith('away');
+    const own = (madeLength(clip.media_id) ?? clip.in + clip.out) / slower, fly = clip.living?.fly, away = kind.startsWith('away');
     const whole = away && fly ? Math.min(own, fly.at - fly.lasts + DUST_REST) : own;
     const lasts = Math.min(DUST_SECONDS, whole * DUST_SHARE), rest = Math.min(DUST_REST, whole * 0.15);
-    return { from: clip.start + ((away ? whole - rest - lasts : rest) - clip.in) / clip.speed, lasts: lasts / clip.speed, away };
+    return { from: clip.start + ((away ? whole - rest - lasts : rest) * slower - clip.in) / clip.speed, lasts: (lasts * slower) / clip.speed, away };
   };
   for (const [at, clip] of main.entries()) {
     const end = clip.start + clipLength(clip), fly = clip.living?.fly, before = main[at - 1], going = dust(clip);
@@ -98,8 +104,8 @@ export function soundCues(timeline: Timeline, madeLength: (mediaId: number) => n
     }
     close();
   };
-  steady((clip) => { const kind = AIR[clip.living?.weather ?? 'none']; return kind ? [kind, 0.7 + 0.5 * (clip.living!.weather_amount ?? 0.6)] : null; }, () => true);
-  steady((clip) => { const energy = clip.living?.energy ?? 'none'; return energy === 'none' ? null : [energy.startsWith('energy') ? 'energy' : 'ribbons', 1]; }, (a, b) => livingSource(a) === livingSource(b));
+  steady((clip) => { const { weather, amount } = inIt(clip), kind = AIR[weather]; return kind ? [kind, 0.7 + 0.5 * amount] : null; }, () => true);
+  steady((clip) => { const { energy } = inIt(clip); return energy === 'none' ? null : [energy.startsWith('energy') ? 'energy' : 'ribbons', 1]; }, (a, b) => livingSource(a) === livingSource(b));
 
   // Crickets, from when night has fallen in a picture until morning comes. Weather has a sound of its own.
   let dark: { id: string; from: number; to: number } | null = null;
