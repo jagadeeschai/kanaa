@@ -22,7 +22,7 @@ import MetalPerformanceShaders
 
 func fail(_ words: String) -> Never { FileHandle.standardError.write((words + "\n").data(using: .utf8)!); exit(2) }
 let arguments = CommandLine.arguments, filming = arguments.count > 4 && arguments[3] == "video"
-guard arguments.count == 4 || arguments.count == 7 || (filming && [11, 17, 20].contains(arguments.count)), let width = Int(arguments[1]), let height = Int(arguments[2]) else { fail("usage: living_render WIDTH HEIGHT FOLDER [WIDTH HEIGHT FOLDER]") }
+guard arguments.count == 4 || arguments.count == 7 || (filming && [11, 17, 20, 21].contains(arguments.count)), let width = Int(arguments[1]), let height = Int(arguments[2]) else { fail("usage: living_render WIDTH HEIGHT FOLDER [WIDTH HEIGHT FOLDER]") }
 let folder = URL(fileURLWithPath: arguments[3])
 
 let source = """
@@ -51,7 +51,7 @@ struct Frame {
     float energy;         // 0 none, 1 ribbons of light round the people, 2 energy along their outline.
     float hue;            // Its colour: 0 gold, 1 blue, 2 rose, 3 fire.
     float night;          // How far night has fallen: 0 day, 1 night.
-    float lamps;          // How many of the lights are on, 0..1.
+    float lamps;          // How many of the lights are on, 0..1. In a video, which has none: how still time stands (Still), for rain that hangs in the air is drops, not streaks.
     float2 pan;           // How far a video's own camera has turned the scene since its first frame, in pixels: what falls stays in the place, not on the lens.
 };
 // What only a video has: a picture's is all zero.
@@ -60,6 +60,17 @@ struct Film {
     float catching;       // 1: a grain keeps the place and colour it came loose with (blowing away); 0: it heads for where they are now.
     float painted;        // How much of the plate is seen where they were, 0..1.
     float4 a, b, c;       // This frame's pixel to the plate's (a homography's rows).
+};
+// Freeze time (time_stop.py): the world of another moment round somebody who goes on moving. `on` 0: it is the video's own.
+struct Still {
+    float on;
+    float calm;           // How still the world stands, 0..1: its colours cool.
+    float2 at;            // Where the ripple goes out from.
+    float reach;          // How far it has come, in pixels.
+    float wave;           // How strong it is, 0..1.
+    float runs;           // 0: the world stands inside the ripple; 1: outside it, and inside it time runs again.
+    float moment;         // Which of the video's frames the world is.
+    float4 a, b, c;       // The world's pixel to the plate's.
 };
 // Teleport (teleport.py): a ring of sparks standing in space beside somebody, passing over them. `on` 0: there is none.
 struct Ring {
@@ -157,7 +168,7 @@ static float2 still(float2 p, float near, constant Frame &c) {
 static float rain(float2 p, float near, float cell, float wide, float streak, float speed, constant Frame &c) {
     float2 q = still(p, near, c);
     q.x += q.y * 0.10;
-    float total = 0.0, column = floor(q.x / cell);
+    float total = 0.0, column = floor(q.x / cell), hangs = c.night > 0.0 ? 0.0 : c.lamps, length_ = mix(1.0, max(0.05, 2.6 * wide / streak), hangs);
     for (int x = -1; x <= 1; x++) {
         float col = column + float(x);
         float3 own = hash3(float2(col, c.seed + near * 31.0));
@@ -166,7 +177,9 @@ static float rain(float2 p, float near, float cell, float wide, float streak, fl
         if (drop.x > 0.25 + 0.7 * c.amount) continue;
         float at = (col + 0.5 + 0.7 * (drop.y - 0.5)) * cell, along = (y / gap - row) * gap / (streak * (0.6 + 0.5 * drop.z));
         if (along > 1.0) continue;
-        float across = abs(q.x - at) / wide;
+        along = 1.0 - (1.0 - along) / length_;
+        if (along < 0.0) continue;
+        float across = abs(q.x - at) / (wide * (1.0 + 0.5 * hangs));
         total += (1.0 - smoothstep(0.35, 1.0, across)) * smoothstep(0.0, 0.75, along) * (1.0 - smoothstep(0.92, 1.0, along)) * (0.45 + 0.55 * drop.z);
     }
     return min(total, 1.0);
@@ -791,6 +804,63 @@ kernel void footage(texture2d<float> frame [[texture(0)]], texture2d<float> mask
     backNear.write(float4(nears.sample(smooth, share * float2(nears.get_width(), nears.get_height())).r), id);
     frontNear.write(float4(c.who), id);
 }
+// The same while time stands still: the world as it was at another moment, without them, and them as they are now. The world is
+// two layers, for they pass by at different rates as the camera walks: the place, and whoever else stood there. `then`: of the
+// world's moment, one under another: where everybody is painted out, whoever else is there with the place beside them,
+// and without it, and those who stand nearer than they do now; and of this moment, how much of the ground about them is seen
+// as it is now, for their shadow and their reflection.
+static float2 through(float4 a, float4 b, float4 c, float2 p) { float3 q = float3(p, 1.0); return float2(dot(a.xyz, q), dot(b.xyz, q)) / dot(c.xyz, q); }
+static float cutAt(texture2d<float> masks, float2 p, float2 whole, float2 size, float which) { return masks.sample(smooth, clamp(p / whole * size, 0.5, size - 0.5) + float2(0.0, which * size.y)).r; }
+// Somebody's own colours to the very edge (rgb), and their cut-out: what is behind them there is not what they are laid over.
+static float4 cutFrom(texture2d<float> picture, texture2d<float> masks, float2 p, float2 whole, float2 size, float which, float edge) {
+    float them = cutAt(masks, p, whole, size, which);
+    float2 way = float2(cutAt(masks, p + float2(edge, 0.0), whole, size, which) - cutAt(masks, p - float2(edge, 0.0), whole, size, which), cutAt(masks, p + float2(0.0, edge), whole, size, which) - cutAt(masks, p - float2(0.0, edge), whole, size, which));
+    float much = length(way);
+    return float4(picture.sample(smooth, them > 0.0 && much > 0.05 ? p + way / much * min(1.0, 3.0 * much) * 2.0 * edge : p).rgb, them);
+}
+static float3 calmed(float3 colour, float much) {
+    float grey = dot(colour, float3(0.2126, 0.7152, 0.0722));
+    return mix(colour, mix(float3(grey), colour, 0.68) * float3(0.92, 0.98, 1.05), much);
+}
+kernel void stood(texture2d<float> frame [[texture(0)]], texture2d<float> masks [[texture(1)]], texture2d<float> nears [[texture(2)]], texture2d<float> plate [[texture(3)]],
+                  texture2d<float, access::write> back [[texture(4)]], texture2d<float, access::write> front [[texture(5)]], texture2d<float, access::write> backNear [[texture(6)]], texture2d<float, access::write> frontNear [[texture(7)]],
+                  texture2d<float> sheet [[texture(8)]], texture2d<float> world [[texture(9)]], texture2d<float> then [[texture(10)]], texture2d<float> worldSheet [[texture(11)]],
+                  constant Frame &c [[buffer(0)]], constant Film &film [[buffer(4)]], constant Still &still [[buffer(6)]], uint2 id [[thread_position_in_grid]]) {
+    float2 p = float2(id) + 0.5, whole = float2(frame.get_width(), frame.get_height()), size = float2(masks.get_width(), masks.get_height() / 3), grid = float2(sheet.get_width(), sheet.get_height() / 2), row = float2(0.0, grid.y);
+    float unit = max(whole.x, whole.y) / 1920.0;
+    // The ripple bends what is seen through it, as hot air does.
+    float2 out = p - still.at; float far = length(out), past = (far - still.reach) / ((still.runs > 0.5 ? 130.0 : 90.0) * unit);
+    float2 seen = p + out / max(far, 1.0) * (-(still.runs > 0.5 ? 44.0 : 26.0) * unit * still.wave * past * exp(-past * past));
+    float2 share = clamp(seen / whole, 0.0, 1.0), cell = clamp(share * grid, 0.5, grid - 0.5), on = clamp(share * size, 0.5, size - 0.5);
+    // Where this is in the world's frame, and that in the plate.
+    float4 lies = worldSheet.sample(smooth, cell + 2.0 * row), light4 = worldSheet.sample(smooth, cell + 3.0 * row);  // How far, and how well it is still seen there; how much lighter that moment is than this one.
+    float3 light = light4.rgb;
+    float2 y = seen + lies.xy * whole.x, there = clamp(y / whole * grid, 0.5, grid - 0.5), at = clamp(y / whole * size, 0.5, size - 0.5);
+    float inside = smoothstep(0.0, 24.0 * unit, min(min(y.x, whole.x - y.x), min(y.y, whole.y - y.y))) * lies.z;
+    float hidden = then.sample(smooth, at).r, about = then.sample(smooth, on + float2(0.0, 4.0 * size.y)).r;
+    float3 stands = sharp(world, y).rgb, now = sharp(frame, seen).rgb, alone = now;
+    if (hidden > 0.0) stands = mix(stands, clamp(sharp(plate, through(still.a, still.b, still.c, y + worldSheet.sample(smooth, there).rg * whole.x)).rgb + worldSheet.sample(smooth, there + row).rgb, 0.0, 1.0), hidden);
+    float gone = inside < 1.0 ? masks.sample(smooth, on + float2(0.0, 2.0 * size.y)).r : 0.0;
+    if (gone > 0.0) alone = mix(now, clamp(sharp(plate, through(film.a, film.b, film.c, seen + sheet.sample(smooth, cell).rg * whole.x)).rgb + sheet.sample(smooth, cell + row).rgb, 0.0, 1.0), gone);
+    float3 colour = mix(alone + light, stands, inside);  // Past the edge of that moment there is only this one.
+    // Whoever else stood there, over it. Where they and the place have hardly parted, the place beside them comes with them as it was.
+    float2 z = seen + float2(lies.a, light4.a) * whole.x;
+    float theirs = smoothstep(0.0, 4.0 * unit, min(min(z.x, whole.x - z.x), min(z.y, whole.y - z.y))), parted = smoothstep(1.5 * unit, 7.0 * unit, length(z - y)), nearer = cutAt(then, z, whole, size, 3.0) * theirs;
+    float4 other_ = cutFrom(world, then, z, whole, size, 2.0, 1.6 * unit);
+    float beside = cutAt(then, z, whole, size, 1.0);
+    colour = mix(colour, mix(sharp(world, z).rgb, other_.rgb, parted), max(other_.a, beside * (1.0 - parted)) * theirs);
+    colour = clamp(mix(colour, now + light, about), 0.0, 1.0);
+    float within = 1.0 - smoothstep(-0.6, 0.6, past), other = still.runs > 0.5 ? 1.0 - within : 1.0, calm = still.calm * (still.runs > 0.5 ? other : within);
+    colour = mix(now, colour, other);  // Time runs again inside the ripple.
+    colour = calmed(colour, calm) + float3(0.55, 0.75, 1.0) * 0.07 * still.wave * exp(-past * past * 2.5);
+    // Their own colours to the very edge: what was behind them there is not what is behind them here.
+    float2 h = still.runs > 0.5 ? seen : p;  // Then it bends them too, for they are in what is seen through it.
+    float4 own = cutFrom(frame, masks, h, whole, size, 1.0, 1.6 * unit);
+    back.write(float4(clamp(colour, 0.0, 1.0), 0.0), id);
+    front.write(float4(clamp(own.rgb + light * other, 0.0, 1.0), own.a * (1.0 - nearer * other)), id);
+    backNear.write(float4(nears.sample(smooth, share * float2(nears.get_width(), nears.get_height())).r), id);
+    frontNear.write(float4(c.who), id);
+}
 kernel void marked(texture2d<float> front [[texture(0)]], texture2d<float, access::write> outside [[texture(1)]], texture2d<float, access::write> inside [[texture(2)]], uint2 id [[thread_position_in_grid]]) {
     bool on = front.read(id).a > 0.5; outside.write(float4(on ? 1.0 : 0.0), id); inside.write(float4(on ? 0.0 : 1.0), id);
 }
@@ -799,7 +869,7 @@ kernel void given(texture2d<float> sum [[texture(0)]], texture2d<float, access::
 
 guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { fail("No GPU found.") }
 let pipeline: MTLComputePipelineState, gatherPipeline: MTLComputePipelineState, givenPipeline: MTLComputePipelineState, grainPipeline: MTLRenderPipelineState, ribbonPipeline: MTLRenderPipelineState, sparkPipeline: MTLRenderPipelineState, lampPipeline: MTLRenderPipelineState, flungPipeline: MTLRenderPipelineState
-let footagePipeline: MTLComputePipelineState, markedPipeline: MTLComputePipelineState, keepPipeline: MTLComputePipelineState, keptPipeline: MTLRenderPipelineState
+let footagePipeline: MTLComputePipelineState, markedPipeline: MTLComputePipelineState, stoodPipeline: MTLComputePipelineState, keepPipeline: MTLComputePipelineState, keptPipeline: MTLRenderPipelineState
 do {
     let library = try device.makeLibrary(source: source, options: nil)
     pipeline = try device.makeComputePipelineState(function: library.makeFunction(name: "draw")!)
@@ -816,6 +886,7 @@ do {
     points.vertexFunction = library.makeFunction(name: "keptPoint")
     keptPipeline = try device.makeRenderPipelineState(descriptor: points)
     footagePipeline = try device.makeComputePipelineState(function: library.makeFunction(name: "footage")!)
+    stoodPipeline = try device.makeComputePipelineState(function: library.makeFunction(name: "stood")!)
     markedPipeline = try device.makeComputePipelineState(function: library.makeFunction(name: "marked")!)
     keepPipeline = try device.makeComputePipelineState(function: library.makeFunction(name: "keepGrains")!)
     func added(_ vertex: String, _ fragment: String, _ kind: MTLPrimitiveTopologyClass) throws -> MTLRenderPipelineState {  // Light on light adds up.
@@ -976,6 +1047,13 @@ func runVideo() {
         place = texture(.rgba8Unorm, .shaderRead, .shared, number(17), number(18))
         data.withUnsafeBytes { place!.replace(region: MTLRegionMake2D(0, 0, place!.width, place!.height), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: place!.width * 4) }
     }
+    var stills: [Float] = [], world = nothing, worldPipe: FileHandle?, then = nothing, thenPipe: FileHandle?, worldSheet = nothing, worldAt = -1  // Time standing still.
+    if arguments.count == 21 {
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: arguments[18])), let frames = FileHandle(forReadingAtPath: arguments[19]), let pipe = FileHandle(forReadingAtPath: arguments[20]) else { fail("The standing world is missing.") }
+        stills = data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }; worldPipe = frames; thenPipe = pipe
+        world = texture(.bgra8Unorm, .shaderRead); then = texture(.r8Unorm, .shaderRead, .shared, maskWidth, maskHeight * 5)
+        worldSheet = texture(.rgba16Float, .shaderRead, .shared, sheet.width, sheet.height * 2)
+    }
     guard let table = records.withUnsafeBytes({ device.makeBuffer(bytes: $0.baseAddress!, length: records.count) }) else { fail("The GPU has no room.") }
     let full: MTLTextureUsage = [.shaderRead, .shaderWrite]
     let frame = texture(.bgra8Unorm, .shaderRead), masks = texture(.r8Unorm, .shaderRead, .shared, maskWidth, maskHeight * 3), nears = texture(.r8Unorm, .shaderRead, .shared, nearWidth, nearHeight)
@@ -1001,7 +1079,12 @@ func runVideo() {
             _ = numbers.withUnsafeMutableBytes { records.copyBytes(to: $0, from: (index * each)..<((index + 1) * each)) }
             let v = Array(numbers[0..<32]), film = Array(numbers[32..<48]), ring = Array(numbers[48..<64])
             guard let buffer = queue.makeCommandBuffer() else { fail("The GPU stopped.") }
-            compute(footagePipeline, [frame, masks, nears, plate, back, front, backNear, frontNear, sheet], width, height, buffer) { $0.setBytes(v, length: 128, index: 0); $0.setBytes(film, length: 64, index: 4) }
+            if let frames = worldPipe, let pipe = thenPipe, index < stills.count / 20, stills[index * 20] > 0.5 {  // The world of another moment.
+                let one = Array(stills[(index * 20)..<((index + 1) * 20)])
+                while worldAt < Int(one[7]) { guard filled(frames, world, width * 4) else { fail("The standing world is not whole.") }; worldAt += 1 }
+                guard filled(pipe, then, maskWidth), filled(pipe, worldSheet, sheet.width * 8) else { fail("The standing world is not whole.") }
+                compute(stoodPipeline, [frame, masks, nears, plate, back, front, backNear, frontNear, sheet, world, then, worldSheet], width, height, buffer) { $0.setBytes(v, length: 128, index: 0); $0.setBytes(film, length: 64, index: 4); $0.setBytes(one, length: 80, index: 6) }
+            } else { compute(footagePipeline, [frame, masks, nears, plate, back, front, backNear, frontNear, sheet], width, height, buffer) { $0.setBytes(v, length: 128, index: 0); $0.setBytes(film, length: 64, index: 4) } }
             if v[20] > 0 {
                 if kept == nil { kept = device.makeBuffer(length: many * 32, options: .storageModePrivate) }
                 guard let kept = kept, let encoder = buffer.makeComputeCommandEncoder() else { fail("The GPU stopped.") }

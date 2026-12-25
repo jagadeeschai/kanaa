@@ -1,5 +1,5 @@
 /**
- * Movie magic on a video: weather in its depth, light round somebody, people turned to dust. The same choices a living
+ * Movie magic on a video: weather in its depth, light round somebody, people turned to dust, time that stands still round them. The same choices a living
  * picture has, kept as one look on the clip (stack.ts), so it stacks with the others and comes off again.
  */
 import { lightOf, livingSource, type LightId, type People } from './living.ts';
@@ -10,10 +10,10 @@ import { cannotLook, looksOf, originalPart, withLook, withoutLook, type Look } f
 
 export const NO_MAGIC: Magic = { weather: 'none', amount: AMOUNTS.some, energy: 'none', to_dust: 'none' };
 export const MAGIC_SECONDS: [number, number] = [0.5, 60];  // video_magic_service.SECONDS.
-export const isPlain = (magic: Magic) => magic.weather === 'none' && magic.energy === 'none' && magic.to_dust === 'none';
+export const isPlain = (magic: Magic) => magic.weather === 'none' && magic.energy === 'none' && magic.to_dust === 'none' && !magic.freeze;
 export function magicOf(clip: Clip): Magic {
   const found = looksOf(clip).find((look) => look.kind === 'magic');
-  return found?.kind === 'magic' ? { weather: found.weather, amount: found.amount, energy: found.energy, to_dust: found.to_dust, ...(found.who ? { who: found.who } : {}), ...(found.place ? { place: found.place } : {}) } : NO_MAGIC;
+  return found?.kind === 'magic' ? { weather: found.weather, amount: found.amount, energy: found.energy, to_dust: found.to_dust, ...(found.who ? { who: found.who } : {}), ...(found.place ? { place: found.place } : {}), ...(found.freeze ? { freeze: found.freeze } : {}) } : NO_MAGIC;
 }
 /** The clip's looks with this magic among them, or without any. */
 export const magicLooks = (clip: Clip, magic: Magic): Look[] => (isPlain(magic) ? withoutLook(looksOf(clip), 'magic') : withLook(looksOf(clip), { kind: 'magic', ...magic }));
@@ -27,8 +27,34 @@ export type How = 'dust' | 'gold' | 'ring';
 export const VIDEO_PEOPLE: { id: People; label: string }[] = [{ id: 'stay', label: 'Stay' }, { id: 'away', label: 'Vanish' }, { id: 'form', label: 'Appear' }];
 export const HOWS: { id: How; label: string }[] = [{ id: 'dust', label: 'Dust' }, { id: 'gold', label: 'Gold dust' }, { id: 'ring', label: 'Teleport' }];
 export const goingOf = ({ to_dust }: Magic): { people: People; how: How } => { const [people, how] = to_dust.split('-'); return { people: people === 'none' ? 'stay' : people as People, how: (how ?? 'dust') as How }; };
-/** What shows through the ring is found again each time it is chosen (`ringed`). */
-export const withGoing = ({ place: _, ...magic }: Magic, people: People, how: How): Magic => ({ ...magic, to_dust: (people === 'stay' ? 'none' : how === 'dust' ? people : `${people}-${how}`) as Going });
+/** What shows through the ring is found again each time it is chosen (`ringed`). Whoever goes on moving while time stands still does not vanish too. */
+export const withGoing = ({ place: _, freeze, ...magic }: Magic, people: People, how: How): Magic => ({ ...magic, to_dust: (people === 'stay' ? 'none' : how === 'dust' ? people : `${people}-${how}`) as Going, ...(freeze && people === 'stay' ? { freeze } : {}) });
+
+/** Time stands still round somebody who goes on moving. The numbers are time_stop.py's. */
+export const STOP = { stopping: 0.7, back: 0.8, room: 1, least: 1.5, end: 0.15 };
+export type Stands = 'moment' | 'longer' | 'end';
+export const STANDS: { id: Stands; label: string }[] = [{ id: 'moment', label: 'A moment' }, { id: 'longer', label: 'Longer' }, { id: 'end', label: 'To the end' }];
+const HOLDS: Record<Stands, number> = { moment: 1.5, longer: 3, end: 20 };
+export const standsFor = ({ freeze }: Magic): Stands | null => (freeze ? (Object.keys(HOLDS) as Stands[]).reduce((best, key) => (Math.abs(HOLDS[key] - freeze[1]) < Math.abs(HOLDS[best] - freeze[1]) ? key : best), 'moment') : null);
+/** Stops time at this moment of the source for so long, or lets it run (null). */
+export function withFreeze({ freeze: _, ...magic }: Magic, at: number, stands: Stands | null): Magic {
+  if (!stands) return magic;
+  const { place: __, ...still } = magic;
+  return { ...still, to_dust: 'none', freeze: [Math.round(at * 100) / 100, HOLDS[stands]] };
+}
+/** Which moment of the source a moment on the timeline is, kept where time can stop in it; about a third in when that is outside the clip. */
+export function stopAt(clip: Clip, time: number): number {
+  const part = originalPart(clip), made = part.media !== clip.media_id, own = clip.in + (time - clip.start) * clip.speed;
+  const there = time < clip.start || time > clip.start + clipLength(clip) ? part.start + (part.end - part.start) * 0.3 : made ? part.start + own / (clip.slowmo?.factor ?? 1) : own;
+  return Math.round(Math.max(part.start, Math.min(part.end - STOP.room, there)) * 100) / 100;
+}
+/** When time slows down, stands and runs again, in seconds into a part this long; `runs` null: it stands to the end. */
+export function stopTimes(at: number, holds: number, seconds: number): { from: number; stands: number; runs: number | null } {
+  const about = Math.max(0, Math.min(at, seconds - STOP.room)), half = Math.min(STOP.stopping / 2, about), runs = about + half + holds;
+  return { from: about - half, stands: about + half, runs: runs + STOP.back > seconds - STOP.end ? null : runs };
+}
+/** Whether the part is long enough for time to stand still in it. */
+export const canStop = (clip: Clip) => { const { start, end } = originalPart(clip); return end - start >= STOP.least; };
 export const RING_LEAST = 1.5;  // teleport.py LEAST.
 export const isRing = (magic: Pick<Magic, 'to_dust'>) => magic.to_dust.endsWith('ring');
 /** The clip straight after this one on the main track, or straight before it. */
@@ -47,9 +73,9 @@ export function otherPlace(timeline: Timeline, clip: Clip, takes: boolean): [num
   return [part.media, Math.max(0, Math.round((takes ? at(other.in) : at(other.out) - 0.15) * 100) / 100)];
 }
 /** The same magic with what its ring shows as the scenes lie now; always in one order, so the same choice is the same video. */
-export function asPlaced(timeline: Timeline, clip: Clip, { weather, amount, energy, to_dust, who }: Magic): Magic {
+export function asPlaced(timeline: Timeline, clip: Clip, { weather, amount, energy, to_dust, who, freeze }: Magic): Magic {
   const place = to_dust.endsWith('ring') ? otherPlace(timeline, clip, to_dust === 'away-ring') : null;
-  return { weather, amount, energy, to_dust, ...(who?.length ? { who } : {}), ...(place ? { place } : {}) };
+  return { weather, amount, energy, to_dust, ...(who?.length ? { who } : {}), ...(place ? { place } : {}), ...(freeze ? { freeze } : {}) };
 }
 /** Looks whose ring knows what is behind it. */
 export const ringed = (timeline: Timeline, clip: Clip, looks: Look[]): Look[] => looks.map((look) => (look.kind === 'magic' && isRing(look) && !look.place ? { kind: 'magic', ...asPlaced(timeline, clip, look) } : look));
@@ -68,7 +94,7 @@ export function comesOutIn(timeline: Timeline, clip: Clip, isVideo: (mediaId: nu
 /** For these people alone, or for the largest group again. */
 export const withWho = ({ who: _, ...magic }: Magic, who: Who | null): Magic => (who?.length ? { ...magic, who: [...who].sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]) } : magic);
 /** Whether it matters whom it is for: weather falls on everyone. */
-export const forSomebody = (magic: Magic) => magic.energy !== 'none' || magic.to_dust !== 'none';
+export const forSomebody = (magic: Magic) => magic.energy !== 'none' || magic.to_dust !== 'none' || Boolean(magic.freeze);
 export type Person = { id: number; at: number; x: number; y: number };
 export const placeOn = ({ at, x, y }: Person): Who[number] => [at, x, y];
 export const isChosen = (who: Who | null | undefined, person: Person) => Boolean(who?.some(([at, x, y]) => at === person.at && x === person.x && y === person.y));

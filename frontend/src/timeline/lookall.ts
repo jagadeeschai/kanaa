@@ -7,7 +7,7 @@
 import { hitsFor } from './beatsync.ts';
 import { mainLayer, type Timeline } from './model.ts';
 import { cannotLook, looksOf, originalPart, withLook, withoutLook, type Look } from './stack.ts';
-import { ringed } from './video-magic.ts';
+import { canStop, isPlain, ringed, STOP, stopAt } from './video-magic.ts';
 
 export function looksForEvery(timeline: Timeline, looks: Look[], beats: number[], /** The video they were chosen on. */ media?: number): { clipId: string; looks: Look[] }[] {
   const shared = withoutLook(looks, 'match');
@@ -19,8 +19,11 @@ export function looksForEvery(timeline: Timeline, looks: Look[], beats: number[]
     // Whom light and dust are for is a moment and a place in one video; where that is not seen they are for its largest group.
     const part = originalPart(clip), magic = mine.find((look) => look.kind === 'magic');
     if (magic?.kind === 'magic') {
-      const { who, place: _, ...rest } = magic, here = part.media === media ? who?.filter(([at]) => at >= part.start && at <= part.end) : [];
-      mine = ringed(timeline, clip, withLook(mine, here?.length ? { ...rest, who: here } : rest));  // Each ring shows the scene beside its own clip.
+      const { who, place: _, freeze, ...rest } = magic, here = part.media === media ? who?.filter(([at]) => at >= part.start && at <= part.end) : [];
+      // Time stops at the same moment of the same video, and about a third into any other.
+      const at = freeze && (part.media === media && freeze[0] >= part.start && freeze[0] <= part.end - STOP.room ? freeze[0] : stopAt(clip, -1));
+      const own = { ...rest, ...(here?.length ? { who: here } : {}), ...(freeze && canStop(clip) ? { freeze: [at!, freeze[1]] as [number, number] } : {}) };
+      mine = isPlain(own) ? withoutLook(mine, 'magic') : ringed(timeline, clip, withLook(mine, own));  // Each ring shows the scene beside its own clip.
     }
     const shake = mine.find((look) => look.kind === 'shake');
     if (shake?.kind === 'shake' && shake.preset === 'beat') {

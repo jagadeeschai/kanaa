@@ -13,8 +13,9 @@ import { pictureEnd } from './loop.ts';
 import { clipLength, isEffectSounds, EFFECT_SOUNDS, mainLayer, textLayers, transitionHalf, type AudioLayer, type Clip, type MusicDip, type Sound, type TextItem, type Timeline } from './model.ts';
 import { allLyrics } from './simple-words.ts';
 import { sequenceOf } from './title-sequence.ts';
+import { stopTimes } from './video-magic.ts';
 
-export type SoundKind = 'titles' | 'flight' | 'glass' | 'gather' | 'shimmer' | 'sand' | 'ribbons' | 'energy' | 'rain' | 'breeze' | 'night' | 'page' | 'shut' | 'pour' | 'thunder' | 'petals' | 'portal' | 'teleport';
+export type SoundKind = 'titles' | 'flight' | 'glass' | 'gather' | 'shimmer' | 'sand' | 'ribbons' | 'energy' | 'rain' | 'breeze' | 'night' | 'page' | 'shut' | 'pour' | 'thunder' | 'petals' | 'portal' | 'teleport' | 'halt' | 'resume';
 /** What is asked of the backend: `lands` is when, in the sound, its moment comes. */
 export type SoundOrder = { kind: SoundKind; seconds: number; lands: number };
 export type MadeSound = { asset_id: string; duration: number };
@@ -34,8 +35,8 @@ const STRIKES = 0.66, GOES = 0.22;  // As title_magic.py: how far in the great b
 const LYRICS_APART = 12;  // Seconds between lyrics that sound: one on every line would wear thin.
 const LAYERS = 6;
 // The steady ones come to about -23 dB, some 10 dB under a finished song and 16 while it is sung: heard, never in its way.
-const VOLUME: Record<SoundKind, number> = { titles: 0.9, flight: 0.75, glass: 0.75, gather: 0.55, shimmer: 0.5, sand: 0.9, ribbons: 0.6, energy: 0.42, rain: 0.6, breeze: 0.6, night: 0.8, page: 0.7, shut: 0.75, pour: 0.6, thunder: 0.8, petals: 0.55, portal: 0.7, teleport: 0.7 };
-export const SOUND_NAMES: Record<SoundKind, string> = { titles: 'Title sequence', flight: 'Flying into the picture', glass: 'Breaking glass', portal: 'Portal', teleport: 'Teleporting', gather: 'Pieces coming together', shimmer: 'Writing in light', sand: 'Turning to dust', ribbons: 'Ribbons of light', energy: 'Energy', rain: 'Rain', breeze: 'Breeze', night: 'Night', page: 'Turning a page', shut: 'Closing the book', pour: 'Pouring gold', thunder: 'Thunder', petals: 'Flowers on the wind' };
+const VOLUME: Record<SoundKind, number> = { titles: 0.9, flight: 0.75, glass: 0.75, gather: 0.55, shimmer: 0.5, sand: 0.9, ribbons: 0.6, energy: 0.42, rain: 0.6, breeze: 0.6, night: 0.8, page: 0.7, shut: 0.75, pour: 0.6, thunder: 0.8, petals: 0.55, portal: 0.7, teleport: 0.7, halt: 0.75, resume: 0.75 };
+export const SOUND_NAMES: Record<SoundKind, string> = { titles: 'Title sequence', flight: 'Flying into the picture', glass: 'Breaking glass', portal: 'Portal', teleport: 'Teleporting', halt: 'Time stopping', resume: 'Time running again', gather: 'Pieces coming together', shimmer: 'Writing in light', sand: 'Turning to dust', ribbons: 'Ribbons of light', energy: 'Energy', rain: 'Rain', breeze: 'Breeze', night: 'Night', page: 'Turning a page', shut: 'Closing the book', pour: 'Pouring gold', thunder: 'Thunder', petals: 'Flowers on the wind' };
 const AIR: Record<string, SoundKind> = { rain: 'rain', snow: 'breeze', petals: 'breeze', leaves: 'breeze', fireflies: 'night' };
 const isFlower = (preset: string) => preset === 'marigold' || preset === 'roses' || preset === 'jasmine';
 export const orderKey = ({ kind, seconds, lands }: SoundOrder) => `${kind} ${seconds} ${lands}`;
@@ -66,7 +67,20 @@ export function soundCues(timeline: Timeline, madeLength: (mediaId: number) => n
     const lasts = ring ? Math.min(RING_SECONDS, whole * RING_SHARE) : Math.min(DUST_SECONDS, whole * DUST_SHARE), rest = ring ? Math.min(RING_REST, whole * 0.1) : Math.min(DUST_REST, whole * 0.15);
     return { from: clip.start + ((away ? whole - rest - lasts : rest) * slower - clip.in) / clip.speed, lasts: (lasts * slower) / clip.speed, away, ring };
   };
+  /** When the world round somebody comes to a stand, when it stands, and when it runs again (null: not in this shot), on the timeline. */
+  const still = (clip: Clip): { from: number; stands: number; runs: number | null } | null => {
+    const { freeze, original_in: start, original_out: end } = clip.magic ?? {};
+    if (!freeze) return null;
+    const times = stopTimes(freeze[0] - start!, freeze[1], end! - start!), here = (own: number) => clip.start + (own * (clip.slowmo?.factor ?? 1) - clip.in) / clip.speed;
+    return { from: here(times.from), stands: here(times.stands), runs: times.runs === null ? null : here(times.runs) };
+  };
   for (const [at, clip] of main.entries()) {
+    const stops = still(clip), inside = (when: number) => when >= clip.start && when < clip.start + clipLength(clip);
+    if (stops) {
+      const before = Math.max(0.05, (stops.stands - stops.from) * 0.75), lands = stops.from + before;
+      if (inside(lands)) add('halt', clip.id, lands, before + 2, before);
+      if (stops.runs !== null && inside(stops.runs)) add('resume', clip.id, stops.runs, 2, 0.5);
+    }
     const end = clip.start + clipLength(clip), fly = clip.living?.fly, before = main[at - 1], going = dust(clip);
     if (going && going.from < end - 0.5 && going.from + going.lasts > clip.start + 0.5) { if (going.ring) add('teleport', clip.id, going.from + going.lasts * RING_PASSES, going.lasts + 0.6, going.lasts * RING_PASSES); else add('sand', clip.id, going.from, going.lasts + 0.4); }
     if (fly && clip.out > fly.at - fly.lasts + 0.02) {
@@ -94,8 +108,17 @@ export function soundCues(timeline: Timeline, madeLength: (mediaId: number) => n
       const first = run.clips[0], last = run.clips[run.clips.length - 1], going = dust(last);
       // Light round somebody goes as they do.
       const end = (run.kind === 'ribbons' || run.kind === 'energy') && going?.away ? Math.min(going.from + going.lasts * 0.6, last.start + clipLength(last)) : last.start + clipLength(last);
-      const length = Math.min(STEADY_MOST, end - first.start);
-      if (length >= STEADY_LEAST) add(run.kind, first.id, first.start, Math.ceil(length), 0, run.loud, length);
+      // Rain that hangs in the air, while time stands still, is not heard.
+      const quiet = run.clips.flatMap((clip): [number, number][] => {
+        const stops = run!.kind === 'ribbons' || run!.kind === 'energy' ? null : still(clip), over = clip.start + clipLength(clip), kept = (when: number) => Math.min(over, Math.max(clip.start, when));
+        return stops ? [[kept(stops.stands), kept(stops.runs ?? over)]] : [];
+      });
+      let from = first.start;
+      for (const [n, [until, again]] of [...quiet, [end, end]].entries()) {
+        const length = Math.min(STEADY_MOST, until - from);
+        if (length >= STEADY_LEAST) add(run.kind, n ? `${first.id}-${n}` : first.id, from, Math.ceil(length), 0, run.loud, length);
+        from = again;
+      }
       run = null;
     };
     for (const clip of main) {

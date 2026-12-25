@@ -1,6 +1,7 @@
 """Weather, light and dust in a real video: weather that falls behind and in front of the people in it, light that circles them or burns
-along their outline, people who blow away as dust or gather out of it, and people whom a ring of sparks takes or brings (teleport). The same effects, drawn by the same shaders, as a
-living picture's (living_picture_service, native/living_render.swift, its `video` mode).
+along their outline, people who blow away as dust or gather out of it, people whom a ring of sparks takes or brings (teleport), and time that stands still
+round somebody who goes on moving (time_stop). The same effects, drawn by the same shaders, as a living picture's
+(living_picture_service, native/living_render.swift, its `video` mode).
 
 A part of a clip is studied once and kept: who is in it (Apple Vision), how near everything is (Depth Anything), which figure
 the light and the dust are for (the largest over the part, or whom the person chose, people_apart; followed through it), and how its camera turned, so what falls stays
@@ -28,7 +29,7 @@ import numpy as np
 
 from app.core.config import settings
 from app.services import living_picture_service as living
-from app.services import people_apart, teleport
+from app.services import people_apart, teleport, time_stop
 from app.services.cutout_service import EDGE_SOFTNESS, Steadier, colour, helper, mask_size
 from app.services.job_service import JobCancelled
 from app.services.media_probe import MediaFacts
@@ -60,24 +61,31 @@ def available() -> bool:
     return depth_mask_service.available()
 
 
-def target_path(source: Path, start: float, end: float, weather: str, amount: float, energy: str, to_dust: str, who: list[list[float]] | None = None, place: tuple[MediaFacts, float] | None = None) -> Path:
+def target_path(source: Path, start: float, end: float, weather: str, amount: float, energy: str, to_dust: str, who: list[list[float]] | None = None, place: tuple[MediaFacts, float] | None = None, freeze: tuple[float, float] | None = None) -> Path:
     ring = [f'ring-{teleport.VERSION}', *([str(place[0].path), round(place[1], 2)] if place else [])] if to_dust.endswith('ring') else []
-    ident = json.dumps([VERSION, STUDY, str(source), source.stat().st_size, round(start, 3), round(end, 3), weather, round(amount, 2) if weather != 'none' else 0, energy, to_dust, *([people_apart.VERSION, who] if who and for_somebody(energy, to_dust) else []), *([f'behind-{BEHIND}'] if to_dust != 'none' else []), *ring])
+    ident = json.dumps([VERSION, STUDY, str(source), source.stat().st_size, round(start, 3), round(end, 3), weather, round(amount, 2) if weather != 'none' else 0, energy, to_dust, *([people_apart.VERSION, who] if who and for_somebody(energy, to_dust, freeze) else []), *([f'behind-{BEHIND}'] if to_dust != 'none' or freeze else []), *ring, *([f'freeze-{time_stop.VERSION}-{people_apart.VERSION}', *(round(each, 2) for each in freeze)] if freeze else [])])
     return settings.data_dir / 'media' / f'magic-{hashlib.sha256(ident.encode()).hexdigest()[:16]}.mp4'
 
 
-def check(weather: str, amount: float, energy: str, to_dust: str, seconds: float = SECONDS[1]) -> None:
+def check(weather: str, amount: float, energy: str, to_dust: str, seconds: float = SECONDS[1], freeze: tuple[float, float] | None = None) -> None:
     if weather not in WEATHERS or energy not in ENERGY or to_dust not in TO_DUST or not 0 <= amount <= 1:
         raise ValueError('Choose the weather, the light or the dust.')
-    if weather == 'none' and energy == 'none' and to_dust == 'none':
+    if weather == 'none' and energy == 'none' and to_dust == 'none' and not freeze:
         raise ValueError('Choose the weather, the light or the dust.')
     if to_dust.endswith('ring') and seconds < teleport.LEAST:
         raise ValueError('This part is too short to teleport anybody. It needs a second and a half.')
+    if freeze:
+        if to_dust != 'none':
+            raise ValueError('Somebody who goes on moving while time stands still can not vanish or appear too. Choose one of them.')
+        if seconds < time_stop.LEAST:
+            raise ValueError('This part is too short for time to stand still in it. It needs a second and a half.')
+        if freeze[0] < 0 or not time_stop.HOLDS[0] <= freeze[1] <= time_stop.HOLDS[1]:
+            raise ValueError('Time can stand still for half a second to twenty seconds.')
 
 
-def for_somebody(energy: str, to_dust: str) -> bool:
+def for_somebody(energy: str, to_dust: str, freeze: tuple[float, float] | None = None) -> bool:
     """Whether it matters who it is for; weather falls on everyone."""
-    return energy != 'none' or to_dust != 'none'
+    return energy != 'none' or to_dust != 'none' or freeze is not None
 
 
 def study_folder(source: Path, start: float, end: float) -> Path:
@@ -85,9 +93,9 @@ def study_folder(source: Path, start: float, end: float) -> Path:
     return folder_for(content_key(source)) / f'magic-{STUDY}-{round(start * 1000)}-{round(end * 1000)}'
 
 
-def _reader(facts: MediaFacts, start: float, end: float, size: tuple[int, int], pix: str, hardware: bool = False) -> subprocess.Popen:
+def _reader(facts: MediaFacts, start: float, end: float, size: tuple[int, int], pix: str, hardware: bool = False, into: Path | None = None) -> subprocess.Popen:
     return subprocess.Popen([shutil.which('ffmpeg'), '-nostdin', '-v', 'error', *(['-hwaccel', 'videotoolbox'] if hardware else []), '-ss', f'{start:.3f}', '-t', f'{end - start:.3f}', '-i', str(facts.path), '-an',
-                             '-vf', f'{colour(facts)},scale={size[0]}:{size[1]}', '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', pix, '-'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                             '-vf', f'{colour(facts)},scale={size[0]}:{size[1]}', '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', pix, *(['-y', str(into)] if into else ['-'])], stdout=subprocess.DEVNULL if into else subprocess.PIPE, stderr=subprocess.DEVNULL)
 
 
 # ---- The camera ---------------------------------------------------------------------------------------------------
@@ -249,7 +257,8 @@ def how_near(figure: np.ndarray, near: np.ndarray, fps: float) -> np.ndarray:
 def only(kept: dict, known: dict, place: Path, who: list[list[float]], start: float) -> None:
     """Makes the light and the dust be for those chosen (people_apart), in place of the largest."""
     import cv2
-    region, every = people_apart.regions(place, who, start)
+    people_apart.with_the_missed(kept['masks'], place)
+    region, every = people_apart.regions(place, who, start, kept['near'])
     count, (height, width) = len(kept['masks']), kept['figure'].shape[1:]
     kept['region'], kept['every'] = region, every
     figure = np.zeros((count, height, width), bool)
@@ -259,6 +268,16 @@ def only(kept: dict, known: dict, place: Path, who: list[list[float]], start: fl
     known['largest'] = float(figure.mean(axis=(1, 2)).max())
     if known['largest'] >= SMALLEST:
         kept['boxes'], kept['who'] = boxes(figure, known['fps']), how_near(figure, kept['near'], known['fps'])
+
+
+def all_of_them(kept: dict, known: dict, place: Path) -> None:
+    """Whoever the finder of whole people missed for a while (people_apart) is one of the largest group too, or the world would
+    stand still in the middle of somebody who goes on moving."""
+    import cv2
+    people_apart.with_the_missed(kept['masks'], place)
+    height, width = kept['figure'].shape[1:]
+    kept['figure'] = followed(np.stack([cv2.resize(mask, (width, height), interpolation=cv2.INTER_AREA) for mask in kept['masks']]))
+    kept['boxes'], kept['who'] = boxes(kept['figure'], known['fps']), how_near(kept['figure'], kept['near'], known['fps'])
 
 
 # ---- Studying a part ----------------------------------------------------------------------------------------------
@@ -459,11 +478,13 @@ def holding(now: np.ndarray, scene: np.ndarray, sure: np.ndarray, them: np.ndarr
     return cv2.dilate(mine.astype(np.uint8) * 255, np.ones((3, 3), np.uint8))
 
 
-def behind(facts: MediaFacts, start: float, end: float, kept: dict, first: int, last: int, on_progress: Callable[[int], None], should_cancel: Callable[[], bool]) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+def behind(facts: MediaFacts, start: float, end: float, kept: dict, first: int, last: int, on_progress: Callable[[int], None], should_cancel: Callable[[], bool],
+           empty: bool = False) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """The scene without them for the frames `first` to `last`: one picture of it (RGB, seen from a frame between them and
     reaching past its edges), each frame's way into that picture (homographies in the plate's pixels from shares of the width),
     for each frame two small sheets one under the other: how far the picture has to give to fit it, in shares of the width,
-    and how much lighter or darker the frame is there; and what they hold in each frame (0..255), which no finder of people sees."""
+    and how much lighter or darker the frame is there; and what they hold in each frame (0..255), which no finder of people sees. `empty`: nobody else is
+    in it either, for a world of another moment that has them itself (time_stop.py)."""
     import cv2
     from PIL import Image
     from app.services import local_fill
@@ -504,12 +525,14 @@ def behind(facts: MediaFacts, start: float, end: float, kept: dict, first: int, 
 
     def covers(index: int) -> tuple[np.ndarray, np.ndarray]:
         everyone, them = cutouts(kept, index)
-        return hiding(them, everyone), them
+        return (hiding(everyone, np.zeros_like(everyone)), everyone) if empty else (hiding(them, everyone), them)
     # Where the scene is wanted: everywhere they stand while they are painted out.
-    wanted = np.zeros(canvas[::-1], np.uint8)
+    wanted = theirs = np.zeros(canvas[::-1], np.uint8)
     for index in range(first, last + 1, max(1, (last - first) // 40)):
         hidden, _ = covers(index)
         wanted = np.maximum(wanted, cv2.warpPerspective(hidden, way(index) @ np.diag([1 / hidden.shape[1], 1 / hidden.shape[1], 1.0]), canvas))
+        if empty:  # The place they themselves stand in is looked at closely, the others' hardly ever.
+            theirs = np.maximum(theirs, cv2.warpPerspective(hiding(cutouts(kept, index)[1], np.zeros_like(hidden)), way(index) @ np.diag([1 / hidden.shape[1], 1 / hidden.shape[1], 1.0]), canvas))
     # What they hold reaches further than they do: the scene has to be known there too, though the base may give it.
     tall = float(np.percentile(kept['boxes'][first:last + 1, 3] - kept['boxes'][first:last + 1, 1], 90)) * height
     small_reach = max(5, round(tall * HOLDS / 4)) | 1
@@ -603,7 +626,7 @@ def behind(facts: MediaFacts, start: float, end: float, kept: dict, first: int, 
         """Where a moment shows the scene and nothing else: not what the others say is not there, nor what they hold in it."""
         picture, there, to = ready[index][:3]
         odd = (voted & (np.abs(softly(picture).astype(np.int16) - agreed).max(axis=2) > unlike)).astype(np.uint8)
-        everyone, them = (cv2.warpPerspective(cv2.resize(each, little, interpolation=cv2.INTER_LINEAR), quarter @ to @ unit, half) for each in cutouts(kept, index))
+        everyone, them = (cv2.warpPerspective(cv2.resize(each, little, interpolation=cv2.INTER_LINEAR), quarter @ to @ unit, half) for each in (cutouts(kept, index)[0], covers(index)[1]))
         there = there & (cv2.dilate(holding(picture, usual, voted, them, everyone, tall_little), np.ones((7, 7), np.uint8)) == 0)
         return there & (cv2.dilate(cv2.morphologyEx(odd, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8)), np.ones((9, 9), np.uint8)) == 0)
     # As few moments as will do, each giving as much as it can: what stands behind them comes whole, not in slivers.
@@ -662,8 +685,9 @@ def behind(facts: MediaFacts, start: float, end: float, kept: dict, first: int, 
         if there.sum() > 12:
             lay(index, cv2.dilate(there.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0)
     holes = wanted & (seen == 0)
-    if holes.any():  # Never seen: filled in from what is round it.
-        down, across = np.flatnonzero(wanted.any(axis=1)), np.flatnonzero(wanted.any(axis=0))
+    near_ = wanted if not empty else holes & (cv2.dilate(theirs, np.ones((25, 25), np.uint8)) > 8)
+    if holes.any() and near_.any():  # Never seen: filled in from what is round it.
+        down, across = np.flatnonzero(near_.any(axis=1)), np.flatnonzero(near_.any(axis=0))
         more = round(max(down[-1] - down[0], across[-1] - across[0]) * 0.35) + 24
         top, bottom, left, right = max(0, down[0] - more), min(canvas[1], down[-1] + more), max(0, across[0] - more), min(canvas[0], across[-1] + more)
         part, missing = plate[top:bottom, left:right], seen[top:bottom, left:right] == 0
@@ -675,7 +699,14 @@ def behind(facts: MediaFacts, start: float, end: float, kept: dict, first: int, 
             soft = cv2.GaussianBlur(cv2.dilate(wants.astype(np.uint8), np.ones((7, 7), np.uint8)).astype(np.float32), (0, 0), 2.0)[..., None]
             part = (part + (filled.astype(np.float32) - part) * soft).astype(np.uint8)
         plate[top:bottom, left:right] = part
-    known = cv2.erode(((seen > 0) & ~holes).astype(np.uint8), np.ones((5, 5), np.uint8)) * 255
+        if empty:
+            seen[top:bottom, left:right] = np.where(holes[top:bottom, left:right], 2, seen[top:bottom, left:right])
+    if empty and (seen == 0).any():  # Roughly will do.
+        eighth = lambda each: cv2.resize(each, None, fx=0.125, fy=0.125, interpolation=cv2.INTER_AREA)  # noqa: E731
+        known_ = eighth((seen > 0).astype(np.float32))
+        rough = spread_in(eighth(plate * (seen > 0)[..., None].astype(np.float32)) / np.maximum(known_, 1e-3)[..., None], known_)
+        plate = np.where((seen == 0)[..., None], np.clip(cv2.resize(rough, canvas, interpolation=cv2.INTER_LINEAR), 0, 255), plate).astype(np.uint8)
+    known = cv2.erode(((seen == 1) & ~holes).astype(np.uint8), np.ones((5, 5), np.uint8)) * 255
     on_progress(70)
     # Each frame fitted to the plate by what is round them, so the ground they stand on is the ground that is laid there.
     plate_grey = cv2.cvtColor(plate, cv2.COLOR_RGB2GRAY)
@@ -687,8 +718,7 @@ def behind(facts: MediaFacts, start: float, end: float, kept: dict, first: int, 
 
     def fit(index: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         now = littles.get(index, littles[max(littles)])
-        hidden, them = covers(index)
-        everyone = cutouts(kept, index)[0]
+        hidden, (everyone, them) = covers(index)[0], cutouts(kept, index)
         clear = cv2.resize(cv2.dilate(np.maximum(hidden, them), np.ones((15, 15), np.uint8)), little, interpolation=cv2.INTER_LINEAR) < 10
         clear &= cv2.resize(cv2.dilate(everyone, np.ones((9, 9), np.uint8)), little, interpolation=cv2.INTER_LINEAR) < 60
         everyone = cv2.resize(everyone, little, interpolation=cv2.INTER_LINEAR)
@@ -769,7 +799,7 @@ def dusty(to_dust: str, frames: int, fps: float) -> tuple[int, int]:
 
 
 def records(kept: dict, facts: dict, size: tuple[int, int], weather: str, amount: float, energy: str, to_dust: str, seed: float,
-            plate: tuple[int, np.ndarray] | None = None, rings: np.ndarray | None = None) -> bytes:
+            plate: tuple[int, np.ndarray] | None = None, rings: np.ndarray | None = None, stops: 'time_stop.Stops | None' = None) -> bytes:
     """Every frame as living_render reads it: a Frame, whose camera stands still, a Film and a Ring. `plate`: its first frame, the
     ways into it; `rings`: teleport.plan."""
     width, height = size
@@ -782,12 +812,12 @@ def records(kept: dict, facts: dict, size: tuple[int, int], weather: str, amount
         pan = (at[:2] / at[2] - middle[:2]) * width
         box = kept['boxes'][index] * np.array([width, height, width, height])
         gone = gone_by(to_dust, index / fps, count / fps)
-        out.append(struct.pack(living.FRAME, 0.0, 0.0, 0.0, 1.0, width / 2, height / 2, 0.0, 0.0, index / fps, 0.0, mist, seed, *facts['light'], 0.0,
-                               float(WEATHERS.index(weather)), amount, float(kept['who'][index]), facts['level'], gone if rings is None else 0.0, float(to_dust.endswith('gold')), *box, *lights, 0.0, 0.0, *pan))
+        out.append(struct.pack(living.FRAME, 0.0, 0.0, 0.0, 1.0, width / 2, height / 2, 0.0, 0.0, (index if stops is None else stops.clock[index]) / fps, 0.0, mist, seed, *facts['light'], 0.0,
+                               float(WEATHERS.index(weather)), amount, float(kept['who'][index]), facts['level'], gone if rings is None else 0.0, float(to_dust.endswith('gold')), *box, *lights, 0.0, 0.0 if stops is None else stops.calm[index], *pan))
         painted, rows = 0.0, np.eye(3)
-        if plate and gone > 0:
+        if plate and (gone > 0 or stops is not None):
             here = min(max(0, index - plate[0]), len(plate[1]) - 1)
-            painted = min(1.0, gone / 0.05)
+            painted = min(1.0, gone / 0.05) if stops is None else 0.0
             rows = plate[1][here] @ np.diag([1 / width, 1 / width, 1.0])
         out.append(struct.pack('<16f', (box[0] + box[2]) / 2, (box[1] + box[3]) / 2, float(not to_dust.startswith('form')), painted, *rows[0], 0.0, *rows[1], 0.0, *rows[2], 0.0))
         out.append((rings[index] if rings is not None else np.zeros(teleport.NUMBERS, np.float32)).astype('<f4').tobytes())
@@ -803,11 +833,25 @@ def taken_up(kept: dict, index: int, size: tuple[int, int]) -> np.ndarray:
     return np.array([across[0] / them.shape[1] * size[0], down[0] / them.shape[0] * size[1], (across[-1] + 1) / them.shape[1] * size[0], (down[-1] + 1) / them.shape[0] * size[1]])
 
 
+def without_ground(them: np.ndarray, own: np.ndarray, sharp: np.ndarray, near: np.ndarray, level: float, little: tuple[int, int]) -> np.ndarray:
+    """Those who go with what they hold (`them`; `own`: without it), less what is only ground. Where the filled scene does not fit,
+    a patch of the place beside them passes for something they hold. It is solid, and much farther off than they are (`near`
+    against `level`, 0..255); so is an arm at times, but the finder with the fine edge (`sharp`) sees that as somebody's."""
+    import cv2
+    grain = np.ones((9, 9), np.uint8)
+    solid = cv2.dilate(cv2.morphologyEx(cv2.resize(((them > 100) & (own < 100)).astype(np.uint8), little, interpolation=cv2.INTER_NEAREST), cv2.MORPH_OPEN, grain), grain) > 0
+    somebody = cv2.dilate(cv2.resize(sharp, little, interpolation=cv2.INTER_AREA), grain) > 100
+    ground = solid & ~somebody & (cv2.resize(near, little, interpolation=cv2.INTER_LINEAR) < 0.65 * level)
+    return np.where(cv2.resize(ground.astype(np.uint8), them.shape[::-1], interpolation=cv2.INTER_NEAREST) > 0, own, them).astype(np.uint8)
+
+
 def outlines(facts: MediaFacts, start: float, end: float, kept: dict, known: dict, plate: tuple[int, np.ndarray], scene: np.ndarray, sheets: list[np.ndarray], frames: np.ndarray,
-             should_cancel: Callable[[], bool], finder: list[str] | None = None) -> dict[int, tuple[np.ndarray, np.ndarray]]:
+             should_cancel: Callable[[], bool], finder: list[str] | None = None, rim: float | None = None) -> dict[int, tuple[np.ndarray, np.ndarray]]:
     """For the frames with the ring: those who go, with what they hold, and everyone, each cut closely. Through the ring another
     place is seen round them, where dust forgives a strip of wall beside a cheek. So only what the finder with the fine edge sees counts,
-    and what is truly unlike the scene behind: unlike everything within a few pixels, for the filled scene is never laid to the pixel."""
+    and what is truly unlike the scene behind: unlike everything within a few pixels, for the filled scene is never laid to the pixel.
+    `rim`: they themselves, not what they hold, are cut back this far at most (a share of the width): a white shirt before a
+    white floor is like it all over."""
     import cv2
     width, height = known['mask']
     little = (WORK, max(2, round(height * WORK / width))) if width >= height else (max(2, round(width * WORK / height)), WORK)
@@ -820,6 +864,9 @@ def outlines(facts: MediaFacts, start: float, end: float, kept: dict, known: dic
 
     def closely(index: int, rgb: np.ndarray, sharp: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         everyone, them = with_held(kept, index)
+        own = None if rim is None else cutouts(kept, index)[1]
+        if own is not None:
+            them = without_ground(them, own, sharp, kept['near'][min(index, len(kept['near']) - 1)], 255 * float(kept['who'][min(index, len(kept['who']) - 1)]), little)
         way, sheet = ways[min(max(0, index - first), len(ways) - 1)] @ to_plate, sheets[index].astype(np.float32)
         rows = sheet.shape[0] // 2
         shift, tint = (cv2.resize(part, little, interpolation=cv2.INTER_LINEAR) for part in (sheet[:rows, :, :2] * little[0], sheet[rows:, :, :3] * 255))
@@ -831,13 +878,18 @@ def outlines(facts: MediaFacts, start: float, end: float, kept: dict, known: dic
         off = np.maximum(now - cv2.dilate(there, close_by), cv2.erode(there, close_by) - now).max(axis=2)
         unlike = cv2.morphologyEx((off > 5 + 0.10 * now.max(axis=2)).astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
 
-        def trimmed(whole: np.ndarray) -> np.ndarray:
+        def deep_in(on: np.ndarray) -> np.ndarray:
+            return cv2.distanceTransform(cv2.copyMakeBorder(on, 0, 1, 0, 0, cv2.BORDER_REPLICATE), cv2.DIST_L2, 3)[:-1]
+
+        def trimmed(whole: np.ndarray, own: np.ndarray | None = None) -> np.ndarray:
             """Cut back from its edge to where it is unlike the scene; never into it, whatever colour somebody wears."""
             on = (cv2.resize(whole, little, interpolation=cv2.INTER_AREA) > 127).astype(np.uint8)
             if not on.any():
                 return on
-            inner = cv2.distanceTransform(cv2.copyMakeBorder(on, 0, 1, 0, 0, cv2.BORDER_REPLICATE), cv2.DIST_L2, 3)[:-1]
+            inner = deep_in(on)
             kept_ = on & (unlike | (inner > 0.7 * inner.max()).astype(np.uint8) | (cv2.resize(sharp, little, interpolation=cv2.INTER_AREA) > 127).astype(np.uint8))
+            if own is not None:
+                kept_ |= on & (deep_in((cv2.resize(own, little, interpolation=cv2.INTER_AREA) > 127).astype(np.uint8)) > rim * little[0]).astype(np.uint8)
             kept_ = cv2.morphologyEx(cv2.copyMakeBorder(kept_, 20, 20, 20, 20, cv2.BORDER_REPLICATE), cv2.MORPH_CLOSE, round_)[20:-20, 20:-20] & on
             _, holes = cv2.connectedComponents(1 - kept_)
             open_ = np.unique(holes[on == 0])
@@ -852,7 +904,7 @@ def outlines(facts: MediaFacts, start: float, end: float, kept: dict, known: dic
                     if not bodies[here].any() and by[here].min() > 0.02 * sizes[1:, cv2.CC_STAT_HEIGHT].max():
                         kept_[here] = 0
             return kept_
-        return trimmed(them), trimmed(everyone)
+        return trimmed(them, own), trimmed(everyone)
 
     def settled(index: int, which: int) -> np.ndarray:
         """As it is in most of the frames about this one: a white sleeve before a white wall is unlike it in some, like it in others."""
@@ -899,7 +951,7 @@ def before_ring(kept: dict, known: dict, place: Path, who: list[list[float]] | N
         return None
     figure, chosen, out, every = kept['figure'], kept.get('region'), None, 1
     for each in people:
-        region, every = people_apart.regions(place, [[each['at'], each['x'], each['y']]], start)
+        region, every = people_apart.regions(place, [[each['at'], each['x'], each['y']]], start, kept['near'])
         at = min(len(figure) - 1, max(0, round((each['at'] - start) * known['fps'])))
         x, y = min(figure.shape[2] - 1, int(each['x'] * figure.shape[2])), min(figure.shape[1] - 1, int(each['y'] * figure.shape[1]))
         if (chosen is not None and any(abs(a - each['at']) < 0.01 and abs(b - each['x']) < 0.01 and abs(c - each['y']) < 0.01 for a, b, c in who or [])) or (chosen is None and figure[at, y, x]):
@@ -916,15 +968,15 @@ def before_ring(kept: dict, known: dict, place: Path, who: list[list[float]] | N
 
 def make(facts: MediaFacts, start: float, end: float, weather: str = 'none', amount: float = 0.5, energy: str = 'none', to_dust: str = 'none',
          on_progress: Callable[[int], None] = lambda _: None, should_cancel: Callable[[], bool] = lambda: False, finder: list[str] | None = None, model=None,
-         who: list[list[float]] | None = None, apart: list[str] | None = None, place: tuple[MediaFacts, float] | None = None) -> Path:
+         who: list[list[float]] | None = None, apart: list[str] | None = None, place: tuple[MediaFacts, float] | None = None, freeze: tuple[float, float] | None = None) -> Path:
     """The part start..end (source seconds) with the effects, with its sound. Made once for each choice. `who`: those the light
     and the dust are for, as places on them (people_apart); none is the largest group. `place`: a photo, or a video and a moment in
-    it, seen through the ring of a teleport."""
-    check(weather, amount, energy, to_dust, end - start)
+    it, seen through the ring of a teleport. `freeze`: when time stands still round them (seconds into the part), and for how long."""
+    check(weather, amount, energy, to_dust, end - start, freeze)
     if not SECONDS[0] <= end - start <= SECONDS[1]:
         raise ValueError('Weather, light and dust work on a part from half a second to a minute long. Cut the clip shorter first.')
-    who = who if who and for_somebody(energy, to_dust) else None
-    target = target_path(facts.path, start, end, weather, amount, energy, to_dust, who, place)
+    who = who if who and for_somebody(energy, to_dust, freeze) else None
+    target = target_path(facts.path, start, end, weather, amount, energy, to_dust, who, place, freeze)
     if target.is_file():
         return target
     folder = study(facts, start, end, lambda value: on_progress(value * 55 // 100), should_cancel, finder, model)
@@ -933,20 +985,24 @@ def make(facts: MediaFacts, start: float, end: float, weather: str = 'none', amo
         kept = {name: file[name] for name in file.files}
     if who:
         only(kept, known, people_apart.find(facts, start, end, lambda value: on_progress(50), should_cancel, apart), who, start)
-    if for_somebody(energy, to_dust) and known['largest'] < SMALLEST:
+    elif freeze and known['largest'] >= SMALLEST and finder is None:
+        all_of_them(kept, known, people_apart.find(facts, start, end, lambda value: on_progress(50), should_cancel, apart))
+    if for_somebody(energy, to_dust, freeze) and known['largest'] < SMALLEST:
         raise ValueError(NOT_HERE if who else NOBODY)
     size = tuple((side or 2) - (side or 2) % 2 for side in (facts.width, facts.height))
     plate = scene = sheets = None
-    if to_dust != 'none':
-        first, last = dusty(to_dust, known['frames'], known['fps'])
+    about = time_stop.frame_of(known, freeze[0]) if freeze else 0
+    stops = time_stop.Stops(known, about, time_stop.clearest(facts, start, end, kept, known, about), freeze[1]) if freeze else None
+    if to_dust != 'none' or freeze:
+        first, last = stops.span if stops is not None else dusty(to_dust, known['frames'], known['fps'])
         # Kept with the study: gold or not, ribbons or none, it is the same scene.
         chosen = f'-{hashlib.sha256(json.dumps([people_apart.VERSION, who]).encode()).hexdigest()[:10]}' if who else ''
-        filled = folder / f'behind-{BEHIND}-{first}-{last}{chosen}.npz'
+        filled = folder / f'behind-{BEHIND}{"-empty" if stops is not None else ""}-{first}-{last}{chosen}.npz'
         if filled.is_file():
             with np.load(filled) as file:
                 scene, ways, sheets, held = file['scene'], file['ways'], file['sheets'], file['held']
         else:
-            scene, ways, sheets, held = behind(facts, start, end, kept, first, last, lambda value: on_progress(50 + value * 20 // 100), should_cancel)
+            scene, ways, sheets, held = behind(facts, start, end, kept, first, last, lambda value: on_progress(50 + value * 20 // 100), should_cancel, stops is not None)
             unfinished = folder / f'unfinished-{threading.get_ident()}.npz'
             np.savez(unfinished, scene=scene, ways=ways, sheets=sheets, held=held)
             unfinished.replace(filled)
@@ -955,20 +1011,24 @@ def make(facts: MediaFacts, start: float, end: float, weather: str = 'none', amo
         sheets = [sheets[min(max(0, index - first), len(sheets) - 1)] for index in range(known['frames'])]
     seed = int(hashlib.sha256(f'{facts.path.name}{start:.2f}'.encode()).hexdigest()[:6], 16) % 97 + 1.0
     rings = there = None
+    if stops is not None:
+        stops.seen(kept, plate, sheets, size, time_stop.followed(facts, start, end, kept, known, stops.stands, stops.span, should_cancel))
+        kept['ringed'], kept['before'] = stops.on, None
+        kept['outlines'] = outlines(facts, start, end, kept, known, plate, scene, sheets, stops.looked_at, should_cancel, finder, rim=0.01)  # Round them is the very place: a strip of it more is not seen.
     if to_dust.endswith('ring'):
         there = teleport.other_place(*place) if place else None
         rings = teleport.plan(np.stack([taken_up(kept, index, size) for index in range(known['frames'])]), kept['camera'], known['fps'], size, to_dust.startswith('form'),
                               there is not None, teleport.light_of_place(there) if there is not None else (1.0, 0.86, 0.62))
         kept['ringed'], kept['outlines'] = rings[:, 4] > 0, outlines(facts, start, end, kept, known, plate, scene, sheets, np.flatnonzero(rings[:, 4] > 0), should_cancel, finder)
         kept['before'] = before_ring(kept, known, people_apart.find(facts, start, end, lambda value: None, should_cancel, apart), who, start, rings)
-    _draw(facts, start, end, size, kept, known, records(kept, known, size, weather, amount, energy, to_dust, seed, plate, rings), scene, sheets, there, target,
-          lambda value: on_progress(70 + value * 29 // 100), should_cancel)
+    _draw(facts, start, end, size, kept, known, records(kept, known, size, weather, amount, energy, to_dust, seed, plate, rings, stops), scene, sheets, there, target,
+          lambda value: on_progress(70 + value * 29 // 100), should_cancel, stops)
     on_progress(100)
     return target
 
 
 def _draw(facts: MediaFacts, start: float, end: float, size: tuple[int, int], kept: dict, known: dict, table: bytes, scene: np.ndarray | None, sheets: list[np.ndarray] | None, there: np.ndarray | None, target: Path,
-          on_progress: Callable[[int], None], should_cancel: Callable[[], bool]) -> None:
+          on_progress: Callable[[int], None], should_cancel: Callable[[], bool], stops: time_stop.Stops | None = None) -> None:
     from app.services.lens_service import hardware_encoder
     tool, ffmpeg = helper(living.RENDERER), shutil.which('ffmpeg')
     width, height = size
@@ -977,6 +1037,7 @@ def _draw(facts: MediaFacts, start: float, end: float, size: tuple[int, int], ke
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = target.with_suffix('.tmp.mp4')
     count = known['frames']
+    hushed = stops.hushed() if stops is not None and facts.has_audio else None
     with tempfile.TemporaryDirectory() as raw, tempfile.TemporaryFile() as problems:
         place = Path(raw)
         (place / 'records').write_bytes(table)
@@ -990,11 +1051,17 @@ def _draw(facts: MediaFacts, start: float, end: float, size: tuple[int, int], ke
             if there is not None:
                 np.dstack([there, np.full(there.shape[:2], 255, np.uint8)]).tofile(place / 'there')
                 extra += [str(there.shape[1]), str(there.shape[0]), str(place / 'there')]
+            if stops is not None:
+                (place / 'stills').write_bytes(stops.table())
+                for name in ('worlds', 'thens'):
+                    os.mkfifo(place / name)
+                extra += ['still', str(place / 'stills'), str(place / 'worlds'), str(place / 'thens')]
         read = _reader(facts, start, end, size, 'bgra', hardware=True)
+        again = _reader(facts, start, end, size, 'bgra', hardware=True, into=place / 'worlds') if stops is not None else None
         draw = subprocess.Popen([str(tool), str(width), str(height), 'video', str(place / 'records'), str(mask_w), str(mask_h), str(place / 'masks'), str(near_w), str(near_h), str(place / 'nears'), *extra],
                                 stdin=read.stdout, stdout=subprocess.PIPE, stderr=problems)
         write = subprocess.Popen([ffmpeg, '-nostdin', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', f'{width}x{height}', '-r', f'{known["fps"]}', '-i', '-',
-                                  '-ss', f'{start:.3f}', '-t', f'{end - start:.3f}', '-i', str(facts.path), '-map', '0:v', '-map', '1:a?', '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p',
+                                  '-ss', f'{start:.3f}', '-t', f'{end - start:.3f}', '-i', str(facts.path), '-map', '0:v', *(['-filter_complex', f'[1:a:0]{hushed}[sound]', '-map', '[sound]'] if hushed else ['-map', '1:a?']), '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p',
                                   *hardware_encoder(ffmpeg, height), '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
                                   '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', str(temporary)], stdin=draw.stdout, stderr=problems)
         read.stdout.close()
@@ -1011,7 +1078,7 @@ def _draw(facts: MediaFacts, start: float, end: float, size: tuple[int, int], ke
             beside = threading.Thread(target=run, daemon=True)
             beside.start()
             return beside
-        beside = [pour('nears', kept['near']), *([pour('sheets', sheets)] if sheets else [])]
+        beside = [pour('nears', kept['near']), *([pour('sheets', sheets)] if sheets else []), *([pour('thens', stops.parts())] if stops is not None else [])]
         try:
             try:
                 with open(place / 'masks', 'wb') as pipe:
@@ -1028,7 +1095,8 @@ def _draw(facts: MediaFacts, start: float, end: float, size: tuple[int, int], ke
                             gone = them
                         pipe.write(everyone.tobytes())
                         pipe.write(them.tobytes())
-                        pipe.write((hiding(gone, cutouts(kept, index)[0]) if sheets else blank).tobytes())
+                        whole = cutouts(kept, index)[0]
+                        pipe.write((blank if not sheets else hiding(whole, blank) if stops is not None and stops.on[index] else hiding(gone, whole)).tobytes())
                         on_progress(100 * (index + 1) // count)
             except BrokenPipeError:
                 pass  # The helper stopped; what it said is reported below.
@@ -1038,7 +1106,7 @@ def _draw(facts: MediaFacts, start: float, end: float, size: tuple[int, int], ke
                 raise RuntimeError('Could not make this video. See the server log for details.')
             temporary.replace(target)
         finally:
-            for process in (read, draw, write):
+            for process in (read, draw, write, *([again] if again else [])):
                 if process.poll() is None:
                     process.kill()
                     process.wait()

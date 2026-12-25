@@ -48,7 +48,7 @@ export type GalleryLink = { photos: number[]; words: string; style: 'lamps' | 'm
 /** Evening falls over the picture, it is night all through, or morning comes (day_night_service.py). */
 export type DayTurn = 'none' | 'to-night' | 'night' | 'to-day';
 /** What movie magic puts into a video (video_magic_service.py): the same effects a living picture has. */
-export type Magic = { weather: LivingWeather; amount: number; energy: Energy; to_dust: Going; /** Whom the light and the dust are for; left out, the largest group. */ who?: Who; /** What is seen through the ring: a photo, or a video and a moment in it. */ place?: [number, number] };
+export type Magic = { weather: LivingWeather; amount: number; energy: Energy; to_dust: Going; /** Whom the light and the dust are for; left out, the largest group. */ who?: Who; /** What is seen through the ring: a photo, or a video and a moment in it. */ place?: [number, number]; /** Time stands still round them (time_stop.py): when it stops, in seconds into the source, and for how long. */ freeze?: [number, number] };
 /** A place on each person chosen: [seconds into the source, x, y] (people_apart.py). */
 export type Who = [number, number, number][];
 export type LivingLink = { original_media_id: number; move: LivingMove; strength: number; dust: number; mist: number; /** Falls behind and in front of the people. */ weather?: LivingWeather; weather_amount?: number; /** The people blow away as dust near the end, or gather out of it at the start. */ to_dust?: ToDust; /** Light trails circling the people, or energy along their outline. */ energy?: Energy; day?: DayTurn; fly?: Flight | null };

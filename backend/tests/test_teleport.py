@@ -169,11 +169,11 @@ class Asked(unittest.TestCase):
                 patch.object(magic, 'target_path', wraps=magic.target_path) as named, patch('app.services.render_queue_service.enqueue_render', return_value='job-1'):
             ask = lambda **more: client.post('/api/photos/7/magic', json={'start': 1, 'end': 5, **self.ring, **more})  # noqa: E731
             self.assertEqual(ask(place=[8, 2.5]).json(), {'status': 'preparing', 'job_id': 'job-1'})
-            self.assertEqual(named.call_args.args[-1], (self.facts[8], 2.5))
+            self.assertEqual(named.call_args.args[8], (self.facts[8], 2.5))
             self.assertEqual(ask().status_code, 200)
-            self.assertIsNone(named.call_args.args[-1])
+            self.assertIsNone(named.call_args.args[8])
             ask(place=[8, 2.5], to_dust='away')
-            self.assertIsNone(named.call_args.args[-1])
+            self.assertIsNone(named.call_args.args[8])
             for bad in ([8], 'x', [8, 'soon']):
                 self.assertEqual(ask(place=bad).status_code, 400, bad)
 

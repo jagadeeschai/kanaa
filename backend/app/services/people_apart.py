@@ -4,7 +4,9 @@ and shown as a small round picture to tap (video_magic_service uses the choice).
 Apple Vision tells people apart in one frame at a time, numbers them afresh in each, now and then misses somebody and takes two
 small ones for one. So they are followed outwards from the moment that tells them apart best, forwards and backwards: where
 each was is carried along by the picture's movement, and says who a cut-out belongs to, how one that holds two is shared
-between them, and where somebody missed still is. Somebody who left and came back is known again by their colours.
+between them, and where somebody missed still is. Somebody who left and came back is known again by their colours. In the end
+whoever is missing for a while is carried in from both sides (`carried_in`), and whom the finder missed is then cut out there
+too (`with_the_missed`).
 
 A choice is kept as a place on the person at a moment (`at` seconds into the source, x and y shares of the picture), never as a
 number, so it still means the same person when the part changes or they are looked for again.
@@ -23,7 +25,7 @@ import numpy as np
 from app.services.job_service import JobCancelled
 from app.services.media_probe import MediaFacts
 
-VERSION = 1
+VERSION = 2
 LOOKS, MOST_LOOKS = 10, 400  # Times a second people are looked for, and at most in a part.
 WIDE = 640  # The longer side of what the finder is given.
 HALF = 2  # Everything after the finder is worked out at half of that.
@@ -32,6 +34,7 @@ SHORTEST = 0.12  # Of the part: anybody seen for less is passing by.
 MOST = 8  # Shown to choose from.
 ALIKE = 0.72  # How alike the colours of two who are never seen together must be for them to be one (Bhattacharyya, 0..1).
 PARTED, SURELY = 3, 0.25  # Looks after two were taken for one in which their clothes say who is who, and by how much.
+APART = 24  # Of 255: two this much apart in distance are told apart by it.
 SAME = 22.0  # Grey levels: where the picture is less like what it was, nobody is taken to be still there.
 PORTRAIT = 192
 Choice = list[list[float]]  # [[at, x, y], ...]
@@ -183,13 +186,18 @@ def _alike(one: np.ndarray, other: np.ndarray) -> float:
     return float(np.sqrt(one * other).sum())
 
 
+def _way(now: np.ndarray, before: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Where each pixel of the look `now` was in `before` (grey pictures): across and down."""
+    import cv2
+    move = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_FAST).calc(now, before, None)
+    across, down = np.meshgrid(np.arange(now.shape[1], dtype=np.float32), np.arange(now.shape[0], dtype=np.float32))
+    return across + move[..., 0], down + move[..., 1]
+
+
 def _flow(now: np.ndarray, before: np.ndarray) -> Callable[[np.ndarray], tuple[np.ndarray, float]]:
     """Carries a place in the look `before` to where it is `now` (grey pictures), and says how unlike the picture is there (0..255)."""
     import cv2
-    height, width = now.shape
-    move = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_FAST).calc(now, before, None)
-    across, down = np.meshgrid(np.arange(width, dtype=np.float32), np.arange(height, dtype=np.float32))
-    across, down = across + move[..., 0], down + move[..., 1]
+    across, down = _way(now, before)
     off = cv2.absdiff(cv2.GaussianBlur(cv2.remap(before, across, down, cv2.INTER_LINEAR), (0, 0), 1.0), cv2.GaussianBlur(now, (0, 0), 1.0))
 
     def carried(place: np.ndarray) -> tuple[np.ndarray, float]:
@@ -284,6 +292,52 @@ def tell_apart(looks: np.ndarray, cuts: list[list[np.ndarray]], hold: int, short
     for number, mine in usual.items():
         seen[number] |= {index: max(0.3, _alike(mine, there)) for index, there in colours[number].items() if index in seen[number]}
     return labels, seen
+
+
+def carried_in(labels: np.ndarray, greys: np.ndarray, hold: int) -> None:
+    """Somebody the finder lost for a while, half hidden behind another, was there all the same. They are carried into the looks
+    without them from the looks beside those, on and back, for up to `hold` looks and while the picture stays like it was."""
+    flows: dict[tuple[int, int], Callable[[np.ndarray], tuple[np.ndarray, float]]] = {}
+
+    def moved(place: np.ndarray, index: int, before: int) -> tuple[np.ndarray, float]:
+        if (index, before) not in flows:
+            flows[index, before] = _flow(greys[index], greys[before])
+        return flows[index, before](place)
+
+    def bring(number: int, index: int, before: int) -> bool:
+        there, unlike = moved(labels[before] == number, index, before)
+        if unlike >= SAME:
+            return False
+        here, there = labels[index], _whole(there)
+        for other in np.unique(here[there]):
+            if other:  # Taken for one with them: what was not the other's a look ago is not theirs now.
+                both = there & (here == other)
+                if np.count_nonzero(both) > 0.15 * np.count_nonzero(there):
+                    theirs, _ = moved(labels[before] == other, index, before)
+                    both &= theirs
+                there &= ~both
+        there = _whole(there)
+        if np.count_nonzero(there) < 0.25 * SMALLEST * there.size:
+            return False
+        here[there] = number
+        return True
+    for number in range(1, int(labels.max()) + 1):
+        present = np.flatnonzero((labels == number).any(axis=(1, 2)))
+        if not len(present):
+            continue
+        for a, b in zip([-1, *present], [*present, len(labels)]):
+            if b - a < 2:
+                continue
+            middle = b if a < 0 else a if b == len(labels) else (a + b) // 2
+            if a >= 0:
+                last = min(a + hold, len(labels) - 1 if b == len(labels) else middle)
+                for index in range(a + 1, last + 1):
+                    if not bring(number, index, index - 1):
+                        break
+            if b < len(labels):
+                for index in range(b - 1, max(b - hold, 0 if a < 0 else a + 1) - 1, -1):
+                    if (labels[index] == number).any() or not bring(number, index, index + 1):
+                        break
 
 
 # ---- Finding them -------------------------------------------------------------------------------------------------
@@ -410,6 +464,7 @@ def find(facts: MediaFacts, start: float, end: float, on_progress: Callable[[int
             window = window_round(facts, then, size, CLOSE_UP)
         looks, cuts = _cut_outs(facts, start, end, every, size, tool, should_cancel, lambda share: on_progress(15 + round(share * 70)), window)
         labels, seen = tell_apart(looks, cuts, max(2, round(rate * 2.5)), max(2, round(SHORTEST * len(looks))))
+        carried_in(labels, looks[..., 0], max(2, round(rate * 2.5)))
         on_progress(94)
         temporary = place.with_name(f'{place.name}.{threading.get_ident()}')
         temporary.mkdir(parents=True, exist_ok=True)
@@ -439,7 +494,7 @@ def find(facts: MediaFacts, start: float, end: float, on_progress: Callable[[int
             at = start + best * every / fps
             listed.append({'id': number, 'at': round(at, 3), 'x': round((x + 0.5) / mask.shape[1], 4), 'y': round((y + 0.5) / mask.shape[0], 4), 'share': round(shares[best], 4)})
         listed.sort(key=lambda each: each['x'])
-        np.savez_compressed(temporary / 'labels.npz', labels=labels)
+        np.savez_compressed(temporary / 'labels.npz', labels=labels, greys=looks[..., 0])
         (temporary / 'people.json').write_text(json.dumps({'every': every, 'fps': fps, 'people': listed}))
         temporary.replace(place)
         on_progress(100)
@@ -465,14 +520,126 @@ def numbers_of(labels: np.ndarray, who: Choice, start: float, every: int, fps: f
     return out
 
 
-def regions(place: Path, who: Choice, start: float) -> tuple[np.ndarray, int]:
+def parted(labels: np.ndarray, greys: np.ndarray, near: np.ndarray, hold: int) -> None:
+    """One cut-out can hold two people, one behind the other, for longer than what was carried along lasts. The one in front is
+    nearer: from where each of them was a look ago, and is still as far, both grow until they meet, which is where the distance
+    jumps. On from the last look that has them both, and back from the next. `near`: how near everything is in each look (0..255)."""
+    import cv2
+    count, height, width = labels.shape
+    numbers = [int(each) for each in np.unique(labels) if each]
+    if len(numbers) < 2:
+        return
+    near = np.stack([cv2.resize(each, (width, height), interpolation=cv2.INTER_LINEAR) for each in near])
+    grain, wide = np.ones((3, 3), np.uint8), np.ones((5, 5), np.uint8)
+    flows: dict[tuple[int, int], tuple[np.ndarray, np.ndarray]] = {}
+
+    def nearer(one: np.ndarray, other: np.ndarray, index: int) -> float:
+        """How much nearer `one` is than `other`, in the rows both are in."""
+        rows = [row for row in range(height) if np.count_nonzero(one[row]) > 2 and np.count_nonzero(other[row]) > 2]
+        return float(np.median([np.median(near[index, row][one[row]].astype(float)) - np.median(near[index, row][other[row]].astype(float)) for row in rows])) if len(rows) > 0.03 * height else 0.0
+
+    sizes = {number: np.count_nonzero(labels == number, axis=(1, 2)) for number in numbers}
+    usual = {number: float(np.median(sizes[number][sizes[number] > 0])) for number in numbers}
+    well = {number: sizes[number] > 0.75 * usual[number] for number in numbers}
+    apart: dict[tuple[int, int], dict[int, float]] = {}  # From the looks that show both of them well: of a sliver only its edge is left.
+
+    def between(one: int, other: int, index: int) -> float:
+        if (one, other) not in apart:
+            apart[one, other] = {look: nearer(known[look] == one, known[look] == other, look) for look in np.flatnonzero(well[one] & well[other])}
+        looks = apart[one, other]
+        return looks[min(looks, key=lambda look: abs(look - index))] if looks else 0.0
+    known = labels.copy()
+
+    def part(missing: int, index: int, before: int) -> bool:
+        if (index, before) not in flows:
+            flows[index, before] = _way(greys[index], greys[before])
+        way = flows[index, before]
+        carried = lambda place: cv2.remap(place.astype(np.uint8) * 255, *way, cv2.INTER_LINEAR) > 127  # noqa: E731
+        was_near, now_near = cv2.remap(near[before], *way, cv2.INTER_LINEAR).astype(np.float32), near[index].astype(np.float32)
+        was = carried(labels[before] == missing)
+        if not was.any():
+            return False
+        found = False
+        # Whoever goes before them, not whoever only stands beside them.
+        here = labels[index]
+        covers = {holder: np.count_nonzero((was & (here == holder)) | (carried(labels[before] == holder) & (here == missing))) for holder in (int(each) for each in np.unique(here)) if holder not in (0, missing)}
+        for holder in sorted(covers, key=covers.get, reverse=True)[:1]:
+            if covers[holder] < 0.01 * np.count_nonzero(was):
+                continue
+            theirs = carried(labels[before] == holder)
+            by = between(holder, missing, before)
+            if abs(by) < APART:
+                continue
+            whole, side = (here == holder) | (here == missing), np.sign(by)
+            changed = (now_near - was_near) * side
+            still, sure = (cv2.erode((place & whole & fits).astype(np.uint8), grain) > 0 for place, fits in ((was, changed < abs(by) / 2), (theirs, changed > -abs(by) / 2)))
+            if not still.any() or not sure.any():
+                continue
+            # What comes out from behind on the other side: farther than the holder is in the same rows, and theirs or a good piece.
+            level = np.array([np.median(now_near[row][sure[row] & ~still[row]]) if np.count_nonzero(sure[row] & ~still[row]) > 2 else np.nan for row in range(height)], np.float32)[:, None]
+            off = whole & (np.nan_to_num((level - now_near) * side) > max(16.0, abs(by) / 2))
+            core = cv2.erode(off.astype(np.uint8), wide)
+            many, pieces = cv2.connectedComponents(cv2.dilate(core, wide) & off.astype(np.uint8))
+            good = [each for each in range(1, many) if np.count_nonzero(pieces == each) > 0.1 * usual[missing] or (still & (pieces == each)).any()]
+            marks = np.where(whole, 0, 3).astype(np.int32)
+            holds = sure & ~still & ~off
+            # The distances are soft for a few pixels round whoever is in front: nothing is said of those.
+            clear = cv2.distanceTransform((~holds).astype(np.uint8), cv2.DIST_L2, 5) > 0.02 * max(height, width)
+            marks[((still & ~sure) | (off & np.isin(pieces, good))) & clear] = 1
+            marks[holds] = 2
+            # They grow until they meet: where the distance jumps, or the picture has an edge.
+            cv2.watershed(np.stack([near[index], near[index], greys[index]], axis=2), marks)
+            ours = (cv2.dilate((marks == 1).astype(np.uint8), grain) > 0) & whole & (marks != 2)
+            if np.count_nonzero(ours) > 0.25 * SMALLEST * ours.size:
+                labels[index][whole] = holder
+                labels[index][ours] = missing
+                found = True
+        return found or bool((labels[index] == missing).any())
+    for missing in numbers:
+        looks = np.flatnonzero(well[missing])
+        for a, b in zip([-1, *looks], [*looks, count]):
+            if b - a < 2:
+                continue
+            middle = (a + b) // 2 if a >= 0 and b < count else count if b == count else -1
+            for index in range(a + 1, min(middle + 1, b, a + 1 + hold)) if a >= 0 else ():
+                if not part(missing, index, index - 1):
+                    break
+            for index in range(b - 1, max(middle, a, b - 1 - hold), -1) if b < count else ():
+                if not part(missing, index, index + 1):
+                    break
+
+
+def with_the_missed(masks: np.ndarray, place: Path) -> None:
+    """Cuts out in `masks` (everyone, frame for frame) whom the finder of whole people missed there, as they are known here."""
+    import cv2
+    every = json.loads((place / 'people.json').read_text())['every']
+    with np.load(place / 'labels.npz') as file:
+        labels = file['labels']
+    height, width = masks.shape[1:]
+    grain = max(3, round(max(height, width) * 0.012)) | 1
+    round_ = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (grain, grain))
+    for index, mask in enumerate(masks):
+        there = cv2.resize((labels[min(round(index / every), len(labels) - 1)] > 0).astype(np.uint8) * 255, (width, height), interpolation=cv2.INTER_LINEAR)
+        # Not a rim, which is only a little further out here than there, but a good piece of somebody.
+        many, pieces, sizes, _ = cv2.connectedComponentsWithStats(cv2.morphologyEx(((there > 127) & (mask < 100)).astype(np.uint8), cv2.MORPH_OPEN, round_))
+        good = [each for each in range(1, many) if sizes[each, cv2.CC_STAT_AREA] > 0.5 * SMALLEST * mask.size]
+        if good:
+            missing = np.isin(pieces, good).astype(np.uint8)
+            theirs = np.where(cv2.dilate(missing, round_, iterations=2) > 0, there, 0).astype(np.uint8)
+            np.maximum(mask, cv2.GaussianBlur(theirs, (0, 0), 1.2), out=mask)
+
+
+def regions(place: Path, who: Choice, start: float, near: np.ndarray | None = None) -> tuple[np.ndarray, int]:
     """For every look, the part of the picture that is nearer to those chosen than to anybody else (0..255), and how many
-    frames lie between two looks. Nothing when none of them is in this part."""
+    frames lie between two looks. Nothing when none of them is in this part. `near`: how near everything is in every frame, to
+    part two who were taken for one."""
     import cv2
     known = json.loads((place / 'people.json').read_text())
     with np.load(place / 'labels.npz') as file:
-        labels = file['labels']
+        labels, greys = file['labels'], file['greys']
     chosen = numbers_of(labels, who, start, known['every'], known['fps'])
+    if near is not None:
+        parted(labels, greys, near[np.minimum(np.arange(len(labels)) * known['every'], len(near) - 1)], max(2, round(known['fps'] / known['every'] * 2.5)))
     out = np.zeros(labels.shape, np.uint8)
     reach = 0.09 * max(labels.shape[1:])
     for index, here in enumerate(labels):

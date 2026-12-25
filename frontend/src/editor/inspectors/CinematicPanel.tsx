@@ -15,7 +15,7 @@ import { ATMOSPHERE_PRESETS } from '../../timeline/atmosphere';
 import { LENS_PRESETS } from '../../timeline/lens';
 import { LIGHTS, LIGHT_HUES, LIVING_WEATHER, type LightId } from '../../timeline/living';
 import { AMOUNTS, type HowMuch } from '../../timeline/simple-pictures';
-import { howMuch, isPlain, lightRound, NO_MAGIC, withLightRound, withWho } from '../../timeline/video-magic';
+import { canStop, howMuch, isPlain, lightRound, NO_MAGIC, standsFor, STANDS, stopAt, withFreeze, withGoing, goingOf, withLightRound, withWho, type Stands } from '../../timeline/video-magic';
 import { usePeopleInPart, WhoPicker } from '../WhoPicker';
 import { clipLength, mainLayer, type Clip } from '../../timeline/model';
 import { BLUR_PRESETS } from '../../timeline/motionblur';
@@ -42,7 +42,7 @@ const CARDS: Record<LookKind, { title: string; about: string; tune?: TuneLook }>
   rays: { title: 'God rays', about: 'Beams of light from the sun.', tune: 'rays' },
   atmosphere: { title: 'Atmosphere', about: 'Mist, haze or fog by distance.', tune: 'atmosphere' },
   lens: { title: 'Cinematic lens', about: 'Real depth of field.', tune: 'lens' },
-  magic: { title: 'Weather, light and dust', about: 'Rain, snow or petals that fall behind and in front of people, light around them, or people who turn to dust or teleport.' },
+  magic: { title: 'Weather, light and dust', about: 'Rain, snow or petals that fall behind and in front of people, light around them, people who turn to dust or teleport, or time that stands still round somebody who goes on moving.' },
   halation: { title: 'Film halation', about: 'The warm glow film gives bright highlights.', tune: 'halation' },
   shake: { title: 'Handheld shake', about: 'A believable human camera wobble.', tune: 'shake' },
   weave: { title: 'Gate weave', about: 'A slow, small film-gate drift.', tune: 'weave' },
@@ -88,7 +88,7 @@ function choices(look: Look): { label: string; options: Option[]; value: string 
         ...(look.weather !== 'none' ? [{ label: 'How much', options: MUCH, value: howMuch(look), set: (value: string | number) => ({ ...look, amount: AMOUNTS[value as HowMuch] }) }] : []),
         { label: 'Light around them', options: [{ id: 'none', label: 'No light', about: '' }, ...plain(LIGHTS.filter((each) => each.id !== 'none'))], value: light, set: (value) => ({ ...look, ...withLightRound(look, value as LightId, hue) }) },
         ...(light !== 'none' ? [{ label: 'Its colour', options: plain(LIGHT_HUES), value: hue, set: (value: string | number) => ({ ...look, ...withLightRound(look, light, value as typeof hue) }) }] : []),
-        { label: 'People', options: DUSTS, value: look.to_dust, set: (value) => { const { place: _, ...rest } = look; return { ...rest, to_dust: value as typeof look.to_dust }; } }];
+        { label: 'People', options: DUSTS, value: look.to_dust, set: (value) => { const to_dust = value as typeof look.to_dust, { people, how } = goingOf({ ...look, to_dust }); return { kind: 'magic', ...withGoing(look, people, how) }; } }];
     }
     case 'halation': return [{ label: 'Glow', options: [...HALATION_PRESETS], value: look.preset, set: (value) => ({ ...look, preset: value as typeof look.preset }) }];
     case 'shake': return [{ label: 'Camera', options: [...SHAKE_PRESETS], value: look.preset, set: (value) => ({ ...look, preset: value as typeof look.preset }) }];
@@ -225,6 +225,7 @@ export function CinematicPanel({ clip }: { clip: Clip }) {
           {choices(look).map((row) => <div key={row.label} className="ed-chips" role="group" aria-label={t(row.label)}>
             {row.options.map((option) => <button key={option.id} className={row.value === option.id ? 'on' : ''} aria-pressed={row.value === option.id} title={option.about ? t(option.about) : undefined}
               disabled={busy !== null} onClick={() => change(row.set(option.id))}>{t(option.label)}</button>)}</div>)}
+          {look.kind === 'magic' && canStop(clip) && <MagicTime clip={clip} look={look} disabled={busy !== null} onChange={change}/>}
           {look.kind === 'magic' && <MagicFor clip={clip} look={look} disabled={busy !== null} onChange={change}/>}
           {look.kind === 'magic' && !dirty && <RingAgain clip={clip}/>}
           {card.tune && <TuneSection look={card.tune} preset={tunePreset(look)} tune={('tune' in look && look.tune) || {}} disabled={busy !== null}
@@ -246,7 +247,20 @@ export function CinematicPanel({ clip }: { clip: Clip }) {
   </div>;
 }
 
-/** Whom the light and the dust are for, when there is a choice. */
+/** Time stands still round them, from the moment under the playhead. */
+function MagicTime({ clip, look, disabled, onChange }: { clip: Clip; look: Look & { kind: 'magic' }; disabled: boolean; onChange: (look: Look) => void }) {
+  const { now } = useContext(EditorContext)!, stands = standsFor(look), line = stopAt(clip, now), over = now >= clip.start && now <= clip.start + clipLength(clip);
+  const set = (at: number, id: Stands | null) => onChange({ kind: 'magic', ...withFreeze(look, at, id) });
+  return <>
+    <div className="ed-chips" role="group" aria-label={t('Time')}>
+      <button className={stands ? '' : 'on'} aria-pressed={!stands} disabled={disabled} onClick={() => set(0, null)}>{t('Time runs on')}</button>
+      {STANDS.map(({ id, label }) => <button key={id} className={stands === id ? 'on' : ''} aria-pressed={stands === id} disabled={disabled} title={t('They go on moving while everybody and everything else stands still')} onClick={() => set(look.freeze?.[0] ?? line, id)}>{t(`Stands still: ${label.toLowerCase()}`)}</button>)}
+    </div>
+    {stands && over && Math.abs(line - look.freeze![0]) > 0.15 && <button className="ed-button wide ed-stop-time" disabled={disabled} onClick={() => set(line, stands)}>{t('Stop time at the playhead')}</button>}
+  </>;
+}
+
+/** Whom the light, the dust and the time are for, when there is a choice. */
 function MagicFor({ clip, look, disabled, onChange }: { clip: Clip; look: Look & { kind: 'magic' }; disabled: boolean; onChange: (look: Look) => void }) {
   const people = usePeopleInPart(clip);
   return !people || people.length > 1 ? <WhoPicker clip={clip} people={people} who={look.who ?? null} disabled={disabled} onPick={(who) => onChange({ kind: 'magic', ...withWho(look, who) })}/> : null;

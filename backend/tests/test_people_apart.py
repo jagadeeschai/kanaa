@@ -129,6 +129,78 @@ class TellingApart(unittest.TestCase):
         self.assertEqual((labels.max(), seen), (0, {}))
 
 
+class Passing(unittest.TestCase):
+    """One walks across in front of another who stands still, farther off: 1 in front, 2 behind, each with a cloth of their own."""
+    COUNT, SIZE = 16, (180, 320)
+
+    def setUp(self):
+        import cv2
+        rng = np.random.default_rng(3)
+        cloth = lambda low, high, size: cv2.GaussianBlur(rng.integers(low, high, size, np.uint8), (0, 0), 1.2)  # noqa: E731
+        ground, one, two = cloth(60, 200, self.SIZE), cloth(150, 255, (130, 60)), cloth(0, 110, (120, 60))
+        self.greys, self.near, self.truth = (np.zeros((self.COUNT, *self.SIZE), np.uint8) for _ in range(3))
+        for index in range(self.COUNT):
+            left = 70 + 7 * index  # From beside them, across, to their other side.
+            self.greys[index], self.near[index] = ground, 60
+            for number, place, texture, near in ((2, np.s_[40:160, 130:190], two, 120), (1, np.s_[50:180, left:left + 60], one, 210)):
+                self.greys[index][place], self.near[index][place], self.truth[index][place] = texture, near, number
+
+    def right(self, labels, looks, number=2):
+        """How much of somebody is theirs, and how much of what is theirs is them."""
+        there, truth = labels[looks] == number, self.truth[looks] == number
+        both = np.count_nonzero(there & truth)
+        return both / np.count_nonzero(truth), both / max(1, np.count_nonzero(there))
+
+    def test_somebody_lost_behind_another_is_carried_in(self):
+        labels = self.truth.copy()
+        labels[5:8][labels[5:8] == 2] = 0  # The finder sees only the one in front.
+        apart.carried_in(labels, self.greys, 25)
+        self.assertTrue(all((labels[index] == 2).any() for index in range(5, 8)))
+        self.assertGreater(min(self.right(labels, slice(5, 8))), 0.85)
+        self.assertGreater(min(self.right(labels, slice(5, 8), 1)), 0.9)
+
+    def test_nobody_is_carried_into_another_scene(self):
+        labels = self.truth.copy()
+        labels[5:] = 0
+        self.greys[5:] = 255 - self.greys[5:]
+        apart.carried_in(labels, self.greys, 25)
+        self.assertEqual(labels[5:].max(), 0)
+
+    def test_two_taken_for_one_are_parted_by_how_near_they_are(self):
+        labels = self.truth.copy()
+        merged = slice(4, 13)
+        labels[merged][labels[merged] == 2] = 1
+        before = self.right(labels, merged, 1)[1]
+        apart.parted(labels, self.greys, self.near, 25)
+        self.assertLess(before, 0.8)  # A fifth of it was the other.
+        self.assertGreater(min(self.right(labels, merged, 1)), 0.93)
+        self.assertGreater(min(self.right(labels, merged)), 0.8)
+
+    def test_two_just_as_near_are_left_as_they_were_found(self):
+        labels = self.truth.copy()
+        labels[4:13][labels[4:13] == 2] = 1
+        found = labels.copy()
+        apart.parted(labels, self.greys, np.where(self.near > 100, 200, 60).astype(np.uint8), 25)
+        np.testing.assert_array_equal(labels, found)
+
+    def test_whom_the_finder_of_whole_people_missed_is_cut_out_too(self):
+        import json
+        with tempfile.TemporaryDirectory() as folder:
+            place = Path(folder)
+            (place / 'people.json').write_text(json.dumps({'every': 2, 'fps': 20, 'people': []}))
+            np.savez(place / 'labels.npz', labels=self.truth, greys=self.greys)
+            masks = np.repeat(np.repeat(np.repeat((self.truth > 0).astype(np.uint8) * 255, 2, axis=0), 2, axis=1), 2, axis=2)
+            whole = masks.copy()
+            masks[2][:, 240:] = 0  # The one who stands still, but for a strip.
+            masks[4][whole[4] > 0] = 255
+            masks[4][:84] = 0  # Two rows less of their heads: a rim is not somebody.
+            apart.with_the_missed(masks, place)
+            self.assertGreater((masks[2] > 127)[whole[2] > 0].mean(), 0.95)
+            self.assertLess((masks[2] > 127)[whole[2] == 0].mean(), 0.02)
+            self.assertEqual(masks[4][:82].max(), 0)
+            np.testing.assert_array_equal(masks[8], whole[8])
+
+
 @unittest.skipUnless(shutil.which('swiftc') and shutil.which('ffmpeg'), 'Needs the Mac command line tools and FFmpeg.')
 class Film(unittest.TestCase):
     @classmethod

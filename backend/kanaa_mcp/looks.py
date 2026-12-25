@@ -66,6 +66,8 @@ def looks_of(clip: dict) -> list[dict]:
                 look['who'] = link['who']
             if kind == 'magic' and link.get('place'):
                 look['place'] = link['place']
+            if kind == 'magic' and link.get('freeze'):
+                look['freeze'] = link['freeze']
         if kind not in UNTUNED and link.get('tune'):
             look['tune'] = link['tune']
         found.append(look)
@@ -106,8 +108,14 @@ def checked(look: dict) -> dict:
         out[name] = look.get(name) if look.get(name) in options else options[0]
     if kind == 'shake' and look.get('hits'):
         out['hits'] = [float(hit) for hit in look['hits']]
-    if kind == 'magic' and all(out[name] == 'none' for name in ('weather', 'energy', 'to_dust')):
-        raise ValueError('magic needs a weather, an energy (light round somebody) or a to_dust.')
+    if kind == 'magic' and look.get('freeze'):
+        if not isinstance(look['freeze'], (list, tuple)) or len(look['freeze']) != 2:
+            raise ValueError('freeze is [when time stands still, in seconds into the source, for how many seconds].')
+        if out['to_dust'] != 'none':
+            raise ValueError('Somebody who goes on moving while time stands still can not vanish or appear too: give freeze or to_dust.')
+        out['freeze'] = [float(value) for value in look['freeze']]
+    if kind == 'magic' and not out.get('freeze') and all(out[name] == 'none' for name in ('weather', 'energy', 'to_dust')):
+        raise ValueError('magic needs a weather, an energy (light round somebody), a to_dust or a freeze.')
     if kind == 'magic' and look.get('who'):
         if not all(isinstance(place, (list, tuple)) and len(place) == 3 for place in look['who']):
             raise ValueError('who is a list of places on people: [[seconds into the source, x, y], ...], x and y shares of the picture.')
@@ -163,6 +171,8 @@ def set_looks(clip: dict, part: dict, looks: list[dict], made: dict | None) -> d
                 link['who'] = look['who']
             if kind == 'magic' and look.get('place'):
                 link['place'] = look['place']
+            if kind == 'magic' and look.get('freeze'):
+                link['freeze'] = look['freeze']
         if kind not in UNTUNED:
             link['tune'] = look.get('tune')
         if kind in ('shake', 'weave') and was_steady:

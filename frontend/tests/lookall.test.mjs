@@ -47,3 +47,10 @@ test('each ring of a teleport shows the scene beside its own clip', () => {
   const plan = looksForEvery({ ...timeline, layers: [{ ...timeline.layers[0], items }] }, [{ kind: 'magic', weather: 'none', amount: 0.6, energy: 'none', to_dust: 'away-ring', place: [77, 1] }], []);
   assert.deepEqual(plan.map((each) => each.looks[0].place), [[5, 0], [6, 0], undefined]);
 });
+
+test('time stops at the same moment of the same video, about a third into another, and not in one too short for it', () => {
+  const magic = [{ kind: 'magic', weather: 'none', amount: 0.6, energy: 'none', to_dust: 'none', freeze: [1.5, 3] }];
+  const items = [{ ...base, id: 'a', start: 0, out: 4 }, { ...base, id: 'b', start: 4, media_id: 5, out: 10 }, { ...base, id: 'c', start: 14, media_id: 6, out: 1.2 }];
+  const plan = looksForEvery({ ...timeline, layers: [{ ...timeline.layers[0], items }] }, magic, [], 4);
+  assert.deepEqual(plan.map((each) => [each.clipId, each.looks[0].freeze]), [['a', [1.5, 3]], ['b', [3, 3]]]);
+});

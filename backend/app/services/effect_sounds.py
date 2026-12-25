@@ -213,6 +213,37 @@ def teleport(seconds: float = 3.3, lands: float = 1.55) -> np.ndarray:
     return finish(hall(out, .9, .24, luck, 5000), .85)
 
 
+def halt(seconds: float = 2.4, lands: float = .5) -> np.ndarray:
+    """Time comes to a stand at `lands`: the air slows down as a record does under a hand, one deep soft beat, and then only
+    something cold and high that hangs there."""
+    luck = np.random.default_rng(121)
+    total = max(seconds, lands + 1.2)
+    slows = lambda at: 1 - _smooth(0, lands, at)
+    out = 1.3 * air(total, lambda hz, at: _smooth(0, .25 * lands, at) * np.where(at < lands, .35 + .65 * _smooth(0, lands, at), np.exp(-(at - lands) / .05)) * band(hz, 130 * 2 ** (4.2 * slows(at)), .8), luck, wide=.8)
+    t = np.arange(len(out)) / RATE
+    turns = 2 * np.pi * np.cumsum(60 + 380 * (1 - np.clip(t / lands, 0, 1)) ** 1.6) / RATE
+    out += (.22 * np.sin(turns) * _smooth(0, .3 * lands, t) * np.where(t < lands, 1, np.exp(-(t - lands) / .06)))[:, None]
+    s = np.maximum(t - lands, 0)
+    out += (.95 * np.sin(2 * np.pi * np.cumsum(41 + 40 * np.exp(-s / .06)) / RATE) * np.exp(-s / .30) * np.minimum(1, s / .006) * (t >= lands))[:, None]
+    hangs = np.stack([ring([(hz * (1 + side * .0012), .05 / (1 + n * .4), .9 + .5 * luck.random()) for n, hz in enumerate((1760, 2637, 3520, 5274, 7040))], total - lands, .05) for side in (-1, 1)], axis=1)
+    _add(out, hangs, lands)
+    return finish(hall(out, 1.6, .34, luck, 6500), .8)
+
+
+def resume(seconds: float = 2.0, lands: float = .5) -> np.ndarray:
+    """Time runs again at `lands`: a breath drawn in, higher and higher, let go in a deep beat, and the air rushes out all round."""
+    luck = np.random.default_rng(122)
+    total = max(seconds, lands + 1.2)
+    drawn = lambda at: np.where(at < lands, np.clip(at / lands, 0, 1) ** 2.4, 0)
+    goes = lambda at: np.where(at < lands, 0, np.exp(-(at - lands) / .34)) * _smooth(0, .03, at - lands)
+    out = .8 * air(total, lambda hz, at: drawn(at) * band(hz, 420 * 2 ** (3.2 * np.clip(at / lands, 0, 1)), .7), luck, wide=.3)
+    out += 1.7 * air(total, lambda hz, at: goes(at) * (band(hz, 2600 * 2 ** (-2.6 * np.clip((at - lands) / .8, 0, 1)), 1.1) + .8 * band(hz, 160, .9)), luck, wide=1)
+    t = np.arange(len(out)) / RATE
+    s = np.maximum(t - lands, 0)
+    out += (.95 * np.sin(2 * np.pi * np.cumsum(44 + 60 * np.exp(-s / .07)) / RATE) * np.exp(-s / .28) * np.minimum(1, s / .006) * (t >= lands))[:, None]
+    return finish(hall(out, 1.0, .28, luck, 5000), .82)
+
+
 def _shard(luck, small: float) -> np.ndarray:
     """One piece of glass knocked: a few ringing tones that belong to no scale."""
     base = 1700 * 2 ** (2.1 * small + luck.uniform(-.25, .25))
@@ -463,6 +494,7 @@ KINDS = {
     'breeze': lambda seconds, lands: breeze(seconds), 'night': lambda seconds, lands: night(seconds),
     'page': lambda seconds, lands: page(seconds), 'shut': shut,
     'pour': lambda seconds, lands: pour(seconds), 'thunder': thunder, 'petals': lambda seconds, lands: petals(seconds), 'portal': portal, 'teleport': teleport,
+    'halt': halt, 'resume': resume,
 }
 _one = threading.Lock()  # Two pages asking for the same sound: it is made once.
 

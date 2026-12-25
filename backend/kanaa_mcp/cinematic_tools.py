@@ -57,6 +57,8 @@ def register(server, api, media, timeline_of, save, find, look_up, list_media, R
                 settings.update(original_media_id=part['media'], original_in=part['start'], original_out=part['end'])
             if settings.get('who'):  # A place in the original; another look's copy of the part begins at nothing.
                 settings['who'] = [[at - part['start'] + source['start'], x, y] for at, x, y in settings['who']]
+            if settings.get('freeze'):
+                settings['freeze'] = [settings['freeze'][0] - part['start'] + source['start'], settings['freeze'][1]]
             made = made_id(api.post(f"/photos/{source['media']}/{rules.ROUTE[look['kind']]}", {'start': source['start'], 'end': source['end'], **settings}))
             seconds = rules.length_after(seconds, look)
             source = {'media': made, 'start': 0, 'end': round(seconds, 3)}
@@ -89,6 +91,7 @@ def register(server, api, media, timeline_of, save, find, look_up, list_media, R
                           'shake preset "beat" jolts on each beat of the project\'s song (found for you).',
                           '"magic" is weather that falls behind and in front of people, light round the largest person (energy) and people turning to dust (to_dust), together or alone; the first time takes about ten times the length of the clip, which can be up to a minute long. The light and the dust are for the largest group; for one person give who: [[seconds into the source, x, y]], a place on them (look_at_media shows where they are), one for each person.',
                           'magic to_dust "away-ring" teleports them: near the end a ring of sparks passes over them and they are gone; "form-ring" brings them out of one at the start. place: [media id, seconds] is what shows through the ring, usually the start of the next clip, or the end of the one before for form-ring. For a journey give one clip away-ring and the next form-ring, each with who.',
+                          'magic freeze: [seconds into the source, for how long] stops time round somebody who goes on moving (give who; not together with to_dust): everyone and everything else stands still, rain hangs in the air, and then it all runs on. Two to three seconds is right, 20 is to the end of the clip; leave it at least a second before the end. Best where the others hardly cover the one who moves.',
                           'Moving looks (magic, shake, weave, breathing, slow motion, blur) do not show in preview_looks; look after applying.']}
 
     @server.tool(annotations=CHANGES)

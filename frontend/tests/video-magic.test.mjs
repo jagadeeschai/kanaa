@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { soundCues } from '../src/timeline/effect-sounds.ts';
 import { NO_LOOKS } from '../src/timeline/living.ts';
 import { looksOf, originalPart, setLooks } from '../src/timeline/stack.ts';
-import { asPlaced, beside, comesOutIn, goingOf, howMuch, isChosen, isPlain, magicLooks, magicOf, magicVideos, noMagic, NO_MAGIC, otherPlace, placeOn, ringed, staleRing, toggled, withGoing, withLightRound, withWeather, withWho } from '../src/timeline/video-magic.ts';
+import { asPlaced, beside, comesOutIn, forSomebody, goingOf, howMuch, isChosen, isPlain, magicLooks, magicOf, magicVideos, noMagic, NO_MAGIC, otherPlace, placeOn, ringed, staleRing, standsFor, stopAt, stopTimes, toggled, withFreeze, withGoing, withLightRound, withWeather, withWho } from '../src/timeline/video-magic.ts';
 
 const REST = { x: 0.5, y: 0.5, scale: 1, opacity: 1, rotation: 0 };
 const clip = { id: 'a', media_id: 4, start: 0, in: 2, out: 12, speed: 1, volume: 1, muted: false, fade_in: 0, fade_out: 0, transform: REST, adjust: {} };
@@ -112,4 +112,43 @@ test('a teleport is heard as the ring passes over them, going or coming', () => 
   assert.deepEqual([going.map((cue) => cue.kind), coming.map((cue) => cue.kind)], [['teleport'], ['teleport']]);
   assert.ok(Math.abs(going[0].start + going[0].lands - (10 - 0.35 - 2.7 * 0.41)) < 0.02, JSON.stringify(going[0]));
   assert.ok(Math.abs(coming[0].start + coming[0].lands - (0.35 + 2.7 * 0.59)) < 0.02, JSON.stringify(coming[0]));
+});
+
+test('time stands still round somebody: from the moment under the line, and never while they vanish', () => {
+  const at = stopAt(mall, mall.start + 1), still = withFreeze(withGoing(NO_MAGIC, 'away', 'ring'), at, 'moment');
+  assert.deepEqual(still, { weather: 'none', amount: 0.6, energy: 'none', to_dust: 'none', freeze: [mall.in + 1, 1.5] });
+  assert.ok(!isPlain(still) && forSomebody(still));
+  assert.ok(!('freeze' in withGoing(still, 'away', 'dust')));
+  assert.deepEqual(withGoing(still, 'stay', 'dust'), still);
+  assert.equal(standsFor(withFreeze(still, at, 'end')), 'end');
+  assert.ok(isPlain(withFreeze(still, at, null)));
+  const after = setLooks(timeline(mall), 'mall', originalPart(mall), magicLooks(mall, asPlaced(timeline(mall), mall, still)), { media: 50, seconds: mall.out - mall.in }).layers[0].items[0];
+  assert.equal(JSON.stringify(magicOf(after)), JSON.stringify(asPlaced(timeline(mall), mall, still)));  // In the same order, so it is not made again.
+  assert.equal(stopAt(after, after.start + 1), at);  // The made video begins at nothing; the moment is still the source's.
+  assert.equal(stopAt({ ...clip, speed: 2 }, 1.5), 5);
+  assert.equal(stopAt(clip, 9.9), 11);  // Not in the last second, where it could not stand.
+  assert.equal(stopAt(clip, 40), 5);  // The line is elsewhere: about a third in.
+});
+
+test('time stops and runs again when time_stop.py says, or stands to the end', () => {
+  const near = (found, wish) => Object.keys(wish).forEach((key) => assert.ok(wish[key] === null ? found[key] === null : Math.abs(found[key] - wish[key]) < 1e-6, `${key} ${found[key]}`));
+  near(stopTimes(2, 1.5, 10), { from: 1.65, stands: 2.35, runs: 3.85 });
+  near(stopTimes(0, 1.5, 10), { from: 0, stands: 0, runs: 1.5 });
+  near(stopTimes(2, 20, 10), { from: 1.65, stands: 2.35, runs: null });
+  near(stopTimes(9.8, 1.5, 10), { from: 8.65, stands: 9.35, runs: null });
+});
+
+test('time is heard stopping and running again, and the rain that hangs in the air is not', () => {
+  const magic = { weather: 'rain', amount: 0.6, energy: 'none', to_dust: 'none', freeze: [5, 3] };  // 3 s into the part.
+  const cues = soundCues(dressed(magic), () => 10), of = (kind) => cues.filter((cue) => cue.kind === kind);
+  assert.deepEqual(cues.map((cue) => cue.kind), ['rain', 'halt', 'resume', 'rain']);
+  const [halt] = of('halt'), [resume] = of('resume'), [before, after] = of('rain');
+  assert.ok(halt.start + halt.lands > 3 && halt.start + halt.lands < 3.35, JSON.stringify(halt));
+  assert.ok(Math.abs(resume.start + resume.lands - 6.35) < 0.02, JSON.stringify(resume));
+  assert.ok(Math.abs(before.start + before.length - 3.35) < 0.02 && Math.abs(after.start - 6.35) < 0.02 && Math.abs(after.start + after.length - 10) < 0.02);
+  assert.equal(new Set(cues.map((cue) => cue.id)).size, 4);
+  const stays = soundCues(dressed({ ...magic, freeze: [5, 20] }), () => 10);
+  assert.deepEqual(stays.map((cue) => cue.kind), ['rain', 'halt']);
+  const slow = { ...clip, slowmo: { original_media_id: 4, original_in: 2, original_out: 12, factor: 2 } }, slowed = setLooks(timeline(slow), 'a', originalPart(slow), magicLooks(slow, { ...magic, weather: 'none' }), { media: 50, seconds: 20 });
+  assert.ok(Math.abs(soundCues(slowed, () => 20).find((cue) => cue.kind === 'resume').start + 0.5 - 12.7) < 0.02);
 });

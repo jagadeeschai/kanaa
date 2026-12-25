@@ -24,14 +24,15 @@ const first = { version: 2, format: { width: 1920, height: 1080, fps: 30 }, laye
 const media = [1, 2, 70, 71].map((id) => ({ id, filename: `beach ${id}.mov`, media_type: 'video', width: 1920, height: 1080, duration: 5 }));
 
 let now: EditorStore;
+let line = 0;  // Where the playhead is.
 function Editor() {
   const [timeline, setTimeline] = useState(first);
-  now = { timeline, change: setTimeline, undo: vi.fn(), addMedia: vi.fn(), pause: vi.fn(), mediaById: new Map(media.map((item) => [item.id, item])),
+  now = { timeline, now: line, change: setTimeline, undo: vi.fn(), addMedia: vi.fn(), pause: vi.fn(), mediaById: new Map(media.map((item) => [item.id, item])),
     panels: { clip: { clip: mainLayer(timeline).items[0], backgrounds: media, onShow: vi.fn() } } } as unknown as EditorStore;
   return <SimpleContext.Provider value={true}><EditorContext.Provider value={now}><PicturesPanel/><VideoMagicHost/></EditorContext.Provider></SimpleContext.Provider>;
 }
 const clips = () => mainLayer(now.timeline!).items;
-beforeEach(() => { answers.length = 0; found = []; progress = 0; document.body.innerHTML = '<div class="ed-stage"></div>'; });
+beforeEach(() => { answers.length = 0; found = []; progress = 0; line = 0; document.body.innerHTML = '<div class="ed-stage"></div>'; });
 
 describe('Weather, light and dust in a video', () => {
   it('is made in the background and lands on the video as it is by then', async () => {
@@ -137,6 +138,37 @@ describe('Weather, light and dust in a video', () => {
     expect(clips()[0].media_id).toBe(71);
     await userEvent.click(await there.findByRole('button', { name: 'Leave the next video as it was' }));
     await waitFor(() => expect(clips()[1]).toMatchObject({ media_id: 2, magic: null }));
+  });
+
+  it('stops time round somebody where the line is, and not while they vanish', async () => {
+    found = [{ id: 1, at: 1.5, x: 0.2, y: 0.5 }, { id: 2, at: 3, x: 0.6, y: 0.5 }];
+    line = 2;
+    render(<Editor/>);
+    await screen.findByRole('button', { name: 'Person 1' });
+    await userEvent.click(screen.getByRole('button', { name: 'Stands still' }));
+    expect(answers[0].body).toMatchObject({ freeze: [2, 1.5], to_dust: 'none' });
+    expect(screen.getByText(/They all go on moving/)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Person 1' }));
+    expect(screen.getByText(/They go on moving while/)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Longer' }));
+    await act(async () => { answers[0].done(70); });
+    await waitFor(() => expect(answers).toHaveLength(2));
+    expect(answers[1].body).toMatchObject({ freeze: [2, 3], who: [[1.5, 0.2, 0.5]] });
+    await act(async () => { answers[1].done(71); });
+    await waitFor(() => expect(clips()[0]).toMatchObject({ media_id: 71, magic: { freeze: [2, 3] } }));
+    expect(screen.queryByRole('button', { name: 'Stop it where the line is now' })).toBeNull();
+    line = 3;
+    act(() => now.change(updateClip(now.timeline!, 'a', { look: 'warm' })));
+    await userEvent.click(screen.getByRole('button', { name: 'Stop it where the line is now' }));
+    await waitFor(() => expect(answers).toHaveLength(3));
+    expect(answers[2].body).toMatchObject({ freeze: [3, 3] });
+    await act(async () => { answers[2].done(70); });
+    await waitFor(() => expect(clips()[0].media_id).toBe(70));
+    await userEvent.click(screen.getByRole('button', { name: 'Vanish' }));
+    await waitFor(() => expect(answers).toHaveLength(4));
+    expect(answers[3].body).toMatchObject({ to_dust: 'away' });
+    expect(answers[3].body).not.toHaveProperty('freeze');
+    expect(screen.getByRole('button', { name: 'Runs on' }).getAttribute('aria-pressed')).toBe('true');
   });
 
   it('says when the scene in the ring is no longer the one beside it', async () => {
