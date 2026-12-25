@@ -18,10 +18,12 @@ const SHARED = 50;  // Up to here a magic video's work serves every other choice
 async function makeLook(look: Look, source: Part, part: Part, onProgress: (value: number) => void, wanted: () => boolean): Promise<number> {
   if (!wanted()) throw new Error('Cancelled.');
   const { kind, ...settings } = look;
+  // Whom it is for is a place in the original; another look's copy of the part begins at nothing.
+  const who = look.kind === 'magic' && look.who ? { who: look.who.map(([at, x, y]) => [at - part.start + source.start, x, y]) } : {};
   // Shake and weave move the same way for the same original part, whatever looks come before it.
   const original = kind === 'shake' || kind === 'weave' ? { original_media_id: part.media, original_in: part.start, original_out: part.end } : {};
   const started = await requestJson<{ status: string; output_photo_id?: number; job_id?: string }>(`/api/photos/${source.media}/${ROUTE[kind]}`,
-    { method: 'POST', body: JSON.stringify({ start: source.start, end: source.end, ...settings, ...original }) });
+    { method: 'POST', body: JSON.stringify({ start: source.start, end: source.end, ...settings, ...who, ...original }) });
   let stopped = false;
   return started.output_photo_id ?? (await waitForJob<{ output_photo_id: number }>(started.job_id!, (value) => {
     onProgress(value);

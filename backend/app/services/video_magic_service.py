@@ -3,7 +3,7 @@ along their outline, and people who blow away as dust or gather out of it. The s
 living picture's (living_picture_service, native/living_render.swift, its `video` mode).
 
 A part of a clip is studied once and kept: who is in it (Apple Vision), how near everything is (Depth Anything), which figure
-the light and the dust are for (the largest over the part, followed through it), and how its camera turned, so what falls stays
+the light and the dust are for (the largest over the part, or whom the person chose, people_apart; followed through it), and how its camera turned, so what falls stays
 in the place and not on the lens. For dust the scene behind them is needed too: it is put together from the moments when it could
 be seen, lined up by the camera's movement, and what never was is filled in (LaMa). Changing the weather or the light afterwards
 only draws again. The result is a new video of the part, with its sound; the original is kept to go back to. GPU only.
@@ -20,6 +20,7 @@ import subprocess
 import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 from pathlib import Path
 from typing import Callable
 
@@ -27,6 +28,7 @@ import numpy as np
 
 from app.core.config import settings
 from app.services import living_picture_service as living
+from app.services import people_apart
 from app.services.cutout_service import EDGE_SOFTNESS, Steadier, colour, helper, mask_size
 from app.services.job_service import JobCancelled
 from app.services.media_probe import MediaFacts
@@ -34,6 +36,7 @@ from app.services.media_probe import MediaFacts
 logger = logging.getLogger(__name__)
 VERSION = 1  # Of the finished videos.
 STUDY = 1  # Of what is kept about a part.
+BEHIND = 2  # Of the scene behind them; 2: with what they hold.
 WEATHERS, ENERGY, TO_DUST = living.WEATHERS, living.ENERGY, living.TO_DUST
 SECONDS = (0.5, 60.0)
 ROOM = 1_000_000_000  # Bytes the cut-outs of a part may take while it is worked on; a long part gets smaller ones.
@@ -41,12 +44,14 @@ WORK = 640  # Distance, the camera and the figures are worked out at this width.
 READS = 6  # Times a second the distance is read; it is blended between.
 GRID = 160  # Cells across the small sheets that fit the scene behind them to each frame.
 FITS = 10.0  # How far off a moment may be round the hidden place (0..255) to give what is behind them.
+HOLDS, HOLDS_OFF = 0.5, 10  # What they hold is this near them (of their height), and at least this unlike the scene behind it (0..255).
 CLOSE_UP = 0.6  # Somebody who takes up less of the picture than this is looked for again, close up.
 SMALLEST = 0.004  # A figure smaller than this share of the picture has no light or dust of its own.
 LONGEST_LOOK = 60  # Moments looked at for the scene behind them.
 PLATE_ROOM = 0.35  # The plate reaches this much of the picture past each of its edges.
 RECORD = living.FRAME_BYTES + 64  # living_render's Frame and Film.
 NOBODY = 'Kanaa found no person large enough in this part of the video.'
+NOT_HERE = 'The person you chose is not in this part of the video. Choose again.'
 _making = threading.Lock()
 
 
@@ -55,8 +60,8 @@ def available() -> bool:
     return depth_mask_service.available()
 
 
-def target_path(source: Path, start: float, end: float, weather: str, amount: float, energy: str, to_dust: str) -> Path:
-    ident = json.dumps([VERSION, STUDY, str(source), source.stat().st_size, round(start, 3), round(end, 3), weather, round(amount, 2) if weather != 'none' else 0, energy, to_dust])
+def target_path(source: Path, start: float, end: float, weather: str, amount: float, energy: str, to_dust: str, who: list[list[float]] | None = None) -> Path:
+    ident = json.dumps([VERSION, STUDY, str(source), source.stat().st_size, round(start, 3), round(end, 3), weather, round(amount, 2) if weather != 'none' else 0, energy, to_dust, *([people_apart.VERSION, who] if who and for_somebody(energy, to_dust) else []), *([f'behind-{BEHIND}'] if to_dust != 'none' else [])])
     return settings.data_dir / 'media' / f'magic-{hashlib.sha256(ident.encode()).hexdigest()[:16]}.mp4'
 
 
@@ -65,6 +70,11 @@ def check(weather: str, amount: float, energy: str, to_dust: str) -> None:
         raise ValueError('Choose the weather, the light or the dust.')
     if weather == 'none' and energy == 'none' and to_dust == 'none':
         raise ValueError('Choose the weather, the light or the dust.')
+
+
+def for_somebody(energy: str, to_dust: str) -> bool:
+    """Whether it matters who it is for; weather falls on everyone."""
+    return energy != 'none' or to_dust != 'none'
 
 
 def study_folder(source: Path, start: float, end: float) -> Path:
@@ -161,21 +171,31 @@ def between(masks: np.ndarray, every: int) -> None:
         masks[index] = ((masks[index - 1].astype(np.uint16) + after) // 2).astype(np.uint8)
 
 
+def window_round(facts: MediaFacts, found: np.ndarray, size: tuple[int, int], least: float) -> tuple[tuple[int, int], tuple[int, int], np.ndarray] | None:
+    """Where to look again for somebody small: (the size the video is read at, one window for the whole part, a good deal larger
+    than they are, and its corner at each of the boxes `found`). None when they are large in the picture already."""
+    width, height = size
+    sizes = np.percentile(found[:, 2:] - found[:, :2], 95, axis=0) * [width, height]
+    if sizes.max() < 8 or max(sizes[0] / width, sizes[1] / height) > least:
+        return None
+    scale = min(2.0, max(facts.width or width, facts.height or height) / max(width, height))
+    whole = tuple(round(side * scale / 2) * 2 for side in (width, height))
+    cut_h = min(whole[1], round(max(sizes[1] * 1.5, sizes[0] * 0.9) * scale / 2) * 2)
+    cut_w = min(whole[0], round(max(sizes[0] * 1.6, cut_h * 0.8 / scale) * scale / 2) * 2)
+    middles = (found[:, :2] + found[:, 2:]) / 2 * whole
+    return whole, (cut_w, cut_h), np.clip(np.round(middles - [cut_w / 2, cut_h / 2]), 0, [whole[0] - cut_w, whole[1] - cut_h]).astype(int)
+
+
 def close_up(facts: MediaFacts, start: float, end: float, masks: np.ndarray, found: np.ndarray, every: int, find: list[str], on_progress: Callable[[int], None], should_cancel: Callable[[], bool]) -> None:
     """The cut-outs again round somebody small in the picture, into `masks`. The finder always looks at the whole of what it is
     given, so in a wide shot it misses a head here and a foot there; given only the place where they are, it sees them well."""
     import cv2
     many, height, width = masks.shape
-    sizes = np.percentile(found[:, 2:] - found[:, :2], 95, axis=0) * [width, height]
-    if sizes.max() < 8 or max(sizes[0] / width, sizes[1] / height) > CLOSE_UP:
+    window = window_round(facts, found, (width, height), CLOSE_UP)
+    if window is None:
         return
+    whole, (cut_w, cut_h), corners = window
     scale = min(2.0, max(facts.width or width, facts.height or height) / max(width, height))
-    whole = tuple(round(side * scale / 2) * 2 for side in (width, height))
-    # One window for the whole part, a good deal larger than they are, moved with them.
-    cut_h = min(whole[1], round(max(sizes[1] * 1.5, sizes[0] * 0.9) * scale / 2) * 2)
-    cut_w = min(whole[0], round(max(sizes[0] * 1.6, cut_h * 0.8 / scale) * scale / 2) * 2)
-    middles = (found[:, :2] + found[:, 2:]) / 2 * whole
-    corners = np.clip(np.round(middles - [cut_w / 2, cut_h / 2]), 0, [whole[0] - cut_w, whole[1] - cut_h]).astype(int)
     read = _reader(facts, start, end, whole, 'rgb24', hardware=True)
     look = subprocess.Popen([*find, str(cut_w), str(cut_h), 'all'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     steady, cuts = Steadier(fps=(facts.fps or 30) / every), []
@@ -210,6 +230,32 @@ def close_up(facts: MediaFacts, start: float, end: float, masks: np.ndarray, fou
         trim = 4 if min(cut_w, cut_h) > 60 else 0
         masks[index, top + trim:top + small.shape[0] - trim, left + trim:left + small.shape[1] - trim] = cv2.GaussianBlur(small, (0, 0), EDGE_SOFTNESS)[trim:small.shape[0] - trim, trim:small.shape[1] - trim]
     between(masks, every)
+
+
+def how_near(figure: np.ndarray, near: np.ndarray, fps: float) -> np.ndarray:
+    """How near the figure is at each frame (0..1), eased: weather is laid behind and in front of it by this."""
+    import cv2
+    whom = figure if figure.mean() > 0.0005 else np.zeros_like(figure)
+    there = np.array([np.median(cv2.resize(near[k], figure.shape[:0:-1], interpolation=cv2.INTER_AREA)[whom[k]]) / 255 if whom[k].any() else np.nan for k in range(len(figure))], np.float32)
+    known = np.flatnonzero(~np.isnan(there))
+    who = np.interp(np.arange(len(figure)), known, there[known]) if len(known) else np.full(len(figure), 0.6)
+    ease = 2 * max(1, round(fps * 0.5)) + 1
+    return cv2.GaussianBlur(who.astype(np.float32).reshape(-1, 1), (1, ease), 0, borderType=cv2.BORDER_REPLICATE).ravel() if len(who) > 2 else who
+
+
+def only(kept: dict, known: dict, place: Path, who: list[list[float]], start: float) -> None:
+    """Makes the light and the dust be for those chosen (people_apart), in place of the largest."""
+    import cv2
+    region, every = people_apart.regions(place, who, start)
+    count, (height, width) = len(kept['masks']), kept['figure'].shape[1:]
+    kept['region'], kept['every'] = region, every
+    figure = np.zeros((count, height, width), bool)
+    for index in range(count):
+        figure[index] = cv2.resize(cutouts(kept, index)[1], (width, height), interpolation=cv2.INTER_AREA) > 127
+    kept['figure'] = figure
+    known['largest'] = float(figure.mean(axis=(1, 2)).max())
+    if known['largest'] >= SMALLEST:
+        kept['boxes'], kept['who'] = boxes(figure, known['fps']), how_near(figure, kept['near'], known['fps'])
 
 
 # ---- Studying a part ----------------------------------------------------------------------------------------------
@@ -282,13 +328,7 @@ def study(facts: MediaFacts, start: float, end: float, on_progress: Callable[[in
             little = np.stack([cv2.resize(mask, (small[0] // 4, small[1] // 4), interpolation=cv2.INTER_AREA) for mask in masks])
             figure = followed(little)
         near = np.stack([cv2.resize((each * 255).astype(np.uint8), (small[0] // 2, small[1] // 2), interpolation=cv2.INTER_AREA) for each in nears[:len(greys)]])
-        # How near the figure is, eased: weather is laid behind and in front of it by this.
-        whom = figure if figure.mean() > 0.0005 else np.zeros_like(figure)
-        there = np.array([np.median(cv2.resize(near[k], little.shape[:0:-1], interpolation=cv2.INTER_AREA)[whom[k]]) / 255 if whom[k].any() else np.nan for k in range(len(greys))], np.float32)
-        known = np.flatnonzero(~np.isnan(there))
-        who = np.interp(np.arange(len(greys)), known, there[known]) if len(known) else np.full(len(greys), 0.6)
-        ease = 2 * max(1, round(fps * 0.5)) + 1
-        who = cv2.GaussianBlur(who.astype(np.float32).reshape(-1, 1), (1, ease), 0, borderType=cv2.BORDER_REPLICATE).ravel() if len(who) > 2 else who
+        who = how_near(figure, near, fps)
         on_progress(84)
         # The camera: each frame's homography from the first, in shares of the width, so it fits any size.
         moved, so_far = [np.eye(3)], np.eye(3)
@@ -325,10 +365,27 @@ def cutouts(kept: dict, index: int) -> tuple[np.ndarray, np.ndarray]:
     """Everyone at this frame, and those the light and the dust are for."""
     import cv2
     everyone = kept['masks'][min(index, len(kept['masks']) - 1)]
+    if 'region' in kept:  # Those chosen: between two looks, half of each.
+        looks = kept['region']
+        at = min(index / kept['every'], len(looks) - 1)
+        before, share = int(at), at - int(at)
+        here = looks[before] if not share else cv2.addWeighted(looks[before], 1 - share, looks[min(before + 1, len(looks) - 1)], share, 0)
+        return everyone, cv2.multiply(everyone, cv2.resize(here, everyone.shape[::-1], interpolation=cv2.INTER_LINEAR), scale=1 / 255)
     figure = kept['figure'][min(index, len(kept['figure']) - 1)].astype(np.uint8)
     reach = max(3, round(max(figure.shape) * 0.02)) | 1
     region = cv2.resize(cv2.dilate(figure, np.ones((reach, reach), np.uint8)) * 255, everyone.shape[::-1], interpolation=cv2.INTER_LINEAR)
     return everyone, np.where(region > 127, everyone, 0).astype(np.uint8)
+
+
+def with_held(kept: dict, index: int) -> tuple[np.ndarray, np.ndarray]:
+    """The cut-outs with what they hold, while there is something of them to blow away."""
+    import cv2
+    everyone, them = cutouts(kept, index)
+    at = index - kept.get('held_from', 0)
+    if 'held' not in kept or not 0 <= at < len(kept['held']) or not kept['held'][at].any():
+        return everyone, them
+    thing = cv2.resize(kept['held'][at], everyone.shape[::-1], interpolation=cv2.INTER_LINEAR)
+    return np.maximum(everyone, thing), np.maximum(them, thing)
 
 
 def spread_in(values: np.ndarray, weight: np.ndarray) -> np.ndarray:
@@ -364,11 +421,40 @@ def fitted(now: np.ndarray, laid: np.ndarray, free: np.ndarray) -> np.ndarray:
     return spread_in(near / np.maximum(share, 1e-3)[..., None], np.clip(share * 1.5, 0, 1)).astype(np.float32)
 
 
-def behind(facts: MediaFacts, start: float, end: float, kept: dict, first: int, last: int, on_progress: Callable[[int], None], should_cancel: Callable[[], bool]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def holding(now: np.ndarray, scene: np.ndarray, sure: np.ndarray, them: np.ndarray, everyone: np.ndarray, tall: float) -> np.ndarray:
+    """What they hold in a small frame (0..255), which the finder of people leaves out: a stick, a bag, a raised arm. It is where the
+    frame differs from the scene behind (`sure`: where that is known), against them, and nobody else's."""
+    import cv2
+    off = cv2.GaussianBlur(cv2.absdiff(now, scene), (0, 0), 0.8).max(axis=2)
+    bright = cv2.GaussianBlur(np.maximum(now, scene).max(axis=2), (0, 0), 0.8).astype(np.float32)  # In the dark a little is a lot.
+    others = cv2.dilate(np.where(them > 60, 0, everyone), np.ones((9, 9), np.uint8)) > 60
+    body = them > 100
+    if not body.any():
+        return np.zeros(them.shape, np.uint8)
+    reach = cv2.distanceTransform((~body).astype(np.uint8), cv2.DIST_L2, 3) < tall * HOLDS
+    clear, faint = (cv2.morphologyEx(((off > HOLDS_OFF * share + bright * 0.25 * share) & sure & ~others & reach).astype(np.uint8), cv2.MORPH_OPEN, np.ones((2, 2), np.uint8)) > 0 for share in (1.0, 0.35))
+    # What is clearly there and against them, and from there on what is only just there: a black stick before a dark wall.
+    gap = max(5, round(tall * 0.07) | 1)  # A dark sleeve before a dark wall leaves a gap between a hand and its arm.
+    linked = cv2.dilate((clear | body).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (gap, gap)))
+    _, groups = cv2.connectedComponents(linked)
+    against = np.unique(groups[body])
+    mine = clear & ~body & np.isin(groups, against[against > 0])
+    if not mine.any():
+        return np.zeros(them.shape, np.uint8)
+    many, groups, facts, _ = cv2.connectedComponentsWithStats(cv2.dilate((faint & ~body | mine).astype(np.uint8), np.ones((7, 7), np.uint8)))
+    grown = np.bincount(groups[mine], minlength=many) > 0.12 * facts[:, cv2.CC_STAT_AREA]  # Mostly guessed is not found.
+    grown[0] = False
+    mine |= grown[groups] & faint & ~body
+    if mine.sum() > min(1.5 * body.sum(), 0.2 * (reach & sure & ~others & ~body).sum()):  # The scene does not fit here: rather a stick left behind than half the wall gone.
+        return np.zeros(them.shape, np.uint8)
+    return cv2.dilate(mine.astype(np.uint8) * 255, np.ones((3, 3), np.uint8))
+
+
+def behind(facts: MediaFacts, start: float, end: float, kept: dict, first: int, last: int, on_progress: Callable[[int], None], should_cancel: Callable[[], bool]) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """The scene without them for the frames `first` to `last`: one picture of it (RGB, seen from a frame between them and
     reaching past its edges), each frame's way into that picture (homographies in the plate's pixels from shares of the width),
-    and for each frame two small sheets one under the other: how far the picture has to give to fit it, in shares of the width,
-    and how much lighter or darker the frame is there."""
+    for each frame two small sheets one under the other: how far the picture has to give to fit it, in shares of the width,
+    and how much lighter or darker the frame is there; and what they hold in each frame (0..255), which no finder of people sees."""
     import cv2
     from PIL import Image
     from app.services import local_fill
@@ -415,6 +501,10 @@ def behind(facts: MediaFacts, start: float, end: float, kept: dict, first: int, 
     for index in range(first, last + 1, max(1, (last - first) // 40)):
         hidden, _ = covers(index)
         wanted = np.maximum(wanted, cv2.warpPerspective(hidden, way(index) @ np.diag([1 / hidden.shape[1], 1 / hidden.shape[1], 1.0]), canvas))
+    # What they hold reaches further than they do: the scene has to be known there too, though the base may give it.
+    tall = float(np.percentile(kept['boxes'][first:last + 1, 3] - kept['boxes'][first:last + 1, 1], 90)) * height
+    small_reach = max(5, round(tall * HOLDS / 4)) | 1
+    wide = cv2.resize(cv2.dilate(cv2.resize(wanted, None, fx=0.25, fy=0.25, interpolation=cv2.INTER_AREA), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (small_reach * 2 + 1,) * 2)), canvas, interpolation=cv2.INTER_LINEAR) > 8
     wanted = cv2.dilate(wanted, np.ones((25, 25), np.uint8)) > 8
     quarter = np.diag([little[0] / width, little[0] / width, 1.0])
     half = tuple(max(2, round(side * little[0] / width)) for side in canvas)
@@ -439,11 +529,17 @@ def behind(facts: MediaFacts, start: float, end: float, kept: dict, first: int, 
 
     def laid(index: int, to: np.ndarray) -> np.ndarray:
         return cv2.warpPerspective(whole[index], quarter @ to @ unit, half)
+    def others_at(index: int, to: np.ndarray) -> np.ndarray:
+        """Where anybody at all stands in a small frame: they move on, and say nothing of the light on the scene."""
+        everyone = cv2.resize(cv2.dilate(cutouts(kept, index)[0], np.ones((9, 9), np.uint8)), little, interpolation=cv2.INTER_LINEAR)
+        return cv2.warpPerspective(everyone, quarter @ to @ unit, half) > 60
     base_little, base_clear = laid(base, way(base)), shown(base, way(base))
+    base_others = others_at(base, way(base))
     clears_at = cv2.warpPerspective(clears[base], quarter @ way(base) @ unit, half, borderValue=255)
     beside = clears_at < 255  # Whoever the base leaves out is wanted whole.
     wanted_little |= cv2.dilate(beside.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
     wanted |= cv2.resize(wanted_little.astype(np.uint8), canvas, interpolation=cv2.INTER_NEAREST) > 0
+    wide_little = wanted_little | (cv2.resize(wide.astype(np.uint8), half, interpolation=cv2.INTER_AREA) > 0)
     base_grey = cv2.cvtColor(base_little, cv2.COLOR_RGB2GRAY)
     rows = np.meshgrid(np.arange(half[0], dtype=np.float32), np.arange(half[1], dtype=np.float32))
 
@@ -456,7 +552,7 @@ def behind(facts: MediaFacts, start: float, end: float, kept: dict, first: int, 
         grey = cv2.cvtColor(laid(index, to), cv2.COLOR_RGB2GRAY)
         to = np.linalg.inv(quarter) @ step(grey, base_grey, np.where(shown(index, to) & base_clear, 255, 0).astype(np.uint8)) @ quarter @ to
         here, there = laid(index, to), shown(index, to)
-        free = (there & base_clear).astype(np.float32)
+        free = (there & base_clear & ~base_others & ~others_at(index, to)).astype(np.float32)
         shift = fitted(base_grey, cv2.cvtColor(here, cv2.COLOR_RGB2GRAY), free)
         moved = cv2.resize(shift, half, interpolation=cv2.INTER_LINEAR)
         across, down = rows[0] + moved[..., 0], rows[1] + moved[..., 1]
@@ -478,16 +574,28 @@ def behind(facts: MediaFacts, start: float, end: float, kept: dict, first: int, 
         raise JobCancelled()
     on_progress(35)
     softly = lambda picture: cv2.GaussianBlur(picture, (0, 0), 2.5)  # noqa: E731
-    looks = np.stack([np.where(each[1][..., None], softly(each[0]).astype(np.int16), 999)[wanted_little] for each in ready.values()])
+    looks = np.stack([np.where(each[1][..., None], softly(each[0]).astype(np.int16), 999)[wide_little] for each in ready.values()])
     votes = (looks[..., 0] < 999).sum(axis=0)
     looks.sort(axis=0)
     agreed = np.zeros((*wanted_little.shape, 3), np.int16)
-    agreed[wanted_little] = np.take_along_axis(looks, np.repeat(np.maximum(0, (votes - 1) // 2)[None, :, None], 3, axis=2), axis=0)[0]
+    agreed[wide_little] = np.take_along_axis(looks, np.repeat(np.maximum(0, (votes - 1) // 2)[None, :, None], 3, axis=2), axis=0)[0]
     voted = np.zeros(wanted_little.shape, bool)
-    voted[wanted_little] = votes >= 4
+    voted[wide_little] = votes >= 4
 
-    def true_of(picture: np.ndarray, there: np.ndarray) -> np.ndarray:
-        odd = (voted & (np.abs(softly(picture).astype(np.int16) - agreed).max(axis=2) > 30)).astype(np.uint8)
+    unlike = np.clip(4 + 0.3 * agreed.max(axis=2), 8, 30)  # In the dark a little is a lot.
+    tall_little = tall * little[0] / width
+    looks = np.stack([np.where(each[1][..., None], each[0].astype(np.int16), 999)[wide_little] for each in ready.values()])
+    looks.sort(axis=0)
+    usual = np.zeros((*wanted_little.shape, 3), np.uint8)  # The same, not softened: for what is thin.
+    usual[wide_little] = np.clip(np.take_along_axis(looks, np.repeat(np.maximum(0, (votes - 1) // 2)[None, :, None], 3, axis=2), axis=0)[0], 0, 255)
+
+    @lru_cache(None)
+    def true_of(index: int) -> np.ndarray:
+        """Where a moment shows the scene and nothing else: not what the others say is not there, nor what they hold in it."""
+        picture, there, to = ready[index][:3]
+        odd = (voted & (np.abs(softly(picture).astype(np.int16) - agreed).max(axis=2) > unlike)).astype(np.uint8)
+        everyone, them = (cv2.warpPerspective(cv2.resize(each, little, interpolation=cv2.INTER_LINEAR), quarter @ to @ unit, half) for each in cutouts(kept, index))
+        there = there & (cv2.dilate(holding(picture, usual, voted, them, everyone, tall_little), np.ones((7, 7), np.uint8)) == 0)
         return there & (cv2.dilate(cv2.morphologyEx(odd, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8)), np.ones((9, 9), np.uint8)) == 0)
     # As few moments as will do, each giving as much as it can: what stands behind them comes whole, not in slivers.
     # A moment is only used if it fits round the hidden place: walking on past things, what was filmed long before no longer does.
@@ -507,6 +615,21 @@ def behind(facts: MediaFacts, start: float, end: float, kept: dict, first: int, 
     around = cv2.dilate(wanted_little.astype(np.uint8), np.ones((25, 25), np.uint8)) > 0
     enough = max(12, 0.015 * wanted_little.sum())
     full = np.meshgrid(np.arange(canvas[0], dtype=np.float32), np.arange(canvas[1], dtype=np.float32))
+    def lay(index: int, there: np.ndarray) -> None:
+        """Puts what a moment shows (`there`) into the plate, where nothing is yet."""
+        nonlocal plate
+        _, _, to, shift, tint = ready[index]
+        large = cv2.warpPerspective(frames[index], to @ pixels, canvas)
+        if shift is not None:
+            moved = cv2.resize(shift, canvas, interpolation=cv2.INTER_CUBIC) * (canvas[0] / half[0])
+            large = cv2.remap(large, full[0] + moved[..., 0], full[1] + moved[..., 1], cv2.INTER_CUBIC)
+            large = np.clip(large + cv2.resize(tint, canvas, interpolation=cv2.INTER_LINEAR), 0, 255).astype(np.uint8)
+        place = cv2.resize(there.astype(np.uint8) * 255, canvas, interpolation=cv2.INTER_LINEAR) > 127
+        new = place & (seen == 0)
+        soft = cv2.GaussianBlur(new.astype(np.float32), (0, 0), 3.0)[..., None] * place[..., None]  # Over the seam where both know it.
+        soft = np.where((seen > 0)[..., None], soft, new[..., None])
+        plate = (plate + (large.astype(np.float32) - plate) * soft).astype(np.uint8)
+        seen[new] = 1
     while len(used) < 10:
         worth = {index: (left & there).sum() / (1 + (fits[index] / 8) ** 2) for index, there in gives.items() if index not in used}
         index = max(worth, key=worth.get, default=base)
@@ -517,23 +640,18 @@ def behind(facts: MediaFacts, start: float, end: float, kept: dict, first: int, 
         if should_cancel():
             raise JobCancelled()
         used.append(index)
-        picture, there, to, shift, tint = ready[index]
-        there = true_of(picture, there)
-        large = cv2.warpPerspective(frames[index], to @ pixels, canvas)
-        if shift is not None:
-            moved = cv2.resize(shift, canvas, interpolation=cv2.INTER_CUBIC) * (canvas[0] / half[0])
-            large = cv2.remap(large, full[0] + moved[..., 0], full[1] + moved[..., 1], cv2.INTER_CUBIC)
-            large = np.clip(large + cv2.resize(tint, canvas, interpolation=cv2.INTER_LINEAR), 0, 255).astype(np.uint8)
+        there = true_of(index)
         if index != base:
             there &= around
-        place = cv2.resize(there.astype(np.uint8) * 255, canvas, interpolation=cv2.INTER_LINEAR) > 127
-        new = place & (seen == 0)
-        soft = cv2.GaussianBlur(new.astype(np.float32), (0, 0), 3.0)[..., None] * place[..., None]  # Over the seam where both know it.
-        soft = np.where((seen > 0)[..., None], soft, new[..., None])
-        plate = (plate + (large.astype(np.float32) - plate) * soft).astype(np.uint8)
-        seen[new] = 1
+        lay(index, there)
         left &= ~there
         on_progress(35 + 3 * len(used))
+    # What the base itself shows them holding was voted out of it, and comes from the moment that fits best.
+    for index in sorted(gives, key=fits.get)[:6]:
+        left = wide_little & (cv2.resize(seen, half, interpolation=cv2.INTER_AREA) == 0)
+        there = left & true_of(index)
+        if there.sum() > 12:
+            lay(index, cv2.dilate(there.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0)
     holes = wanted & (seen == 0)
     if holes.any():  # Never seen: filled in from what is round it.
         down, across = np.flatnonzero(wanted.any(axis=1)), np.flatnonzero(wanted.any(axis=0))
@@ -553,36 +671,57 @@ def behind(facts: MediaFacts, start: float, end: float, kept: dict, first: int, 
     # Each frame fitted to the plate by what is round them, so the ground they stand on is the ground that is laid there.
     plate_grey = cv2.cvtColor(plate, cv2.COLOR_RGB2GRAY)
     flags = cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP
+    # Whoever else stands in the plate has moved on in most frames: they say nothing of the light on the scene.
+    others = cutouts(kept, base)[0]
+    others = cv2.warpPerspective(cv2.dilate(others, np.ones((9, 9), np.uint8)), way(base) @ np.diag([1 / others.shape[1], 1 / others.shape[1], 1.0]), canvas)
+    lit = np.where(others > 60, 0, known).astype(np.uint8)
 
-    def fit(index: int) -> tuple[np.ndarray, np.ndarray]:
+    def fit(index: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         now = littles.get(index, littles[max(littles)])
         hidden, them = covers(index)
+        everyone = cutouts(kept, index)[0]
         clear = cv2.resize(cv2.dilate(np.maximum(hidden, them), np.ones((15, 15), np.uint8)), little, interpolation=cv2.INTER_LINEAR) < 10
+        clear &= cv2.resize(cv2.dilate(everyone, np.ones((9, 9), np.uint8)), little, interpolation=cv2.INTER_LINEAR) < 60
+        everyone = cv2.resize(everyone, little, interpolation=cv2.INTER_LINEAR)
         to, grey = way(index) @ unit, cv2.cvtColor(now, cv2.COLOR_RGB2GRAY)
         free = clear & (cv2.warpPerspective(known, to, little, flags=flags) > 250)
         to = to @ step(grey, cv2.warpPerspective(plate_grey, to, little, flags=flags), np.where(free, 255, 0).astype(np.uint8))
         to /= to[2, 2]
-        free = (clear & (cv2.warpPerspective(known, to, little, flags=flags) > 250)).astype(np.float32)
+        free = (clear & (cv2.warpPerspective(lit, to, little, flags=flags) > 250)).astype(np.float32)
         shift = fitted(grey, cv2.warpPerspective(plate_grey, to, little, flags=flags), free)
         small = shift.shape[1::-1]
         across, down = np.meshgrid(np.arange(little[0], dtype=np.float32), np.arange(little[1], dtype=np.float32))
         moved = cv2.resize(shift, little, interpolation=cv2.INTER_LINEAR)
         laid = cv2.remap(cv2.warpPerspective(plate, to, little, flags=flags), across + moved[..., 0], down + moved[..., 1], cv2.INTER_LINEAR)
         # Only the light just round them counts, or the far side of the picture would colour the place where they stood.
-        weight = cv2.resize(free, small, interpolation=cv2.INTER_AREA)
-        tint = spread_in(cv2.resize((now.astype(np.float32) - laid) * free[..., None], small, interpolation=cv2.INTER_AREA) / np.maximum(weight, 1e-3)[..., None], weight)
-        tint = np.clip(cv2.GaussianBlur(tint.astype(np.float32), (0, 0), 1.6), -50, 50) / 255
+        def light(free: np.ndarray) -> np.ndarray:
+            weight = cv2.resize(free, small, interpolation=cv2.INTER_AREA)
+            tint = spread_in(cv2.resize((now.astype(np.float32) - laid) * free[..., None], small, interpolation=cv2.INTER_AREA) / np.maximum(weight, 1e-3)[..., None], weight)
+            return np.clip(cv2.GaussianBlur(tint.astype(np.float32), (0, 0), 1.6), -50, 50) / 255
+        tint, sure, held = light(free), cv2.warpPerspective(known, to, little, flags=flags) > 200, np.zeros(now.shape[:2], np.uint8)
+        small_them = cv2.resize(them, little, interpolation=cv2.INTER_LINEAR)
+        for _ in range(2):  # What they hold is no shadow on the scene: found, it is left out, and what is left of it found again.
+            there = np.clip(laid + cv2.resize(tint, little, interpolation=cv2.INTER_LINEAR) * 255, 0, 255).astype(np.uint8)
+            found = holding(now, there, sure, small_them, everyone, tall_little)
+            if not found.any():
+                break
+            held = found
+            tint = light(np.where(cv2.dilate(held, np.ones((7, 7), np.uint8)) > 0, 0, free).astype(np.float32))
+        there = np.clip(laid + cv2.resize(tint, little, interpolation=cv2.INTER_LINEAR) * 255, 0, 255).astype(np.uint8)
+        hint = (cv2.GaussianBlur(cv2.absdiff(now, there), (0, 0), 0.8).max(axis=2) > 4 + 0.05 * now.max(axis=2)) & sure & (cv2.dilate(np.where(small_them > 60, 0, everyone), np.ones((9, 9), np.uint8)) <= 60)
         sheet = np.zeros((2 * shift.shape[0], shift.shape[1], 4), np.float32)
         sheet[:shift.shape[0], :, :2], sheet[shift.shape[0]:, :, :3] = shift / little[0], tint
-        return to @ np.linalg.inv(unit), sheet
-    ways, sheets = [], []
+        return to @ np.linalg.inv(unit), sheet, held, hint
+    ways, sheets, held, hints = [], [], [], []
     with ThreadPoolExecutor(4) as several:
         for at in range(first, last + 1, 16):
             if should_cancel():
                 raise JobCancelled()
-            for to, sheet in several.map(fit, range(at, min(last + 1, at + 16))):
+            for to, sheet, hold, hint in several.map(fit, range(at, min(last + 1, at + 16))):
                 ways.append(to)
                 sheets.append(sheet)
+                held.append(hold)
+                hints.append(hint)
             on_progress(70 + 28 * (at - first) // max(1, last - first))
     # Eased, so the ground does not tremble: the correction together with the sheet, never the camera's own movement.
     ways_, sheets_ = np.stack(ways), np.stack(sheets)
@@ -592,7 +731,16 @@ def behind(facts: MediaFacts, start: float, end: float, kept: dict, first: int, 
         smooth = lambda table: cv2.GaussianBlur(table.reshape(len(table), -1), (1, 9), 0, borderType=cv2.BORDER_REPLICATE).reshape(table.shape)  # noqa: E731
         ways_ = np.stack([way(index) @ each for index, each in zip(range(first, last + 1), smooth(own.astype(np.float64)))])
         sheets_ = smooth(sheets_)
-    return plate, ways_, sheets_.astype(np.float16)
+    # A thing is there in the frames before and after too; a flicker of the picture is not.
+    held_ = np.stack(held)
+    grown = lambda by: np.stack([cv2.dilate(each, np.ones((by, by), np.uint8)) for each in held_])  # noqa: E731
+    near, close, end_ = grown(max(11, round(tall_little * 0.12) | 1)), grown(5), len(held_) - 1
+    sides = [(abs(k - 1), k + 1 if k < end_ else max(0, k - 1)) for k in range(len(held_))] if end_ else [(0, 0)]
+    steady = [np.maximum(np.minimum(held_[k], np.maximum(near[a], near[b])), np.minimum(close[a], close[b])) for k, (a, b) in enumerate(sides)]
+    for k in range(1, end_):  # Found just before and just after, a black stick on a black wall is there in between too, however faint.
+        both = np.minimum(near[max(0, k - 3):k].max(axis=0), near[k + 1:k + 4].max(axis=0))
+        steady[k] = np.maximum(steady[k], cv2.dilate(np.where(hints[k], both, 0).astype(np.uint8), np.ones((3, 3), np.uint8)))
+    return plate, ways_, sheets_.astype(np.float16), np.stack([cv2.GaussianBlur(each, (0, 0), 0.8) for each in steady])
 
 
 # ---- Making it ----------------------------------------------------------------------------------------------------
@@ -629,35 +777,41 @@ def records(kept: dict, facts: dict, size: tuple[int, int], weather: str, amount
 
 
 def make(facts: MediaFacts, start: float, end: float, weather: str = 'none', amount: float = 0.5, energy: str = 'none', to_dust: str = 'none',
-         on_progress: Callable[[int], None] = lambda _: None, should_cancel: Callable[[], bool] = lambda: False, finder: list[str] | None = None, model=None) -> Path:
-    """The part start..end (source seconds) with the effects, with its sound. Made once for each choice."""
+         on_progress: Callable[[int], None] = lambda _: None, should_cancel: Callable[[], bool] = lambda: False, finder: list[str] | None = None, model=None,
+         who: list[list[float]] | None = None, apart: list[str] | None = None) -> Path:
+    """The part start..end (source seconds) with the effects, with its sound. Made once for each choice. `who`: those the light
+    and the dust are for, as places on them (people_apart); none is the largest group."""
     check(weather, amount, energy, to_dust)
     if not SECONDS[0] <= end - start <= SECONDS[1]:
         raise ValueError('Weather, light and dust work on a part from half a second to a minute long. Cut the clip shorter first.')
-    target = target_path(facts.path, start, end, weather, amount, energy, to_dust)
+    who = who if who and for_somebody(energy, to_dust) else None
+    target = target_path(facts.path, start, end, weather, amount, energy, to_dust, who)
     if target.is_file():
         return target
     folder = study(facts, start, end, lambda value: on_progress(value * 55 // 100), should_cancel, finder, model)
     known = json.loads((folder / 'facts.json').read_text())
-    if (energy != 'none' or to_dust != 'none') and known['largest'] < SMALLEST:
-        raise ValueError(NOBODY)
     with np.load(folder / 'study.npz') as file:
         kept = {name: file[name] for name in file.files}
+    if who:
+        only(kept, known, people_apart.find(facts, start, end, lambda value: on_progress(50), should_cancel, apart), who, start)
+    if for_somebody(energy, to_dust) and known['largest'] < SMALLEST:
+        raise ValueError(NOT_HERE if who else NOBODY)
     size = tuple((side or 2) - (side or 2) % 2 for side in (facts.width, facts.height))
     plate = scene = sheets = None
     if to_dust != 'none':
         first, last = dusty(to_dust, known['frames'], known['fps'])
         # Kept with the study: gold or not, ribbons or none, it is the same scene.
-        filled = folder / f'behind-{first}-{last}.npz'
+        chosen = f'-{hashlib.sha256(json.dumps([people_apart.VERSION, who]).encode()).hexdigest()[:10]}' if who else ''
+        filled = folder / f'behind-{BEHIND}-{first}-{last}{chosen}.npz'
         if filled.is_file():
             with np.load(filled) as file:
-                scene, ways, sheets = file['scene'], file['ways'], file['sheets']
+                scene, ways, sheets, held = file['scene'], file['ways'], file['sheets'], file['held']
         else:
-            scene, ways, sheets = behind(facts, start, end, kept, first, last, lambda value: on_progress(50 + value * 20 // 100), should_cancel)
+            scene, ways, sheets, held = behind(facts, start, end, kept, first, last, lambda value: on_progress(50 + value * 20 // 100), should_cancel)
             unfinished = folder / f'unfinished-{threading.get_ident()}.npz'
-            np.savez(unfinished, scene=scene, ways=ways, sheets=sheets)
+            np.savez(unfinished, scene=scene, ways=ways, sheets=sheets, held=held)
             unfinished.replace(filled)
-        plate = (first, ways)
+        plate, kept['held'], kept['held_from'] = (first, ways), held, first
         # One for every frame, the nearest standing in where there is none.
         sheets = [sheets[min(max(0, index - first), len(sheets) - 1)] for index in range(known['frames'])]
     seed = int(hashlib.sha256(f'{facts.path.name}{start:.2f}'.encode()).hexdigest()[:6], 16) % 97 + 1.0
@@ -716,7 +870,7 @@ def _draw(facts: MediaFacts, start: float, end: float, size: tuple[int, int], ke
                     for index in range(count):
                         if should_cancel():
                             raise JobCancelled()
-                        everyone, them = cutouts(kept, index)
+                        everyone, them = with_held(kept, index)
                         pipe.write(everyone.tobytes())
                         pipe.write(them.tobytes())
                         pipe.write((hiding(them, everyone) if sheets else blank).tobytes())

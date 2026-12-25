@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { soundCues } from '../src/timeline/effect-sounds.ts';
 import { NO_LOOKS } from '../src/timeline/living.ts';
 import { looksOf, originalPart, setLooks } from '../src/timeline/stack.ts';
-import { howMuch, isPlain, magicLooks, magicOf, magicVideos, noMagic, NO_MAGIC, withDust, withLightRound, withWeather } from '../src/timeline/video-magic.ts';
+import { howMuch, isChosen, isPlain, magicLooks, magicOf, magicVideos, noMagic, NO_MAGIC, placeOn, toggled, withDust, withLightRound, withWeather, withWho } from '../src/timeline/video-magic.ts';
 
 const REST = { x: 0.5, y: 0.5, scale: 1, opacity: 1, rotation: 0 };
 const clip = { id: 'a', media_id: 4, start: 0, in: 2, out: 12, speed: 1, volume: 1, muted: false, fade_in: 0, fade_out: 0, transform: REST, adjust: {} };
@@ -42,4 +42,20 @@ test('its effects are heard, dust at the moment they go, and later when slow mot
   assert.ok(Math.abs(sand.start - (10 - 0.9 - 3.8)) < 0.01, String(sand.start));
   const slowed = timeline({ ...dressed({ ...NO_MAGIC, to_dust: 'away' }).layers[0].items[0], out: 20, slowmo: { original_media_id: 4, original_in: 2, original_out: 12, factor: 2 } });
   assert.ok(Math.abs(soundCues(slowed, () => 20).find((cue) => cue.kind === 'sand').start - 2 * (10 - 0.9 - 3.8)) < 0.01);
+});
+
+test('it can be for some of the people: kept as a place on each, whatever else is changed, and for everyone again', () => {
+  const people = [{ id: 3, at: 4.5, x: 0.2, y: 0.5 }, { id: 1, at: 2.5, x: 0.6, y: 0.4 }], [left, right] = people;
+  const one = toggled(null, left, people);
+  assert.deepEqual(one, [[4.5, 0.2, 0.5]]);
+  assert.ok(isChosen(one, left) && !isChosen(one, right));
+  const both = toggled(one, right, people);
+  assert.equal(both.length, 2);
+  assert.deepEqual(toggled(both, left, people), [placeOn(right)]);
+  assert.equal(toggled(one, left, people), null);  // Nobody left: for everyone.
+  const magic = withWho(withDust(NO_MAGIC, 'away', false), both), on = dressed(magic).layers[0].items[0];
+  assert.deepEqual(magic.who.map(([at]) => at), [2.5, 4.5]);  // Always in one order, so the same choice is the same video.
+  assert.deepEqual(magicOf(on), magic);
+  assert.deepEqual(withLightRound(magicOf(on), 'energy', 'blue').who, magic.who);
+  assert.ok(!('who' in withWho(magicOf(on), null)) && !('who' in magicOf(dressed(NO_MAGIC && { ...NO_MAGIC, weather: 'snow', amount: 0.6 }).layers[0].items[0])));
 });

@@ -15,7 +15,8 @@ import { ATMOSPHERE_PRESETS } from '../../timeline/atmosphere';
 import { LENS_PRESETS } from '../../timeline/lens';
 import { LIGHTS, LIGHT_HUES, LIVING_WEATHER, type LightId } from '../../timeline/living';
 import { AMOUNTS, type HowMuch } from '../../timeline/simple-pictures';
-import { howMuch, isPlain, lightRound, NO_MAGIC, withLightRound } from '../../timeline/video-magic';
+import { howMuch, isPlain, lightRound, NO_MAGIC, withLightRound, withWho } from '../../timeline/video-magic';
+import { usePeopleInPart, WhoPicker } from '../WhoPicker';
 import { clipLength, mainLayer, type Clip } from '../../timeline/model';
 import { BLUR_PRESETS } from '../../timeline/motionblur';
 import { NIGHT_MOODS } from '../../timeline/night';
@@ -186,7 +187,7 @@ export function CinematicPanel({ clip }: { clip: Clip }) {
   };
   // Every clip on the main track: these looks, made one clip after another (an Undo takes them all back).
   const applyEvery = async () => {
-    const plan = looksForEvery(live.current.timeline!, draft, beats ?? []);
+    const plan = looksForEvery(live.current.timeline!, draft, beats ?? [], part.media);
     if (!plan.length) { setError(t('Every clip already has these looks.')); return; }
     setError(null); setBusy(0);
     try { await restyleEach(() => live.current, plan, setBusy); } catch (problem) { setError((problem as Error).message); } finally { setBusy(null); }
@@ -222,6 +223,7 @@ export function CinematicPanel({ clip }: { clip: Clip }) {
           {choices(look).map((row) => <div key={row.label} className="ed-chips" role="group" aria-label={t(row.label)}>
             {row.options.map((option) => <button key={option.id} className={row.value === option.id ? 'on' : ''} aria-pressed={row.value === option.id} title={option.about ? t(option.about) : undefined}
               disabled={busy !== null} onClick={() => change(row.set(option.id))}>{t(option.label)}</button>)}</div>)}
+          {look.kind === 'magic' && <MagicFor clip={clip} look={look} disabled={busy !== null} onChange={change}/>}
           {card.tune && <TuneSection look={card.tune} preset={tunePreset(look)} tune={('tune' in look && look.tune) || {}} disabled={busy !== null}
             onChange={(tune: Tune) => change({ ...look, ...(Object.keys(tune).length ? { tune } : { tune: undefined }) } as Look)}/>}
           {MOVING.includes(kind) && <p className="ed-tip"><small>{t('Shows in the clip once applied.')}</small></p>}
@@ -239,4 +241,10 @@ export function CinematicPanel({ clip }: { clip: Clip }) {
     {others.length > 0 && <button className="ed-button wide" disabled={busy !== null} title={t('Every clip on the main track gets these looks (each keeps its own colour match). One Undo takes it back.')}
       onClick={() => { void applyEvery(); }}>{t('Use these looks on every clip')}</button>}
   </div>;
+}
+
+/** Whom the light and the dust are for, when there is a choice. */
+function MagicFor({ clip, look, disabled, onChange }: { clip: Clip; look: Look & { kind: 'magic' }; disabled: boolean; onChange: (look: Look) => void }) {
+  const people = usePeopleInPart(clip);
+  return !people || people.length > 1 ? <WhoPicker clip={clip} people={people} who={look.who ?? null} disabled={disabled} onPick={(who) => onChange({ kind: 'magic', ...withWho(look, who) })}/> : null;
 }

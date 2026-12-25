@@ -298,6 +298,8 @@ class MagicLink(Strict):
     amount: float = Field(default=0.5, ge=0, le=1)
     energy: Literal['none', 'ribbons-gold', 'ribbons-blue', 'ribbons-rose', 'ribbons-fire', 'energy-gold', 'energy-blue', 'energy-rose', 'energy-fire'] = 'none'
     to_dust: Literal['none', 'away', 'away-gold', 'form', 'form-gold'] = 'none'
+    # Whom the light and the dust are for: a place on each of them, [seconds into the source, x, y] (people_apart). None: the largest group.
+    who: Optional[list[tuple[float, float, float]]] = Field(default=None, max_length=8)
 
 
 class BlurLink(Strict):

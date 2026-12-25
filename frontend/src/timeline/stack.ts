@@ -15,7 +15,7 @@ export type Look =
   | { kind: 'rays'; preset: 'soft' | 'strong' | 'dusty'; tune?: Tune }
   | { kind: 'atmosphere'; preset: 'mist' | 'sunset' | 'rain' | 'low-fog'; strength: 'light' | 'medium' | 'heavy'; tune?: Tune }
   | { kind: 'lens'; preset: 'portrait' | 'dreamy' | 'rack-out' | 'rack-in'; strength: 'soft' | 'medium' | 'strong'; tune?: Tune }
-  | { kind: 'magic'; weather: Magic['weather']; /** How much of it, 0 to 1. */ amount: number; energy: Magic['energy']; to_dust: Magic['to_dust'] }
+  | { kind: 'magic'; weather: Magic['weather']; /** How much of it, 0 to 1. */ amount: number; energy: Magic['energy']; to_dust: Magic['to_dust']; who?: Magic['who'] }
   | { kind: 'halation'; preset: 'subtle' | 'classic' | 'dreamy'; tune?: Tune }
   | { kind: 'shake'; preset: 'docu' | 'float' | 'impact' | 'beat'; /** On the beat: the beats, seconds into the part. */ hits?: number[]; tune?: Tune }
   | { kind: 'weave'; preset: 'subtle' | 'classic' | 'worn'; tune?: Tune }
@@ -38,7 +38,7 @@ export function looksOf(clip: Clip): Look[] {
   if (clip.rays) found.push({ kind: 'rays', preset: clip.rays.preset ?? 'soft', ...tuned(clip.rays.tune) });
   if (clip.atmosphere) found.push({ kind: 'atmosphere', preset: clip.atmosphere.preset, strength: clip.atmosphere.strength ?? 'medium', ...tuned(clip.atmosphere.tune) });
   if (clip.lens) found.push({ kind: 'lens', preset: clip.lens.preset, strength: clip.lens.strength ?? 'medium', ...tuned(clip.lens.tune) });
-  if (clip.magic) found.push({ kind: 'magic', weather: clip.magic.weather ?? 'none', amount: clip.magic.amount ?? 0.5, energy: clip.magic.energy ?? 'none', to_dust: clip.magic.to_dust ?? 'none' });
+  if (clip.magic) found.push({ kind: 'magic', weather: clip.magic.weather ?? 'none', amount: clip.magic.amount ?? 0.5, energy: clip.magic.energy ?? 'none', to_dust: clip.magic.to_dust ?? 'none', ...(clip.magic.who?.length ? { who: clip.magic.who } : {}) });
   if (clip.halation) found.push({ kind: 'halation', preset: clip.halation.preset ?? 'classic', ...tuned(clip.halation.tune) });
   if (clip.shake) found.push({ kind: 'shake', preset: clip.shake.preset ?? 'docu', ...(clip.shake.hits ? { hits: clip.shake.hits } : {}), ...tuned(clip.shake.tune) });
   if (clip.weave) found.push({ kind: 'weave', preset: clip.weave.preset ?? 'classic', ...tuned(clip.weave.tune) });
@@ -105,7 +105,7 @@ export function setLooks(timeline: Timeline, clipId: string, part: Part, looks: 
     rays: beams?.kind === 'rays' ? { ...original, preset: beams.preset, tune: beams.tune ?? null } : null,
     atmosphere: air?.kind === 'atmosphere' ? { ...original, preset: air.preset, strength: air.strength, tune: air.tune ?? null } : null,
     lens: lens?.kind === 'lens' ? { ...original, preset: lens.preset, strength: lens.strength, tune: lens.tune ?? null } : null,
-    magic: magic?.kind === 'magic' ? { ...original, weather: magic.weather, amount: magic.amount, energy: magic.energy, to_dust: magic.to_dust } : null,
+    magic: magic?.kind === 'magic' ? { ...original, weather: magic.weather, amount: magic.amount, energy: magic.energy, to_dust: magic.to_dust, ...(magic.who?.length ? { who: magic.who } : {}) } : null,
     slowmo: slow?.kind === 'slowmo' ? { ...original, factor: slow.factor } : null,
     halation: glow?.kind === 'halation' ? { ...original, preset: glow.preset, tune: glow.tune ?? null } : null,
     shake: wobble?.kind === 'shake' ? { ...original, preset: wobble.preset, ...(wobble.hits ? { hits: wobble.hits } : {}), tune: wobble.tune ?? null, ...(wasSteady ? { steadied: true } : {}) } : null,

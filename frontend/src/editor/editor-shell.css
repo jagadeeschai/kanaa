@@ -615,3 +615,17 @@
 .ed-living-plan label{display:flex;gap:8px;align-items:center;cursor:pointer}.ed-living-plan img{width:72px;height:44px;object-fit:cover;border-radius:6px}
 .ed-living-plan small,.ed-living-plan p{color:var(--muted);font-size:12px}.ed-living-plan p{margin:2px 0 0}
 .ed-living-chip{position:fixed;left:50%;top:60px;transform:translateX(-50%);z-index:40;display:flex;gap:6px;align-items:center;padding:6px 12px;border:1px solid var(--hairline);border-radius:999px;background:var(--panel);color:var(--text);box-shadow:var(--shade3);cursor:pointer}
+/* Whom an effect is for: small round pictures of the people in a video (WhoPicker). */
+.who{display:flex;flex-wrap:wrap;gap:10px 8px;margin:2px 0}
+.ed .who .who-one{display:flex;flex-direction:column;align-items:center;gap:4px;width:58px;padding:0;border:0;background:none;color:var(--text-2);font-size:12px;line-height:16px;text-align:center}
+.who-face{display:grid;place-items:center;width:52px;height:52px;border-radius:50%;overflow:hidden;background:var(--well);color:var(--text-2);transition:box-shadow .15s ease,opacity .15s ease}
+.who-face img{width:100%;height:100%;object-fit:cover}
+.ed .who .who-one:hover:not(:disabled){background:none;color:var(--text)}.who-one:hover:not(:disabled) .who-face{box-shadow:0 0 0 2px var(--panel),0 0 0 3px var(--muted)}
+.ed .who .who-one.on{color:var(--text);font-weight:600}.ed .who .who-one.on .who-face{box-shadow:0 0 0 2px var(--panel),0 0 0 4px var(--ez-ring,var(--accent))}
+.ed .who .who-one:focus-visible{outline:none}.who-one:focus-visible .who-face{outline:2px solid var(--focus,var(--accent));outline-offset:5px}
+.ed .who .who-one:disabled{opacity:.5}
+.who-note{align-self:center;flex:1;min-width:120px;color:var(--muted);font-size:12px;line-height:17px}
+.ed-cinematic-card .who{gap:8px 4px;margin:10px 0 4px}.ed .ed-cinematic-card .who-one{width:50px}.ed-cinematic-card .who-face{width:42px;height:42px}.ed-cinematic-card .who-one:not(.on) .who-face{background:var(--panel)}
+.who-looking .who-face{animation:who-looking 1.2s ease-in-out infinite alternate}
+@keyframes who-looking{to{opacity:.45}}
+@media (prefers-reduced-motion:reduce){.who-looking .who-face{animation:none}}

@@ -38,7 +38,8 @@ export function VideoMagicHost() {
     const run = async () => {
       if (running) return;
       running = true;
-      for (let order = waiting.shift(); order && here; order = waiting.shift()) {
+      while (here && waiting.length) {  // Once this project is left, what waits is another's.
+        const order = waiting.shift()!;
         const { clipId, magic, group } = order, latest = () => here && wanted[clipId] === order;
         const clip = live.current?.timeline && findClip(live.current.timeline, clipId);
         if (!latest()) continue;

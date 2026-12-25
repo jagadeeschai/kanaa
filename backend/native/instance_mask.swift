@@ -1,8 +1,9 @@
 // Finds each person, or each object, in every frame with Apple's Vision framework, separately.
 // Reads raw RGB frames on stdin. For each frame writes one byte, the number of masks (at most MAX),
 // then that many 8-bit masks of the same size, each with the frame's one person or object.
-// For people, each mask is also trimmed by the sharp all-people mask, which clears haze and keeps edges crisp.
-// Usage: instance_mask WIDTH HEIGHT people|objects
+// For people, each mask is also trimmed by the sharp all-people mask, which clears haze and keeps edges crisp; `apart` leaves
+// that out, for telling people apart quickly.
+// Usage: instance_mask WIDTH HEIGHT people|objects|apart
 import CoreImage
 import CoreVideo
 import Foundation
@@ -10,11 +11,11 @@ import Vision
 
 let MAX = 6
 let arguments = CommandLine.arguments
-guard arguments.count == 4, let width = Int(arguments[1]), let height = Int(arguments[2]), ["people", "objects"].contains(arguments[3]) else {
-    FileHandle.standardError.write("usage: instance_mask WIDTH HEIGHT people|objects\n".data(using: .utf8)!)
+guard arguments.count == 4, let width = Int(arguments[1]), let height = Int(arguments[2]), ["people", "objects", "apart"].contains(arguments[3]) else {
+    FileHandle.standardError.write("usage: instance_mask WIDTH HEIGHT people|objects|apart\n".data(using: .utf8)!)
     exit(2)
 }
-let people = arguments[3] == "people"
+let people = arguments[3] != "objects", trimmed = arguments[3] == "people"
 let context = CIContext(options: [.workingColorSpace: NSNull(), .outputColorSpace: NSNull()])
 let frameBytes = width * height * 3
 let input = FileHandle.standardInput
@@ -70,7 +71,7 @@ while let frame = readFrame() {
         var masks: [Data] = []
         if let buffer = pixelBuffer(from: frame) {
             var sharp: [UInt8]? = nil
-            if people, (try? sequence.perform([everyone], on: buffer)) != nil, let found = everyone.results?.first?.pixelBuffer {
+            if trimmed, (try? sequence.perform([everyone], on: buffer)) != nil, let found = everyone.results?.first?.pixelBuffer {
                 sharp = [UInt8](render(found))
             }
             let handler = VNImageRequestHandler(cvPixelBuffer: buffer)

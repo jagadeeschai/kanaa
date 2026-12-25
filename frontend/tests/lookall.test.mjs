@@ -34,3 +34,10 @@ test('clips that already have exactly these looks are skipped', () => {
   const again = { ...timeline, layers: [{ ...timeline.layers[0], items: [done] }] };
   assert.deepEqual(looksForEvery(again, [{ kind: 'halation', preset: 'classic' }], []), []);
 });
+
+test('light for one person stays for them where that moment of their video is, and is for the largest group elsewhere', () => {
+  const magic = [{ kind: 'magic', weather: 'none', amount: 0, energy: 'energy-blue', to_dust: 'none', who: [[1.2, 0.4, 0.5]] }];
+  const items = [{ ...base, id: 'a', start: 0 }, { ...base, id: 'b', start: 2, in: 5, out: 8 }, { ...base, id: 'c', start: 5, media_id: 6 }];
+  const plan = looksForEvery({ ...timeline, layers: [{ ...timeline.layers[0], items }] }, magic, [], 4);
+  assert.deepEqual(plan.map((each) => each.looks[0].who), [[[1.2, 0.4, 0.5]], undefined, undefined]);
+});

@@ -10,16 +10,18 @@ import { VideoMagicHost } from '../../src/editor/video-magic';
 import { mainLayer, updateClip, type Timeline } from '../../src/timeline/model';
 
 const stopped: string[] = [];
+let found: { id: number; at: number; x: number; y: number }[] | null = [];
 let progress = 0;
 const answers: { path: string; body: Record<string, unknown>; done: (id: number) => void; queue: (job: string) => void }[] = [];
 vi.mock('../../src/api/client', async (original) => ({ ...await original<object>(), cancelRenderJob: async (id: string) => { stopped.push(id); }, waitForJob: (id: string, tell: (value: number) => void) => new Promise((_, no) => { const at = setInterval(() => { if (stopped.includes(id)) { clearInterval(at); no(new Error('Cancelled.')); } else tell(progress); }, 5); }),
   getPhoto: async (id: number) => ({ id, media_type: 'video', duration: 5 }),
+  peopleInPart: async () => (found ? { status: 'ready', people: found } : { status: 'preparing' }),
   requestJson: (path: string, options?: { body: string }) => new Promise((resolve) => { answers.push({ path, body: JSON.parse(options?.body ?? '{}'), done: (id) => resolve({ status: 'ready', output_photo_id: id }), queue: (job) => resolve({ status: 'preparing', job_id: job }) }); }) }));
 
 const clip = (id: string, media_id: number, start: number) => ({ id, media_id, start, in: 0, out: 5, speed: 1, volume: 1, muted: false, enabled: true, fade_in: 0, fade_out: 0,
   transform: { x: 0.5, y: 0.5, scale: 1, opacity: 1, rotation: 0 }, adjust: { rotation: 0, flip_horizontal: false, flip_vertical: false, brightness: 1, contrast: 1, saturation: 1 } });
 const first = { version: 2, format: { width: 1920, height: 1080, fps: 30 }, layers: [{ id: 'main', kind: 'video', magnetic: true, items: [clip('a', 1, 0), clip('b', 2, 5)] }] } as unknown as Timeline;
-const media = [1, 2].map((id) => ({ id, filename: `beach ${id}.mov`, media_type: 'video', width: 1920, height: 1080, duration: 5 }));
+const media = [1, 2, 70, 71].map((id) => ({ id, filename: `beach ${id}.mov`, media_type: 'video', width: 1920, height: 1080, duration: 5 }));
 
 let now: EditorStore;
 function Editor() {
@@ -29,7 +31,7 @@ function Editor() {
   return <SimpleContext.Provider value={true}><EditorContext.Provider value={now}><PicturesPanel/><VideoMagicHost/></EditorContext.Provider></SimpleContext.Provider>;
 }
 const clips = () => mainLayer(now.timeline!).items;
-beforeEach(() => { answers.length = 0; document.body.innerHTML = '<div class="ed-stage"></div>'; });
+beforeEach(() => { answers.length = 0; found = []; progress = 0; document.body.innerHTML = '<div class="ed-stage"></div>'; });
 
 describe('Weather, light and dust in a video', () => {
   it('is made in the background and lands on the video as it is by then', async () => {
@@ -77,5 +79,37 @@ describe('Weather, light and dust in a video', () => {
     await waitFor(() => expect(answers).toHaveLength(2));
     await act(async () => { answers[1].done(81); await done; });
     expect(clips().map((each) => each.media_id)).toEqual([80, 81]);
+  });
+
+  it('is for the person whose picture is tapped, and for everyone again', async () => {
+    found = [{ id: 2, at: 1.5, x: 0.2, y: 0.5 }, { id: 1, at: 3, x: 0.6, y: 0.5 }];
+    render(<Editor/>);
+    const boy = await screen.findByRole('button', { name: 'Person 1' });
+    expect(screen.getByRole('button', { name: 'Everyone' }).getAttribute('aria-pressed')).toBe('true');
+    await userEvent.click(boy);
+    expect(answers).toHaveLength(0);  // Nothing to make for them yet.
+    expect(boy.getAttribute('aria-pressed')).toBe('true');
+    await userEvent.click(screen.getByRole('button', { name: 'Energy' }));
+    expect(answers[0].body).toMatchObject({ energy: 'energy-gold', who: [[1.5, 0.2, 0.5]] });
+    await act(async () => { answers[0].done(70); });
+    await waitFor(() => expect(clips()[0]).toMatchObject({ media_id: 70, magic: { who: [[1.5, 0.2, 0.5]] } }));
+    await userEvent.click(screen.getByRole('button', { name: 'Person 2' }));
+    await waitFor(() => expect(answers).toHaveLength(2));
+    expect(answers[1].body.who).toEqual([[1.5, 0.2, 0.5], [3, 0.6, 0.5]]);
+    await act(async () => { answers[1].done(71); });
+    await waitFor(() => expect(clips()[0].media_id).toBe(71));
+    await userEvent.click(screen.getByRole('button', { name: 'Everyone' }));
+    await waitFor(() => expect(answers).toHaveLength(3));
+    expect(answers[2].body).not.toHaveProperty('who');
+  });
+
+  it('offers no choice where there is only one person, and says so while it is looking', async () => {
+    found = null;
+    const { unmount } = render(<Editor/>);
+    await screen.findByText('Looking for the people in this video…');
+    unmount();
+    found = [{ id: 1, at: 1, x: 0.5, y: 0.5 }];
+    render(<Editor/>);
+    await waitFor(() => expect(screen.queryByText('Who it is for')).toBeNull(), { timeout: 2000 });
   });
 });

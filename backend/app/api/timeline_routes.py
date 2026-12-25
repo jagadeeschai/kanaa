@@ -930,11 +930,46 @@ def gate_weave(identifier: int, body: dict):
     return {'status': 'preparing', 'job_id': job_id}
 
 
+@router.post('/photos/{identifier}/who')
+def people_in_part(identifier: int, body: dict):
+    """Who is in a part of a video, each to be chosen by their picture (people_apart.py). Ready with the list, or preparing."""
+    from app.services import instance_service, people_apart, video_magic_service as magic
+    try:
+        facts = media_facts(identifier)
+        start, end = float(body['start']), float(body['end'])
+    except (KeyError, ValueError, TypeError) as exc:
+        raise HTTPException(400, 'This clip is not valid.') from exc
+    if facts.media_type != 'video' or not 0 <= start < end:
+        raise HTTPException(400, 'People are looked for in a part of a video clip.')
+    end = min(end, facts.duration or end)
+    if not magic.SECONDS[0] <= end - start <= magic.SECONDS[1]:
+        raise HTTPException(400, 'Kanaa looks for people in a part from half a second to a minute long.')
+    people = people_apart.found(facts.path, start, end)
+    if people is not None:
+        return {'status': 'ready', 'people': people}
+    try:
+        return instance_service.in_background(facts, people_apart.folder(facts.path, start, end).name, False, f"Finding who is in {get_media(identifier)['filename']}",
+                                              lambda progress, should_cancel: people_apart.find(facts, start, end, progress, should_cancel), soon=True)
+    except RuntimeError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.get('/photos/{identifier}/who/{number}')
+def person_picture(identifier: int, number: int, start: float, end: float):
+    """One of them: a small square picture of their head and shoulders."""
+    from app.services import people_apart
+    facts = media_facts(identifier)
+    target = people_apart.portrait_path(facts.path, start, min(end, facts.duration or end), number)
+    if not target.is_file():
+        raise HTTPException(404, 'This person is not known yet.')
+    return FileResponse(target, media_type='image/jpeg', headers={'Cache-Control': 'private, max-age=3600'})
+
+
 @router.post('/photos/{identifier}/magic')
 def video_magic(identifier: int, body: dict):
     """Weather, light and dust in a video: a copy of its part with weather, light round somebody or people turned to dust (video_magic_service.py)."""
     from app.db.database import get_connection
-    from app.services import video_magic_service as magic
+    from app.services import people_apart, video_magic_service as magic
     from app.services.job_service import update_job
     from app.services.media_service import index_media
     from app.services.render_queue_service import enqueue_render
@@ -951,11 +986,12 @@ def video_magic(identifier: int, body: dict):
     end = min(end, facts.duration or end)
     try:
         magic.check(weather, amount, energy, to_dust)
+        who = people_apart.parse(body.get('who'))
         if not magic.SECONDS[0] <= end - start <= magic.SECONDS[1]:
             raise ValueError('Weather, light and dust work on a part from half a second to a minute long. Cut the clip shorter first.')
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
-    target = magic.target_path(facts.path, start, end, weather, amount, energy, to_dust)
+    target = magic.target_path(facts.path, start, end, weather, amount, energy, to_dust, who)
 
     def known():
         with get_connection() as conn:
@@ -966,7 +1002,7 @@ def video_magic(identifier: int, body: dict):
     holder: dict = {}
 
     def run(should_cancel):
-        made = magic.make(facts, start, end, weather, amount, energy, to_dust, lambda value: update_job(holder['id'], progress=value), should_cancel)
+        made = magic.make(facts, start, end, weather, amount, energy, to_dust, lambda value: update_job(holder['id'], progress=value), should_cancel, who=who)
         return {'progress': 100, 'output_photo_id': known() or index_media(made, made_name(identifier, 'weather and light'))['id']}
     job_id = enqueue_render('magic', 'Weather, light and dust', run, reserve=lambda job: holder.update(id=job), total=100)
     return {'status': 'preparing', 'job_id': job_id}

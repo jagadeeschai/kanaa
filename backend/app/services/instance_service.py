@@ -26,7 +26,7 @@ from app.services.asset_service import content_key, folder_for
 from app.services.cutout_service import EDGE_SOFTNESS, Steadier, colour, mask_size
 from app.services.job_service import JobCancelled, get_job, stop_process_when, update_job
 from app.services.media_probe import MediaFacts, probe_video
-from app.services.render_queue_service import BACKGROUND_PRIORITY, enqueue_render
+from app.services.render_queue_service import BACKGROUND_PRIORITY, FOREGROUND_PRIORITY, enqueue_render
 from app.services.reverse_service import lock_for
 from app.services.video_edit_service import run_cancellable
 
@@ -505,8 +505,8 @@ def request_portrait(facts: MediaFacts, pick: Optional[Pick], amount: str, label
                          lambda progress, should_cancel: prepare_portrait(facts, pick, amount, progress, should_cancel, pull=pull))
 
 
-def in_background(facts: MediaFacts, name: str, ready: bool, title: str, work: Callable[[Callable[[int], None], Callable[[], bool]], None]) -> dict:
-    """Ready, or one background job making it, however often it is asked for."""
+def in_background(facts: MediaFacts, name: str, ready: bool, title: str, work: Callable[[Callable[[int], None], Callable[[], bool]], None], soon: bool = False) -> dict:
+    """Ready, or one background job making it, however often it is asked for. `soon`: somebody is waiting for it."""
     if ready:
         return {'status': 'ready'}
     key = f'{content_key(facts.path)}:{name}'
@@ -523,5 +523,5 @@ def in_background(facts: MediaFacts, name: str, ready: bool, title: str, work: C
                 _active.pop(key, None)
             return {'progress': 100}
 
-        job_id = enqueue_render('cutout', title, run, priority=BACKGROUND_PRIORITY, total=100, reserve=lambda identifier: _active.__setitem__(key, identifier))
+        job_id = enqueue_render('cutout', title, run, priority=FOREGROUND_PRIORITY if soon else BACKGROUND_PRIORITY, total=100, reserve=lambda identifier: _active.__setitem__(key, identifier))
     return {'status': 'preparing', 'job_id': job_id, 'progress': 0}

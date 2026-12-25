@@ -133,6 +133,9 @@ export type LibraryTrack = { id: string; name: string; artist: string | null; ge
 export const getMusicLibrary = () => requestJson<{ tracks: LibraryTrack[]; folder: string }>('/api/music-library');
 export const musicListenUrl = (id: string) => `/api/music-library/${id}/listen`;
 export const takeLibraryTrack = (id: string) => requestJson<{ asset_id: string; duration: number; name: string }>(`/api/music-library/${id}/use`, { method: 'POST' });
+/** Who is in a part of a video, each with a place on them and a small picture (people_apart.py). */
+export const peopleInPart = (id: number, start: number, end: number) => requestJson<{ status: 'ready' | 'preparing'; people?: { id: number; at: number; x: number; y: number }[] }>(`/api/photos/${id}/who`, { method: 'POST', body: JSON.stringify({ start, end }) });
+export const personPictureUrl = (id: number, person: number, start: number, end: number) => `/api/photos/${id}/who/${person}?start=${start}&end=${end}`;
 /** Each person, or object, found in a video, for choosing who stays in front of a title. */
 export type FoundOne = { id: number; label: number; colour: string; centre: [number, number] | null };
 export const requestInstances = (id: number, kind: 'people' | 'objects', steady: boolean, backwards: boolean) => requestJson<{ status: 'ready' | 'preparing'; progress?: number; tracks?: FoundOne[] }>(`/api/photos/${id}/instances?kind=${kind}&steady=${steady}&backwards=${backwards}`, { method: 'POST' });

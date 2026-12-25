@@ -62,6 +62,8 @@ def looks_of(clip: dict) -> list[dict]:
                 look[name] = link.get(name) or options[0]
             if kind == 'shake' and link.get('hits'):
                 look['hits'] = link['hits']
+            if kind == 'magic' and link.get('who'):
+                look['who'] = link['who']
         if kind not in UNTUNED and link.get('tune'):
             look['tune'] = link['tune']
         found.append(look)
@@ -104,6 +106,10 @@ def checked(look: dict) -> dict:
         out['hits'] = [float(hit) for hit in look['hits']]
     if kind == 'magic' and all(out[name] == 'none' for name in ('weather', 'energy', 'to_dust')):
         raise ValueError('magic needs a weather, an energy (light round somebody) or a to_dust.')
+    if kind == 'magic' and look.get('who'):
+        if not all(isinstance(place, (list, tuple)) and len(place) == 3 for place in look['who']):
+            raise ValueError('who is a list of places on people: [[seconds into the source, x, y], ...], x and y shares of the picture.')
+        out['who'] = [[float(value) for value in place] for place in look['who']]
     if kind not in UNTUNED and isinstance(look.get('tune'), dict) and look['tune']:
         out['tune'] = {str(key): float(value) for key, value in look['tune'].items()}
     return out
@@ -147,6 +153,8 @@ def set_looks(clip: dict, part: dict, looks: list[dict], made: dict | None) -> d
                 link[name] = look[name]
             if kind == 'shake' and look.get('hits'):
                 link['hits'] = look['hits']
+            if kind == 'magic' and look.get('who'):
+                link['who'] = look['who']
         if kind not in UNTUNED:
             link['tune'] = look.get('tune')
         if kind in ('shake', 'weave') and was_steady:
