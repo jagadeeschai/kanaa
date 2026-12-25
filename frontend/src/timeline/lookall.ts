@@ -7,6 +7,7 @@
 import { hitsFor } from './beatsync.ts';
 import { mainLayer, type Timeline } from './model.ts';
 import { cannotLook, looksOf, originalPart, withLook, withoutLook, type Look } from './stack.ts';
+import { ringed } from './video-magic.ts';
 
 export function looksForEvery(timeline: Timeline, looks: Look[], beats: number[], /** The video they were chosen on. */ media?: number): { clipId: string; looks: Look[] }[] {
   const shared = withoutLook(looks, 'match');
@@ -17,9 +18,9 @@ export function looksForEvery(timeline: Timeline, looks: Look[], beats: number[]
     if (own) mine = withLook(mine, own);
     // Whom light and dust are for is a moment and a place in one video; where that is not seen they are for its largest group.
     const part = originalPart(clip), magic = mine.find((look) => look.kind === 'magic');
-    if (magic?.kind === 'magic' && magic.who) {
-      const { who, ...rest } = magic, here = part.media === media ? who.filter(([at]) => at >= part.start && at <= part.end) : [];
-      mine = withLook(mine, here.length ? { ...rest, who: here } : rest);
+    if (magic?.kind === 'magic') {
+      const { who, place: _, ...rest } = magic, here = part.media === media ? who?.filter(([at]) => at >= part.start && at <= part.end) : [];
+      mine = ringed(timeline, clip, withLook(mine, here?.length ? { ...rest, who: here } : rest));  // Each ring shows the scene beside its own clip.
     }
     const shake = mine.find((look) => look.kind === 'shake');
     if (shake?.kind === 'shake' && shake.preset === 'beat') {

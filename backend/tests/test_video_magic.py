@@ -112,15 +112,19 @@ class Choices(unittest.TestCase):
         magic.check('snow', 0.6, 'none', 'none')
 
     def test_the_record_is_what_the_renderer_reads(self):
-        self.assertEqual(magic.RECORD, 192)
+        self.assertEqual(magic.RECORD, 256)
         kept = {'camera': np.stack([np.eye(3), np.array([[1, 0, 0.1], [0, 1, 0], [0, 0, 1.0]])]), 'boxes': np.float32([[0.2, 0.1, 0.6, 0.9]] * 2), 'who': np.float32([0.7, 0.7])}
         table = magic.records(kept, {'frames': 2, 'fps': 24, 'light': [1, 0.9, 0.8], 'level': 0.4}, (1000, 500), 'snow', 0.6, 'ribbons-blue', 'none', 5.0)
         self.assertEqual(len(table), 2 * magic.RECORD)
-        second = struct.unpack('<48f', table[magic.RECORD:])
+        second = struct.unpack('<64f', table[magic.RECORD:])
         self.assertAlmostEqual(second[30], 100, places=3)  # The scene moved a tenth of the width to the right.
         self.assertEqual(second[16], magic.WEATHERS.index('snow'))
         self.assertEqual((second[26], second[27]), (1.0, float(living.HUES.index('blue'))))
         self.assertEqual([round(each) for each in second[22:26]], [200, 50, 600, 450])
+        self.assertEqual(second[48:], (0.0,) * 16)  # No ring.
+        rings = np.arange(32, dtype=np.float32).reshape(2, 16)
+        ringed = magic.records(kept, {'frames': 2, 'fps': 24, 'light': [1, 0.9, 0.8], 'level': 0.4}, (1000, 500), 'none', 0.6, 'none', 'away-ring', 5.0, rings=rings)
+        self.assertEqual(struct.unpack('<64f', ringed[magic.RECORD:])[48:], tuple(range(16, 32)))
 
 
 @unittest.skipUnless(shutil.which('swiftc') and shutil.which('ffmpeg'), 'Needs the Mac command line tools and FFmpeg.')
@@ -259,6 +263,9 @@ class Route(unittest.TestCase):
         self.assertEqual(MagicLink(**link).model_dump(by_alias=True) | link, MagicLink(**link).model_dump(by_alias=True))
         with self.assertRaises(ValueError):
             MagicLink(**{**link, 'weather': 'hail'})
+        ring = {**link, 'to_dust': 'form-ring', 'place': [9, 1.5]}
+        self.assertEqual(MagicLink(**ring).model_dump(mode='json')['place'], [9, 1.5])
+        self.assertIsNone(MagicLink(**link).place)
 
 
 if __name__ == '__main__':

@@ -967,7 +967,8 @@ def person_picture(identifier: int, number: int, start: float, end: float):
 
 @router.post('/photos/{identifier}/magic')
 def video_magic(identifier: int, body: dict):
-    """Weather, light and dust in a video: a copy of its part with weather, light round somebody or people turned to dust (video_magic_service.py)."""
+    """Weather, light and dust in a video: a copy of its part with weather, light round somebody, people turned to dust or teleported
+    (video_magic_service.py). `place`: [media, seconds], what is seen through the ring."""
     from app.db.database import get_connection
     from app.services import people_apart, video_magic_service as magic
     from app.services.job_service import update_job
@@ -985,13 +986,16 @@ def video_magic(identifier: int, body: dict):
         raise HTTPException(409, 'This needs the depth model, which is not on this Mac.')
     end = min(end, facts.duration or end)
     try:
-        magic.check(weather, amount, energy, to_dust)
+        magic.check(weather, amount, energy, to_dust, end - start)
         who = people_apart.parse(body.get('who'))
+        place = (media_facts(int(body['place'][0])), max(0.0, float(body['place'][1]))) if body.get('place') and to_dust.endswith('ring') else None
         if not magic.SECONDS[0] <= end - start <= magic.SECONDS[1]:
             raise ValueError('Weather, light and dust work on a part from half a second to a minute long. Cut the clip shorter first.')
+    except (TypeError, IndexError, KeyError) as exc:
+        raise HTTPException(400, 'This clip is not valid.') from exc
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
-    target = magic.target_path(facts.path, start, end, weather, amount, energy, to_dust, who)
+    target = magic.target_path(facts.path, start, end, weather, amount, energy, to_dust, who, place)
 
     def known():
         with get_connection() as conn:
@@ -1002,7 +1006,7 @@ def video_magic(identifier: int, body: dict):
     holder: dict = {}
 
     def run(should_cancel):
-        made = magic.make(facts, start, end, weather, amount, energy, to_dust, lambda value: update_job(holder['id'], progress=value), should_cancel, who=who)
+        made = magic.make(facts, start, end, weather, amount, energy, to_dust, lambda value: update_job(holder['id'], progress=value), should_cancel, who=who, place=place)
         return {'progress': 100, 'output_photo_id': known() or index_media(made, made_name(identifier, 'weather and light'))['id']}
     job_id = enqueue_render('magic', 'Weather, light and dust', run, reserve=lambda job: holder.update(id=job), total=100)
     return {'status': 'preparing', 'job_id': job_id}

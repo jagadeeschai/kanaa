@@ -88,6 +88,7 @@ def register(server, api, media, timeline_of, save, find, look_up, list_media, R
                           'colour match needs "reference": {"media", "start", "end"} (the shot to match).',
                           'shake preset "beat" jolts on each beat of the project\'s song (found for you).',
                           '"magic" is weather that falls behind and in front of people, light round the largest person (energy) and people turning to dust (to_dust), together or alone; the first time takes about ten times the length of the clip, which can be up to a minute long. The light and the dust are for the largest group; for one person give who: [[seconds into the source, x, y]], a place on them (look_at_media shows where they are), one for each person.',
+                          'magic to_dust "away-ring" teleports them: near the end a ring of sparks passes over them and they are gone; "form-ring" brings them out of one at the start. place: [media id, seconds] is what shows through the ring, usually the start of the next clip, or the end of the one before for form-ring. For a journey give one clip away-ring and the next form-ring, each with who.',
                           'Moving looks (magic, shake, weave, breathing, slow motion, blur) do not show in preview_looks; look after applying.']}
 
     @server.tool(annotations=CHANGES)

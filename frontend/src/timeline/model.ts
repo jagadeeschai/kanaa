@@ -36,6 +36,8 @@ export type PopoutLink = { original_media_id: number; person_clip_id: string; or
 export type LivingMove = 'orbit-right' | 'orbit-left' | 'push-in' | 'pull-out' | 'drift-right' | 'drift-left' | 'rise' | 'still';
 export type LivingWeather = 'none' | 'rain' | 'snow' | 'petals' | 'leaves' | 'fireflies';
 export type ToDust = 'none' | 'away' | 'away-gold' | 'form' | 'form-gold';
+/** In a video a ring of sparks can take them too, or bring them (teleport.py). */
+export type Going = ToDust | 'away-ring' | 'form-ring';
 /** The camera flies on into the next picture at the end (flights.ts). Drawn into this picture's own video, so it says what the next clip was then. */
 export type Flight = { /** How the next clip's video was made, and how long that is. */ next: Omit<LivingLink, 'fly'>; length: number; /** Where in this video the next clip takes over, and where in the next video that is. */ at: number; begin: number; lasts: number; speed: number; /** This picture's pixel p is the next one's p · [0] + ([1], [2]). */ place: number[]; /** The part of this picture that shows: left, top, right, bottom. */ view: number[] };
 export type SequenceLink = { title: string; roles: { label: string; name: string }[]; style: 'gold' | 'moon' | 'ember' };
@@ -46,7 +48,7 @@ export type GalleryLink = { photos: number[]; words: string; style: 'lamps' | 'm
 /** Evening falls over the picture, it is night all through, or morning comes (day_night_service.py). */
 export type DayTurn = 'none' | 'to-night' | 'night' | 'to-day';
 /** What movie magic puts into a video (video_magic_service.py): the same effects a living picture has. */
-export type Magic = { weather: LivingWeather; amount: number; energy: Energy; to_dust: ToDust; /** Whom the light and the dust are for; left out, the largest group. */ who?: Who };
+export type Magic = { weather: LivingWeather; amount: number; energy: Energy; to_dust: Going; /** Whom the light and the dust are for; left out, the largest group. */ who?: Who; /** What is seen through the ring: a photo, or a video and a moment in it. */ place?: [number, number] };
 /** A place on each person chosen: [seconds into the source, x, y] (people_apart.py). */
 export type Who = [number, number, number][];
 export type LivingLink = { original_media_id: number; move: LivingMove; strength: number; dust: number; mist: number; /** Falls behind and in front of the people. */ weather?: LivingWeather; weather_amount?: number; /** The people blow away as dust near the end, or gather out of it at the start. */ to_dust?: ToDust; /** Light trails circling the people, or energy along their outline. */ energy?: Energy; day?: DayTurn; fly?: Flight | null };

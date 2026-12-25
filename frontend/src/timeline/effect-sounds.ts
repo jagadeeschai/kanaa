@@ -14,7 +14,7 @@ import { clipLength, isEffectSounds, EFFECT_SOUNDS, mainLayer, textLayers, trans
 import { allLyrics } from './simple-words.ts';
 import { sequenceOf } from './title-sequence.ts';
 
-export type SoundKind = 'titles' | 'flight' | 'glass' | 'gather' | 'shimmer' | 'sand' | 'ribbons' | 'energy' | 'rain' | 'breeze' | 'night' | 'page' | 'shut' | 'pour' | 'thunder' | 'petals' | 'portal';
+export type SoundKind = 'titles' | 'flight' | 'glass' | 'gather' | 'shimmer' | 'sand' | 'ribbons' | 'energy' | 'rain' | 'breeze' | 'night' | 'page' | 'shut' | 'pour' | 'thunder' | 'petals' | 'portal' | 'teleport';
 /** What is asked of the backend: `lands` is when, in the sound, its moment comes. */
 export type SoundOrder = { kind: SoundKind; seconds: number; lands: number };
 export type MadeSound = { asset_id: string; duration: number };
@@ -27,14 +27,15 @@ const TITLE = 3.4, FLIES_BEFORE = 0.4, PARTS = 0.65;  // title_sequence_service 
 const CRACKS = 0.2;  // As shatter.ts: this share of the time the picture only cracks.
 const THROUGH = 0.74;  // Of a portal, when the camera goes through it: as portal.glsl.
 const DUST_SECONDS = 3.8, DUST_SHARE = 0.65, DUST_REST = 0.9;  // As living_picture_service.py.
+const RING_SECONDS = 2.7, RING_SHARE = 0.8, RING_REST = 0.35, RING_PASSES = 0.59;  // As teleport.py; when it is half way over them.
 const NIGHT_FALLS = 0.5;  // Of the shot, as in day_night_service.py, by when it is dark enough for crickets.
 const FADE = 1, STEADY_MOST = 120, STEADY_LEAST = 1;
 const STRIKES = 0.66, GOES = 0.22;  // As title_magic.py: how far in the great bolt falls, coming and going.
 const LYRICS_APART = 12;  // Seconds between lyrics that sound: one on every line would wear thin.
 const LAYERS = 6;
 // The steady ones come to about -23 dB, some 10 dB under a finished song and 16 while it is sung: heard, never in its way.
-const VOLUME: Record<SoundKind, number> = { titles: 0.9, flight: 0.75, glass: 0.75, gather: 0.55, shimmer: 0.5, sand: 0.9, ribbons: 0.6, energy: 0.42, rain: 0.6, breeze: 0.6, night: 0.8, page: 0.7, shut: 0.75, pour: 0.6, thunder: 0.8, petals: 0.55, portal: 0.7 };
-export const SOUND_NAMES: Record<SoundKind, string> = { titles: 'Title sequence', flight: 'Flying into the picture', glass: 'Breaking glass', portal: 'Portal', gather: 'Pieces coming together', shimmer: 'Writing in light', sand: 'Turning to dust', ribbons: 'Ribbons of light', energy: 'Energy', rain: 'Rain', breeze: 'Breeze', night: 'Night', page: 'Turning a page', shut: 'Closing the book', pour: 'Pouring gold', thunder: 'Thunder', petals: 'Flowers on the wind' };
+const VOLUME: Record<SoundKind, number> = { titles: 0.9, flight: 0.75, glass: 0.75, gather: 0.55, shimmer: 0.5, sand: 0.9, ribbons: 0.6, energy: 0.42, rain: 0.6, breeze: 0.6, night: 0.8, page: 0.7, shut: 0.75, pour: 0.6, thunder: 0.8, petals: 0.55, portal: 0.7, teleport: 0.7 };
+export const SOUND_NAMES: Record<SoundKind, string> = { titles: 'Title sequence', flight: 'Flying into the picture', glass: 'Breaking glass', portal: 'Portal', teleport: 'Teleporting', gather: 'Pieces coming together', shimmer: 'Writing in light', sand: 'Turning to dust', ribbons: 'Ribbons of light', energy: 'Energy', rain: 'Rain', breeze: 'Breeze', night: 'Night', page: 'Turning a page', shut: 'Closing the book', pour: 'Pouring gold', thunder: 'Thunder', petals: 'Flowers on the wind' };
 const AIR: Record<string, SoundKind> = { rain: 'rain', snow: 'breeze', petals: 'breeze', leaves: 'breeze', fireflies: 'night' };
 const isFlower = (preset: string) => preset === 'marigold' || preset === 'roses' || preset === 'jasmine';
 export const orderKey = ({ kind, seconds, lands }: SoundOrder) => `${kind} ${seconds} ${lands}`;
@@ -57,17 +58,17 @@ export function soundCues(timeline: Timeline, madeLength: (mediaId: number) => n
   if (opening && opening.enabled !== false) { const length = clipLength(opening), lands = Math.max(1, length - TITLE + 0.45); add('titles', opening.id, opening.start + lands, length, lands); }
 
   /** When this shot's people start to go, or have all come, in its own seconds. As dusted in living_picture_service.py. */
-  const dust = (clip: Clip): { from: number; lasts: number; away: boolean } | null => {
+  const dust = (clip: Clip): { from: number; lasts: number; away: boolean; ring: boolean } | null => {
     const kind = inIt(clip).dust, slower = clip.slowmo?.factor ?? 1;  // Slow motion is made after the dust, so it stretches it.
     if (kind === 'none') return null;
-    const own = (madeLength(clip.media_id) ?? clip.in + clip.out) / slower, fly = clip.living?.fly, away = kind.startsWith('away');
+    const own = (madeLength(clip.media_id) ?? clip.in + clip.out) / slower, fly = clip.living?.fly, away = kind.startsWith('away'), ring = kind.endsWith('ring');
     const whole = away && fly ? Math.min(own, fly.at - fly.lasts + DUST_REST) : own;
-    const lasts = Math.min(DUST_SECONDS, whole * DUST_SHARE), rest = Math.min(DUST_REST, whole * 0.15);
-    return { from: clip.start + ((away ? whole - rest - lasts : rest) * slower - clip.in) / clip.speed, lasts: (lasts * slower) / clip.speed, away };
+    const lasts = ring ? Math.min(RING_SECONDS, whole * RING_SHARE) : Math.min(DUST_SECONDS, whole * DUST_SHARE), rest = ring ? Math.min(RING_REST, whole * 0.1) : Math.min(DUST_REST, whole * 0.15);
+    return { from: clip.start + ((away ? whole - rest - lasts : rest) * slower - clip.in) / clip.speed, lasts: (lasts * slower) / clip.speed, away, ring };
   };
   for (const [at, clip] of main.entries()) {
     const end = clip.start + clipLength(clip), fly = clip.living?.fly, before = main[at - 1], going = dust(clip);
-    if (going && going.from < end - 0.5 && going.from + going.lasts > clip.start + 0.5) add('sand', clip.id, going.from, going.lasts + 0.4);
+    if (going && going.from < end - 0.5 && going.from + going.lasts > clip.start + 0.5) { if (going.ring) add('teleport', clip.id, going.from + going.lasts * RING_PASSES, going.lasts + 0.6, going.lasts * RING_PASSES); else add('sand', clip.id, going.from, going.lasts + 0.4); }
     if (fly && clip.out > fly.at - fly.lasts + 0.02) {
       const lasts = fly.lasts / clip.speed, opens = lasts * PARTS + FLIES_BEFORE;
       add('flight', clip.id, clip.start + (fly.at - clip.in) / clip.speed - lasts * (1 - PARTS), opens + 1.3, opens);

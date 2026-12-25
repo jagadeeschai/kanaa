@@ -3,8 +3,9 @@
  * lands on its clip as the video is by then. The host stays mounted, so choosing something else meanwhile is no trouble.
  */
 import { useContext, useEffect, useRef, useSyncExternalStore } from 'react';
-import { findClip, type Magic } from '../timeline/model';
-import { magicLooks, magicOf } from '../timeline/video-magic';
+import { t } from '../i18n';
+import { findClip, type Clip, type Magic } from '../timeline/model';
+import { asPlaced, magicLooks, magicOf, staleRing } from '../timeline/video-magic';
 import { restyle } from './looks';
 import { EditorContext } from './state/EditorContext';
 
@@ -29,6 +30,14 @@ const subscribe = (tell: () => void) => { watchers.add(tell); return () => { wat
 export const useMagicMaking = (clipId: string): MagicMaking | undefined => useSyncExternalStore(subscribe, () => making[clipId]);
 /** How many videos are still to be made. */
 export const useMagicLeft = () => useSyncExternalStore(subscribe, () => Object.values(making).filter((each) => 'progress' in each).length);
+
+/** When the scene beside a teleport became another one, its ring still shows the old one. */
+export function RingAgain({ clip }: { clip: Clip }) {
+  const timeline = useContext(EditorContext)?.timeline;
+  if (!timeline || !staleRing(timeline, clip)) return null;
+  return <p className="ring-again" role="status"><span>{t('The scene beside it has changed. The ring still shows the old one.')}</span>
+    <button className="ed-button" onClick={() => orderMagic([clip.id], () => asPlaced(timeline, clip, magicOf(clip)))}>{t('Show the new one')}</button></p>;
+}
 
 export function VideoMagicHost() {
   const store = useContext(EditorContext), live = useRef(store);

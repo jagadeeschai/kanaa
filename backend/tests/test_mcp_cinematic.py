@@ -35,6 +35,7 @@ class SameAsTheEditor(unittest.TestCase):
             (CLIP, [{'kind': 'lens', 'preset': 'dreamy', 'strength': 'soft'}, {'kind': 'slowmo', 'factor': 4}], {'media': 52, 'seconds': 16}),
             (CLIP, [{'kind': 'magic', 'weather': 'snow', 'amount': 1.0, 'energy': 'ribbons-blue', 'to_dust': 'none'}, {'kind': 'halation', 'preset': 'classic'}], {'media': 53, 'seconds': 4}),
             (CLIP, [{'kind': 'magic', 'weather': 'none', 'amount': 0.6, 'energy': 'none', 'to_dust': 'away', 'who': [[2.5, 0.4, 0.6]]}], {'media': 53, 'seconds': 4}),
+            (CLIP, [{'kind': 'magic', 'weather': 'none', 'amount': 0.6, 'energy': 'none', 'to_dust': 'away-ring', 'who': [[2.5, 0.4, 0.6]], 'place': [9, 1.5]}], {'media': 53, 'seconds': 4}),
             (CLIP, [{'kind': 'match', 'reference': {'media': 9, 'start': 0, 'end': 3}}, {'kind': 'atmosphere', 'preset': 'mist', 'strength': 'light'}], {'media': 53, 'seconds': 4}),
         ]
         for clip, wanted, made in cases:

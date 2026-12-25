@@ -29,6 +29,7 @@ import { cannotLook, LOOK_ORDER, looksOf, originalPart, withLook, withoutLook, t
 import { openDirector } from '../DirectorDialog';
 import { openMatch } from '../MatchDialog';
 import { restyle, restyleEach } from '../looks';
+import { RingAgain } from '../video-magic';
 import { looksForEvery } from '../../timeline/lookall';
 import { EditorContext } from '../state/EditorContext';
 import { TuneSection, type TuneLook } from '../TuneSection';
@@ -41,7 +42,7 @@ const CARDS: Record<LookKind, { title: string; about: string; tune?: TuneLook }>
   rays: { title: 'God rays', about: 'Beams of light from the sun.', tune: 'rays' },
   atmosphere: { title: 'Atmosphere', about: 'Mist, haze or fog by distance.', tune: 'atmosphere' },
   lens: { title: 'Cinematic lens', about: 'Real depth of field.', tune: 'lens' },
-  magic: { title: 'Weather, light and dust', about: 'Rain, snow or petals that fall behind and in front of people, light around them, or people turning to dust.' },
+  magic: { title: 'Weather, light and dust', about: 'Rain, snow or petals that fall behind and in front of people, light around them, or people who turn to dust or teleport.' },
   halation: { title: 'Film halation', about: 'The warm glow film gives bright highlights.', tune: 'halation' },
   shake: { title: 'Handheld shake', about: 'A believable human camera wobble.', tune: 'shake' },
   weave: { title: 'Gate weave', about: 'A slow, small film-gate drift.', tune: 'weave' },
@@ -87,7 +88,7 @@ function choices(look: Look): { label: string; options: Option[]; value: string 
         ...(look.weather !== 'none' ? [{ label: 'How much', options: MUCH, value: howMuch(look), set: (value: string | number) => ({ ...look, amount: AMOUNTS[value as HowMuch] }) }] : []),
         { label: 'Light around them', options: [{ id: 'none', label: 'No light', about: '' }, ...plain(LIGHTS.filter((each) => each.id !== 'none'))], value: light, set: (value) => ({ ...look, ...withLightRound(look, value as LightId, hue) }) },
         ...(light !== 'none' ? [{ label: 'Its colour', options: plain(LIGHT_HUES), value: hue, set: (value: string | number) => ({ ...look, ...withLightRound(look, light, value as typeof hue) }) }] : []),
-        { label: 'People', options: DUSTS, value: look.to_dust, set: (value) => ({ ...look, to_dust: value as typeof look.to_dust }) }];
+        { label: 'People', options: DUSTS, value: look.to_dust, set: (value) => { const { place: _, ...rest } = look; return { ...rest, to_dust: value as typeof look.to_dust }; } }];
     }
     case 'halation': return [{ label: 'Glow', options: [...HALATION_PRESETS], value: look.preset, set: (value) => ({ ...look, preset: value as typeof look.preset }) }];
     case 'shake': return [{ label: 'Camera', options: [...SHAKE_PRESETS], value: look.preset, set: (value) => ({ ...look, preset: value as typeof look.preset }) }];
@@ -113,7 +114,8 @@ function tunePreset(look: Look): string {
 
 const MUCH: Option[] = [{ id: 'little', label: 'A little', about: '' }, { id: 'some', label: 'Some', about: '' }, { id: 'lots', label: 'A lot', about: '' }];
 const DUSTS: Option[] = [{ id: 'none', label: 'Stay', about: '' }, { id: 'away', label: 'Blow away', about: 'They turn to dust near the end of the clip, and the empty scene stays' }, { id: 'away-gold', label: 'Blow away in gold', about: '' },
-  { id: 'form', label: 'Appear', about: 'They gather out of the dust at the start' }, { id: 'form-gold', label: 'Appear out of gold', about: '' }];
+  { id: 'form', label: 'Appear', about: 'They gather out of the dust at the start' }, { id: 'form-gold', label: 'Appear out of gold', about: '' },
+  { id: 'away-ring', label: 'Teleport away', about: 'A ring of sparks passes over them near the end, and they are gone. The next scene shows through it' }, { id: 'form-ring', label: 'Teleport in', about: 'A ring of sparks opens at the start and leaves them here. The scene before shows through it' }];
 
 const same = (a: Look[], b: Look[]) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -224,6 +226,7 @@ export function CinematicPanel({ clip }: { clip: Clip }) {
             {row.options.map((option) => <button key={option.id} className={row.value === option.id ? 'on' : ''} aria-pressed={row.value === option.id} title={option.about ? t(option.about) : undefined}
               disabled={busy !== null} onClick={() => change(row.set(option.id))}>{t(option.label)}</button>)}</div>)}
           {look.kind === 'magic' && <MagicFor clip={clip} look={look} disabled={busy !== null} onChange={change}/>}
+          {look.kind === 'magic' && !dirty && <RingAgain clip={clip}/>}
           {card.tune && <TuneSection look={card.tune} preset={tunePreset(look)} tune={('tune' in look && look.tune) || {}} disabled={busy !== null}
             onChange={(tune: Tune) => change({ ...look, ...(Object.keys(tune).length ? { tune } : { tune: undefined }) } as Look)}/>}
           {MOVING.includes(kind) && <p className="ed-tip"><small>{t('Shows in the clip once applied.')}</small></p>}

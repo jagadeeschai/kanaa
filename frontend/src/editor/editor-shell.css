@@ -624,6 +624,7 @@
 .ed .who .who-one.on{color:var(--text);font-weight:600}.ed .who .who-one.on .who-face{box-shadow:0 0 0 2px var(--panel),0 0 0 4px var(--ez-ring,var(--accent))}
 .ed .who .who-one:focus-visible{outline:none}.who-one:focus-visible .who-face{outline:2px solid var(--focus,var(--accent));outline-offset:5px}
 .ed .who .who-one:disabled{opacity:.5}
+.ring-again{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:10px 0 0;color:var(--text-2);font-size:12.5px;line-height:18px}.ring-again span{flex:1 1 170px}.ed .ring-again button{flex:none;white-space:nowrap}
 .who-note{align-self:center;flex:1;min-width:120px;color:var(--muted);font-size:12px;line-height:17px}
 .ed-cinematic-card .who{gap:8px 4px;margin:10px 0 4px}.ed .ed-cinematic-card .who-one{width:50px}.ed-cinematic-card .who-face{width:42px;height:42px}.ed-cinematic-card .who-one:not(.on) .who-face{background:var(--panel)}
 .who-looking .who-face{animation:who-looking 1.2s ease-in-out infinite alternate}

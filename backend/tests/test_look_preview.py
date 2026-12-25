@@ -46,6 +46,11 @@ class Preview(unittest.TestCase):
         self.assertLess(np.abs(decode(found['before']) - decode(found['after'])).mean(), 1)
         depth.assert_not_called()  # Nothing that needs depth: none worked out.
 
+    def test_past_the_end_it_shows_the_last_frame(self):
+        for at in (2.0, 9.0):  # The playhead is on another clip.
+            found = preview.render(self.facts, 0, 2, at, [], lambda _: self.facts)
+            self.assertEqual(decode(found['before']).shape[2], 3)
+
     def test_every_still_look_renders_in_order(self):
         looks = [{'kind': 'lens', 'preset': 'portrait', 'strength': 'strong'}, {'kind': 'new_sky', 'sky': 'sunset'}, {'kind': 'rays', 'preset': 'soft'},
                  {'kind': 'atmosphere', 'preset': 'mist', 'strength': 'medium', 'tune': {'density': 9}}, {'kind': 'match', 'reference': {'media': 1, 'start': 0, 'end': 2}}]

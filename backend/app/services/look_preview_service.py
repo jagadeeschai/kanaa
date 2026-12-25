@@ -44,7 +44,8 @@ def render(facts: MediaFacts, start: float, end: float, at: float, looks: list[d
     from app.services import atmosphere_service, film_service, lens_service, match_service, night_service, rays_service, sky_swap_service
     width = WIDTH
     height = max(2, round((facts.height or 1080) * width / (facts.width or 1920) / 2) * 2)
-    when = start + min(max(0.0, at), max(0.0, end - start - 0.01))
+    last = min(end, facts.duration or end) - 1.5 / (facts.fps or 30)  # The last frame begins before the end.
+    when = max(start, min(start + max(0.0, at), last))
     original = _grab(facts.path, when, (width, height), f'{colour(facts)},', 'bgr24', 3)
     if original is None:
         raise ValueError('Could not read that moment of the clip.')

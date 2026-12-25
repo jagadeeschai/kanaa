@@ -20,7 +20,7 @@ CHOICES = {  # Each look's choices; the first is used when switched on without o
     'lens': {'preset': ['portrait', 'dreamy', 'rack-out', 'rack-in'], 'strength': ['medium', 'soft', 'strong']},
     # Weather, light round somebody, and people turned to dust, together or alone (video_magic_service.py).
     'magic': {'weather': ['none', 'rain', 'snow', 'petals', 'leaves', 'fireflies'], 'amount': [0.6, 0.3, 1.0],
-              'energy': ['none', *(f'{kind}-{hue}' for kind in ('ribbons', 'energy') for hue in ('gold', 'blue', 'rose', 'fire'))], 'to_dust': ['none', 'away', 'away-gold', 'form', 'form-gold']},
+              'energy': ['none', *(f'{kind}-{hue}' for kind in ('ribbons', 'energy') for hue in ('gold', 'blue', 'rose', 'fire'))], 'to_dust': ['none', 'away', 'away-gold', 'away-ring', 'form', 'form-gold', 'form-ring']},
     'halation': {'preset': ['classic', 'subtle', 'dreamy']}, 'shake': {'preset': ['docu', 'float', 'impact', 'beat']},
     'weave': {'preset': ['classic', 'subtle', 'worn']}, 'breathing': {'preset': ['classic', 'subtle', 'deep']},
     'slowmo': {'factor': [2, 4, 8]}, 'blur': {'preset': ['natural', 'dreamy', 'action']}, 'match': {}}
@@ -64,6 +64,8 @@ def looks_of(clip: dict) -> list[dict]:
                 look['hits'] = link['hits']
             if kind == 'magic' and link.get('who'):
                 look['who'] = link['who']
+            if kind == 'magic' and link.get('place'):
+                look['place'] = link['place']
         if kind not in UNTUNED and link.get('tune'):
             look['tune'] = link['tune']
         found.append(look)
@@ -110,6 +112,10 @@ def checked(look: dict) -> dict:
         if not all(isinstance(place, (list, tuple)) and len(place) == 3 for place in look['who']):
             raise ValueError('who is a list of places on people: [[seconds into the source, x, y], ...], x and y shares of the picture.')
         out['who'] = [[float(value) for value in place] for place in look['who']]
+    if kind == 'magic' and look.get('place') and out['to_dust'].endswith('ring'):
+        if not isinstance(look['place'], (list, tuple)) or len(look['place']) != 2:
+            raise ValueError('place is [media id, seconds]: the photo, or the moment of a video, seen through the ring.')
+        out['place'] = [int(look['place'][0]), float(look['place'][1])]
     if kind not in UNTUNED and isinstance(look.get('tune'), dict) and look['tune']:
         out['tune'] = {str(key): float(value) for key, value in look['tune'].items()}
     return out
@@ -155,6 +161,8 @@ def set_looks(clip: dict, part: dict, looks: list[dict], made: dict | None) -> d
                 link['hits'] = look['hits']
             if kind == 'magic' and look.get('who'):
                 link['who'] = look['who']
+            if kind == 'magic' and look.get('place'):
+                link['place'] = look['place']
         if kind not in UNTUNED:
             link['tune'] = look.get('tune')
         if kind in ('shake', 'weave') and was_steady:

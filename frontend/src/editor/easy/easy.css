@@ -139,7 +139,7 @@
 .ed-easy .ez-picker>.ez-picker-file:not(.ed-show-all){display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;background:var(--well);color:var(--text-2);font-size:11.5px;line-height:15px}
 .ed-easy .ez-picker h4{grid-column:1/-1;margin:4px 0 0;font-size:12.5px;line-height:18px;font-weight:500;color:var(--muted)}
 .ed-easy .ez-picker .ed-show-all{grid-column:1/-1;height:32px;color:var(--text-2)}
-.ez-words-panel p.ez-making,.ez-words-panel p.ez-note{display:flex;align-items:center;gap:7px;margin:9px 0 0;font-size:12.5px;line-height:18px;color:var(--muted)}.ez-words-panel p.ez-problem{margin:9px 0 0;font-size:13px;line-height:19px;color:var(--danger,#e5484d)}
+.ez-words-panel p.ez-note+.who{margin-top:12px}.ez-words-panel p.ez-making,.ez-words-panel p.ez-note{display:flex;align-items:center;gap:7px;margin:9px 0 0;font-size:12.5px;line-height:18px;color:var(--muted)}.ez-words-panel p.ez-problem{margin:9px 0 0;font-size:13px;line-height:19px;color:var(--danger,#e5484d)}
 .ez-scope{margin-top:18px}
 .ez-shot{grid-area:1/1;width:100%;height:100%;background:center/cover}.ez-tile-picture:has(>.ez-shot){background-position:center;background-size:cover}
 .ez-slider{display:block;width:100%;height:28px;margin:0;accent-color:var(--accent)}

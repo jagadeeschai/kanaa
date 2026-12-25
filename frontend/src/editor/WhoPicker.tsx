@@ -29,11 +29,11 @@ export function usePeopleInPart(clip: Clip): Person[] | null {
   return found?.key === key ? found.people : null;
 }
 
-export function WhoPicker({ clip, people, who, disabled, onPick }: { clip: Clip; people: Person[] | null; who: Who | null; disabled?: boolean; onPick: (who: Who | null) => void }) {
-  const { media, start, end } = originalPart(clip), everyone = !who?.length;
+export function WhoPicker({ clip, people, who, disabled, onPick }: { clip: Clip; people: Person[] | null; /** Undefined: nobody has been chosen yet. */ who: Who | null | undefined; disabled?: boolean; onPick: (who: Who | null) => void }) {
+  const { media, start, end } = originalPart(clip), everyone = who !== undefined && !who?.length;
   return <div className="who" role="group" aria-label={t('Who it is for')} aria-busy={!people}>
     <button className={`who-one${everyone ? ' on' : ''}`} aria-pressed={everyone} disabled={disabled} onClick={() => onPick(null)}><span className="who-face"><Users size={20}/></span><span>{t('Everyone')}</span></button>
-    {people?.map((person, index) => { const on = isChosen(who, person); return <button key={person.id} className={`who-one${on ? ' on' : ''}`} aria-pressed={on} disabled={disabled} aria-label={t('Person {number}', { number: index + 1 })} onClick={() => onPick(toggled(who, person, people))}>
+    {people?.map((person, index) => { const on = isChosen(who ?? null, person); return <button key={person.id} className={`who-one${on ? ' on' : ''}`} aria-pressed={on} disabled={disabled} aria-label={t('Person {number}', { number: index + 1 })} onClick={() => onPick(toggled(who ?? null, person, people))}>
       <span className="who-face"><img src={personPictureUrl(media, person.id, start, end)} alt="" draggable={false}/></span><span aria-hidden="true">{index + 1}</span></button>; })}
     {!people && [0, 1].map((each) => <span key={each} className="who-one who-looking" aria-hidden="true"><span className="who-face"/><span>&nbsp;</span></span>)}
     {!people && <span className="who-note" role="status">{t('Looking for the people in this video…')}</span>}

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { soundCues } from '../src/timeline/effect-sounds.ts';
 import { NO_LOOKS } from '../src/timeline/living.ts';
 import { looksOf, originalPart, setLooks } from '../src/timeline/stack.ts';
-import { howMuch, isChosen, isPlain, magicLooks, magicOf, magicVideos, noMagic, NO_MAGIC, placeOn, toggled, withDust, withLightRound, withWeather, withWho } from '../src/timeline/video-magic.ts';
+import { asPlaced, beside, comesOutIn, goingOf, howMuch, isChosen, isPlain, magicLooks, magicOf, magicVideos, noMagic, NO_MAGIC, otherPlace, placeOn, ringed, staleRing, toggled, withGoing, withLightRound, withWeather, withWho } from '../src/timeline/video-magic.ts';
 
 const REST = { x: 0.5, y: 0.5, scale: 1, opacity: 1, rotation: 0 };
 const clip = { id: 'a', media_id: 4, start: 0, in: 2, out: 12, speed: 1, volume: 1, muted: false, fade_in: 0, fade_out: 0, transform: REST, adjust: {} };
@@ -11,13 +11,13 @@ const timeline = (...items) => ({ version: 2, format: { width: 1920, height: 108
 const dressed = (magic, more = {}, item = clip) => { const shot = { ...item, ...more }; return setLooks(timeline(shot), shot.id, originalPart(shot), magicLooks(shot, magic), { media: 50, seconds: 10 }); };
 
 test('weather, light and dust are one look: chosen together, remembered, and nothing at all when all are off', () => {
-  const magic = withDust(withLightRound(withWeather(NO_MAGIC, 'snow', 'lots'), 'ribbons', 'blue'), 'away', true);
+  const magic = withGoing(withLightRound(withWeather(NO_MAGIC, 'snow', 'lots'), 'ribbons', 'blue'), 'away', 'gold');
   assert.deepEqual(magic, { weather: 'snow', amount: 1, energy: 'ribbons-blue', to_dust: 'away-gold' });
   const on = dressed(magic).layers[0].items[0];
   assert.deepEqual(magicOf(on), magic);
   assert.deepEqual([on.media_id, on.in, on.out, on.magic.original_media_id, on.magic.original_in], [50, 0, 10, 4, 2]);
   assert.equal(howMuch(magicOf(on)), 'lots');
-  const off = withDust(withLightRound(withWeather(magicOf(on), 'none', 'lots'), 'none', 'blue'), 'stay', true);
+  const off = withGoing(withLightRound(withWeather(magicOf(on), 'none', 'lots'), 'none', 'blue'), 'stay', 'gold');
   assert.ok(isPlain(off));
   assert.deepEqual(magicLooks(on, off), []);
 });
@@ -53,9 +53,63 @@ test('it can be for some of the people: kept as a place on each, whatever else i
   assert.equal(both.length, 2);
   assert.deepEqual(toggled(both, left, people), [placeOn(right)]);
   assert.equal(toggled(one, left, people), null);  // Nobody left: for everyone.
-  const magic = withWho(withDust(NO_MAGIC, 'away', false), both), on = dressed(magic).layers[0].items[0];
+  const magic = withWho(withGoing(NO_MAGIC, 'away', 'dust'), both), on = dressed(magic).layers[0].items[0];
   assert.deepEqual(magic.who.map(([at]) => at), [2.5, 4.5]);  // Always in one order, so the same choice is the same video.
   assert.deepEqual(magicOf(on), magic);
   assert.deepEqual(withLightRound(magicOf(on), 'energy', 'blue').who, magic.who);
   assert.ok(!('who' in withWho(magicOf(on), null)) && !('who' in magicOf(dressed(NO_MAGIC && { ...NO_MAGIC, weather: 'snow', amount: 0.6 }).layers[0].items[0])));
+});
+
+const mall = { ...clip, id: 'mall', in: 2, out: 8 }, hill = { ...clip, id: 'hill', media_id: 5, start: 6, in: 1, out: 7 };
+const made = (magic, seconds = 6) => ({ media: 50, seconds });
+
+test('dust, gold dust or a ring: chosen apart from whether they go or come', () => {
+  assert.equal(withGoing(NO_MAGIC, 'away', 'dust').to_dust, 'away');
+  assert.equal(withGoing(NO_MAGIC, 'form', 'gold').to_dust, 'form-gold');
+  assert.equal(withGoing(NO_MAGIC, 'form', 'ring').to_dust, 'form-ring');
+  assert.equal(withGoing(NO_MAGIC, 'stay', 'ring').to_dust, 'none');
+  assert.deepEqual(goingOf({ to_dust: 'away-ring' }), { people: 'away', how: 'ring' });
+  assert.deepEqual([goingOf(NO_MAGIC).people, goingOf({ to_dust: 'form' }).how], ['stay', 'dust']);
+});
+
+test('the ring shows where the next scene begins, or where the one before ended, however those are dressed', () => {
+  const line = timeline(mall, hill);
+  assert.deepEqual(otherPlace(line, mall, true), [5, 1]);
+  assert.deepEqual(otherPlace(line, hill, false), [4, 7.85]);
+  assert.equal(otherPlace(line, hill, true), null);  // Nothing after it: only light.
+  // The next one is a made copy, slowed to half: it is still the place it was filmed in.
+  const slow = { ...hill, media_id: 60, in: 2, out: 12, slowmo: { original_media_id: 5, original_in: 1, original_out: 7, factor: 2 } };
+  assert.deepEqual(otherPlace(timeline(mall, slow), mall, true), [5, 2]);
+  assert.deepEqual(otherPlace(timeline(mall, { ...hill, living: { original_media_id: 9 } }), mall, true), [9, 0]);
+  assert.equal(otherPlace(timeline(mall, { ...hill, gallery: {} }), mall, true), null);
+  assert.equal(beside(timeline(mall, { ...hill, start: 9 }), mall, true), null);  // A gap between them.
+});
+
+test('what the ring shows is kept with the look, and a scene moved beside it makes it old, a little trimming does not', () => {
+  const ring = withWho(withGoing(NO_MAGIC, 'away', 'ring'), [[3, 0.4, 0.5]]), line = timeline(mall, hill), wish = asPlaced(line, mall, ring);
+  assert.deepEqual(wish, { weather: 'none', amount: 0.6, energy: 'none', to_dust: 'away-ring', who: [[3, 0.4, 0.5]], place: [5, 1] });
+  assert.deepEqual(ringed(line, mall, [{ kind: 'magic', ...ring }]), [{ kind: 'magic', ...wish }]);
+  const after = setLooks(line, 'mall', originalPart(mall), magicLooks(mall, wish), made(wish)), [there, next] = after.layers[0].items;
+  assert.deepEqual(JSON.stringify(magicOf(there)), JSON.stringify(wish));  // In the same order, so it is not made again.
+  assert.equal(staleRing(after, there), false);
+  assert.equal(staleRing(timeline(there, { ...next, in: 1.6 }), there), false);
+  assert.equal(staleRing(timeline(there, { ...next, in: 4 }), there), true);
+  assert.equal(staleRing(timeline(there), there), true);
+  assert.ok(!('place' in withGoing(magicOf(there), 'away', 'dust')));
+  assert.ok(!('place' in asPlaced(line, mall, { ...wish, to_dust: 'away' })));
+});
+
+test('they can come out in the next filmed video, not in a photo or one too short for a ring', () => {
+  const filmed = (id) => id !== 9;
+  assert.equal(comesOutIn(timeline(mall, hill), mall, filmed)?.id, 'hill');
+  assert.equal(comesOutIn(timeline(mall, { ...hill, media_id: 9 }), mall, filmed), null);
+  assert.equal(comesOutIn(timeline(mall, { ...hill, out: 2.2 }), mall, filmed), null);
+  assert.equal(comesOutIn(timeline(mall), mall, filmed), null);
+});
+
+test('a teleport is heard as the ring passes over them, going or coming', () => {
+  const going = soundCues(dressed({ ...NO_MAGIC, to_dust: 'away-ring' }), () => 10), coming = soundCues(dressed({ ...NO_MAGIC, to_dust: 'form-ring' }), () => 10);
+  assert.deepEqual([going.map((cue) => cue.kind), coming.map((cue) => cue.kind)], [['teleport'], ['teleport']]);
+  assert.ok(Math.abs(going[0].start + going[0].lands - (10 - 0.35 - 2.7 * 0.41)) < 0.02, JSON.stringify(going[0]));
+  assert.ok(Math.abs(coming[0].start + coming[0].lands - (0.35 + 2.7 * 0.59)) < 0.02, JSON.stringify(coming[0]));
 });

@@ -34,7 +34,7 @@ RenderTarget = Callable[[Callable[[], bool]], dict[str, Any]]
 
 # Exports and renders to watch go in one lane; finding people, 3D pictures, preview copies, effects and the rest in the other.
 EXPORT_KINDS = frozenset({'video_export', 'look', 'preview_render'})
-LANES = ('export', 'work', 'build', 'upload')
+LANES = ('export', 'work', 'build', 'upload', 'ask')
 # Building a lyric video, its tall version or a release pack waits on other jobs (finding people, effects, 3D, exports), so it runs in a lane of its own.
 BUILD_KINDS = {'lyric_build', 'tall_version', 'release_pack', 'lyric_timing', 'song_listen', 'song_pictures', 'song_video'}
 
@@ -42,6 +42,8 @@ BUILD_KINDS = {'lyric_build', 'tall_version', 'release_pack', 'lyric_timing', 's
 def lane_of(kind: str) -> str:
     if kind == 'youtube_upload':
         return 'upload'  # Uploading waits on the network, not this Mac: it never holds up exports or other work.
+    if kind == 'who_is_in':
+        return 'ask'  # A few seconds of looking at who can be chosen: somebody is waiting to choose, even while another video is made.
     return 'export' if kind in EXPORT_KINDS else 'build' if kind in BUILD_KINDS else 'work'
 
 

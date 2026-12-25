@@ -67,6 +67,13 @@ class RenderQueueTests(unittest.TestCase):
         self.assertEqual(wait_until_done(prep)['status'], 'done')
         self.assertTrue(both.is_set(), 'the two lanes ran at the same time')
 
+    def test_who_is_in_a_video_is_found_while_another_is_made(self):
+        found = threading.Event()
+        making = render_queue.enqueue_render('magic', 'making', lambda _: {'found': found.wait(5)})
+        looking = render_queue.enqueue_render('who_is_in', 'looking', lambda _: found.set() or {})
+        self.assertEqual(wait_until_done(looking)['status'], 'done')
+        self.assertTrue(wait_until_done(making)['found'], 'it had to wait for the video')
+
     def test_a_running_job_stays_listed_however_many_wait_behind_it(self):
         started, leave = threading.Event(), threading.Event()
         running = render_queue.enqueue_render('cutout', 'the long one', lambda _: (started.set(), leave.wait(5), {})[2])

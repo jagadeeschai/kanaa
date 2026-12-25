@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PicturesPanel } from '../../src/editor/easy/PicturesPanel';
@@ -111,5 +111,42 @@ describe('Weather, light and dust in a video', () => {
     found = [{ id: 1, at: 1, x: 0.5, y: 0.5 }];
     render(<Editor/>);
     await waitFor(() => expect(screen.queryByText('Who it is for')).toBeNull(), { timeout: 2000 });
+  });
+
+  it('teleports somebody out of this video and into the next, where they are tapped again', async () => {
+    found = [{ id: 1, at: 1.5, x: 0.2, y: 0.5 }, { id: 2, at: 3, x: 0.6, y: 0.5 }];
+    render(<Editor/>);
+    await userEvent.click(await screen.findByRole('button', { name: 'Person 1' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Vanish' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Teleport' }));
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await act(async () => { answers[0].done(70); });  // Dust, chosen on the way, is left out.
+    await waitFor(() => expect(answers).toHaveLength(2));
+    expect(answers[1].body).toMatchObject({ to_dust: 'away-ring', who: [[1.5, 0.2, 0.5]], place: [2, 0] });
+    await act(async () => { answers[1].done(71); });
+    await waitFor(() => expect(clips()[0]).toMatchObject({ media_id: 71, magic: { to_dust: 'away-ring', place: [2, 0] } }));
+
+    const there = within((await screen.findByText('In the next video')).closest('section')!);
+    const second = await there.findByRole('button', { name: 'Person 2' });
+    expect(there.getAllByRole('button').some((each) => each.getAttribute('aria-pressed') === 'true')).toBe(false);  // Nobody comes out until they are tapped.
+    await userEvent.click(second);
+    await waitFor(() => expect(answers).toHaveLength(3));
+    expect(answers[2]).toMatchObject({ path: '/api/photos/2/magic', body: { to_dust: 'form-ring', who: [[3, 0.6, 0.5]], place: [1, 4.85] } });
+    await act(async () => { answers[2].done(70); });
+    await waitFor(() => expect(clips()[1]).toMatchObject({ media_id: 70, magic: { to_dust: 'form-ring' } }));
+    expect(clips()[0].media_id).toBe(71);
+    await userEvent.click(await there.findByRole('button', { name: 'Leave the next video as it was' }));
+    await waitFor(() => expect(clips()[1]).toMatchObject({ media_id: 2, magic: null }));
+  });
+
+  it('says when the scene in the ring is no longer the one beside it', async () => {
+    found = [{ id: 1, at: 1.5, x: 0.2, y: 0.5 }];
+    render(<Editor/>);
+    act(() => now.change(updateClip(now.timeline!, 'a', { media_id: 70, magic: { original_media_id: 1, original_in: 0, original_out: 5, weather: 'none', amount: 0.6, energy: 'none', to_dust: 'away-ring', place: [9, 0] } })));
+    await userEvent.click(await screen.findByRole('button', { name: 'Show the new one' }));
+    expect(answers[0].body).toMatchObject({ to_dust: 'away-ring', place: [2, 0] });
+    await act(async () => { answers[0].done(71); });
+    await waitFor(() => expect(clips()[0].media_id).toBe(71));
+    expect(screen.queryByRole('button', { name: 'Show the new one' })).toBeNull();
   });
 });

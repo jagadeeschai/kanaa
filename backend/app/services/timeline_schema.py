@@ -297,7 +297,8 @@ class MagicLink(Strict):
     weather: Literal['none', 'rain', 'snow', 'petals', 'leaves', 'fireflies'] = 'none'
     amount: float = Field(default=0.5, ge=0, le=1)
     energy: Literal['none', 'ribbons-gold', 'ribbons-blue', 'ribbons-rose', 'ribbons-fire', 'energy-gold', 'energy-blue', 'energy-rose', 'energy-fire'] = 'none'
-    to_dust: Literal['none', 'away', 'away-gold', 'form', 'form-gold'] = 'none'
+    to_dust: Literal['none', 'away', 'away-gold', 'away-ring', 'form', 'form-gold', 'form-ring'] = 'none'
+    place: Optional[tuple[int, float]] = None  # What is seen through the ring of a teleport: a photo, or a video and a moment in it.
     # Whom the light and the dust are for: a place on each of them, [seconds into the source, x, y] (people_apart). None: the largest group.
     who: Optional[list[tuple[float, float, float]]] = Field(default=None, max_length=8)
 

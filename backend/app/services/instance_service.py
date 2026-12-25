@@ -506,7 +506,8 @@ def request_portrait(facts: MediaFacts, pick: Optional[Pick], amount: str, label
 
 
 def in_background(facts: MediaFacts, name: str, ready: bool, title: str, work: Callable[[Callable[[int], None], Callable[[], bool]], None], soon: bool = False) -> dict:
-    """Ready, or one background job making it, however often it is asked for. `soon`: somebody is waiting for it."""
+    """Ready, or one background job making it, however often it is asked for. `soon`: somebody is waiting to
+    choose among what it finds, so it waits for nothing else."""
     if ready:
         return {'status': 'ready'}
     key = f'{content_key(facts.path)}:{name}'
@@ -523,5 +524,5 @@ def in_background(facts: MediaFacts, name: str, ready: bool, title: str, work: C
                 _active.pop(key, None)
             return {'progress': 100}
 
-        job_id = enqueue_render('cutout', title, run, priority=FOREGROUND_PRIORITY if soon else BACKGROUND_PRIORITY, total=100, reserve=lambda identifier: _active.__setitem__(key, identifier))
+        job_id = enqueue_render('who_is_in' if soon else 'cutout', title, run, priority=FOREGROUND_PRIORITY if soon else BACKGROUND_PRIORITY, total=100, reserve=lambda identifier: _active.__setitem__(key, identifier))
     return {'status': 'preparing', 'job_id': job_id, 'progress': 0}

@@ -41,3 +41,9 @@ test('light for one person stays for them where that moment of their video is, a
   const plan = looksForEvery({ ...timeline, layers: [{ ...timeline.layers[0], items }] }, magic, [], 4);
   assert.deepEqual(plan.map((each) => each.looks[0].who), [[[1.2, 0.4, 0.5]], undefined, undefined]);
 });
+
+test('each ring of a teleport shows the scene beside its own clip', () => {
+  const items = [{ ...base, id: 'a', start: 0, out: 3 }, { ...base, id: 'b', start: 3, media_id: 5, out: 3 }, { ...base, id: 'c', start: 6, media_id: 6, out: 3 }];
+  const plan = looksForEvery({ ...timeline, layers: [{ ...timeline.layers[0], items }] }, [{ kind: 'magic', weather: 'none', amount: 0.6, energy: 'none', to_dust: 'away-ring', place: [77, 1] }], []);
+  assert.deepEqual(plan.map((each) => each.looks[0].place), [[5, 0], [6, 0], undefined]);
+});

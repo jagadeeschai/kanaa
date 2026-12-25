@@ -8,6 +8,7 @@ import { LoaderCircle } from 'lucide-react';
 import { cancelRenderJob, getPhoto, requestJson, waitForJob } from '../api/client';
 import { t } from '../i18n';
 import { findClip } from '../timeline/model';
+import { ringed } from '../timeline/video-magic';
 import { looksOf, makeLooks, originalPart, setLooks, withoutLook, type Look, type LookKind, type Part } from '../timeline/stack';
 import { EditorContext, type EditorStore } from './state/EditorContext';
 
@@ -36,9 +37,10 @@ export type Current = () => EditorStore;
 
 /** Gives the clip exactly these looks (in their order), made one after another; progress 0..100 over them all. They land on
  *  the video as it is by then. `wanted`: false once something newer was asked for, so these are left out. */
-export async function restyle(current: Current, clipId: string, looks: Look[], onProgress: (value: number) => void, group?: string, wanted: () => boolean = () => true): Promise<void> {
+export async function restyle(current: Current, clipId: string, asked: Look[], onProgress: (value: number) => void, group?: string, wanted: () => boolean = () => true): Promise<void> {
   const clip = findClip(current().timeline!, clipId);
   if (!clip) return;
+  const looks = ringed(current().timeline!, clip, asked);
   const part = originalPart(clip);
   const made = await makeLooks(part, looks, (look, source, step) => makeLook(look, source, part, (value) => onProgress(((step + value / 100) / looks.length) * 100), wanted));
   const video = made && await getPhoto(made.media), store = current(), now = store.timeline && findClip(store.timeline, clipId);

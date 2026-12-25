@@ -22,7 +22,7 @@ import MetalPerformanceShaders
 
 func fail(_ words: String) -> Never { FileHandle.standardError.write((words + "\n").data(using: .utf8)!); exit(2) }
 let arguments = CommandLine.arguments, filming = arguments.count > 4 && arguments[3] == "video"
-guard arguments.count == 4 || arguments.count == 7 || (filming && [11, 17].contains(arguments.count)), let width = Int(arguments[1]), let height = Int(arguments[2]) else { fail("usage: living_render WIDTH HEIGHT FOLDER [WIDTH HEIGHT FOLDER]") }
+guard arguments.count == 4 || arguments.count == 7 || (filming && [11, 17, 20].contains(arguments.count)), let width = Int(arguments[1]), let height = Int(arguments[2]) else { fail("usage: living_render WIDTH HEIGHT FOLDER [WIDTH HEIGHT FOLDER]") }
 let folder = URL(fileURLWithPath: arguments[3])
 
 let source = """
@@ -60,6 +60,22 @@ struct Film {
     float catching;       // 1: a grain keeps the place and colour it came loose with (blowing away); 0: it heads for where they are now.
     float painted;        // How much of the plate is seen where they were, 0..1.
     float4 a, b, c;       // This frame's pixel to the plate's (a homography's rows).
+};
+// Teleport (teleport.py): a ring of sparks standing in space beside somebody, passing over them. `on` 0: there is none.
+struct Ring {
+    float2 at;            // Its middle, in pixels.
+    float high;           // Half its height.
+    float slim;           // Half its width, in half its height: it is turned to the camera.
+    float on;             // 0: no ring now; else 1 and how much is left of the light round them, 0..1.
+    float open;           // How much of it is open onto the other place, 0..1.
+    float drawn;          // How much of the circle the first spark has drawn, 0..1.
+    float side;           // 1: its near half is the right one; -1: the left one.
+    float past;           // 0: they are here, whole; 1: only on its far side; 2: only through it.
+    float power;          // How bright, 0..1.
+    float floor;          // Where the ground they stand on is; far below the frame when it is not seen.
+    float born;           // Seconds since its first spark.
+    packed_float3 air;    // The other place's light.
+    float seen;           // 1: there is a picture of the other place.
 };
 // Flying on into the next picture (fly_through.py). `on` 0: an ordinary frame.
 struct Flight {
@@ -386,6 +402,107 @@ static float2 burning(float2 q, float away, constant Frame &c) {
     float core = exp(-away / 3.2) * (0.35 + 0.9 * tongue) + pow(line, 22.0) * exp(-away / 26.0) * 0.9;
     return float2(core, halo);
 }
+// ---- The ring of a teleport. A place on it is told as (u, v): 1 from its middle is the circle; u > 0 is its near half.
+constant float DEEP = 0.30;  // How strongly the near half is larger than the far one.
+static float2 onRing(float2 p, constant Ring &r) {
+    float2 d = (p - r.at) * float2(r.side, 1.0) / r.high;
+    float bends = d.x * DEEP * sqrt(1.0 - r.slim * r.slim) / r.slim;  // Far out on its far side there is no such place; it only has to go on smoothly.
+    float u = d.x / r.slim / (bends > -0.4 ? 1.0 + bends : 0.6 * exp((bends + 0.4) / 0.6)), k = DEEP * sqrt(1.0 - r.slim * r.slim);
+    return float2(u, d.y * (1.0 - u * k));
+}
+/** Where a place on the ring, and `out` from it, is seen; z > 0 is nearer than its middle. All in half heights of it. */
+static float3 offRing(float2 uv, float away, float slim, float side) {
+    float turned = sqrt(1.0 - slim * slim), x = uv.x * slim + away * turned, z = uv.x * turned - away * slim, s = 1.0 / max(0.25, 1.0 - DEEP * z);
+    return float3(x * side * s, uv.y * s, z);
+}
+static float2 spun(float2 v, float by) { float c = cos(by), s = sin(by); return float2(v.x * c - v.y * s, v.x * s + v.y * c); }
+constant float3 FIRE = float3(1.0, 0.54, 0.14);
+/** The light at a strength of 0 to about 2: a deep ember, its own colour, then nearly white at its heart. As portal.glsl. */
+static float3 ember(float e) {
+    float3 c = FIRE * FIRE * sqrt(FIRE) * smoothstep(0.0, 0.45, e);
+    c = mix(c, FIRE * sqrt(FIRE) * 1.7, smoothstep(0.30, 0.95, e));
+    return mix(c, mix(FIRE, float3(1.0), 0.45) * 2.5, smoothstep(0.95, 1.9, e));
+}
+struct Flung { float4 place [[position]]; float2 p; float4 line [[flat]]; float wide [[flat]]; float bright [[flat]]; float z [[flat]]; };
+/** One spark's streak: shed where the ring was when it was born, then on its own way through the air, down to the ground and up again. */
+vertex Flung flungPoint(uint id [[vertex_id]], uint one [[instance_id]], constant float *records [[buffer(0)]], constant float4 &now [[buffer(1)]], constant float2 &size [[buffer(2)]]) {
+    Flung out; out.place = float4(-9.0, -9.0, 0.0, 1.0); out.p = 0.0; out.line = 0.0; out.wide = 1.0; out.bright = 0.0; out.z = 0.0;
+    uint index = uint(now.x); float fps = now.y, unit = max(size.x, size.y) / 1920.0;
+    constant Ring &is = *(constant Ring *)(records + index * 64 + 48);
+    float3 own = hash3(float2(float(one), 3.7)), time = 0.0;
+    float life = 0.30 + 0.62 * own.x * own.x, turn = floor(is.born / life - own.y), born = (turn + own.y) * life, age = is.born - born;
+    if (born < 0.0 || age * fps > now.x) return out;
+    uint then = uint(clamp(now.x - age * fps + 0.5, 0.0, now.x));
+    constant Ring &r = *(constant Ring *)(records + then * 64 + 48);
+    float large = clamp(r.high / (450.0 * unit), 0.35, 1.0);  // A small ring sheds fewer, and finer ones.
+    if (r.on < 0.5 || r.power < 0.05 || float(one) > 3000.0 * large) return out;
+    float2 carried = float2(records[index * 64 + 30], records[index * 64 + 31]) - float2(records[then * 64 + 30], records[then * 64 + 31]);
+    float3 luck = hash3(float2(float(one) * 1.7 + 5.0, turn * 13.0 + 1.0)), more = hash3(float2(float(one) * 0.9 + 77.0, turn * 7.0 + 3.0));
+    float at = 6.2831853 * (r.drawn < 0.995 ? r.drawn - 0.10 * luck.x * luck.x : luck.x) - 1.5707963;
+    float2 away = float2(cos(at), sin(at)), along = float2(-away.y, away.x);
+    // Off along the circle, a little outward and to either side; slowed by the air, drawn down.
+    float quick = 1.1 + 2.9 * luck.y * luck.y, aside = -0.10 + 1.0 * more.x * more.x, off = (more.y - 0.5) * 1.1;
+    float ground = (r.floor - r.at.y) / r.high;
+    float3 seen[2];
+    for (int k = 0; k < 2; k++) {
+        float a = k == 0 ? max(0.0, age - 0.030) : age, e = (1.0 - exp(-2.6 * a)) / 2.6;
+        float2 uv = away * (1.0 + aside * e) + along * quick * e + float2(0.0, 1.15 * a * a);
+        if (uv.y > ground) uv.y = ground - 0.30 * min(uv.y - ground, 0.5);  // Up again from the ground.
+        seen[k] = offRing(uv, off * e, r.slim, r.side);
+    }
+    float2 from = r.at + carried + seen[0].xy * r.high, to = r.at + carried + seen[1].xy * r.high, way = to - from;
+    float left = 1.0 - age / life, reach = length(way);
+    out.z = seen[1].z; out.wide = max(0.75, unit * mix(0.5, 1.0, large) * (0.9 + 1.7 * more.z * more.z * more.z) * (1.0 + 0.5 * out.z));
+    out.bright = pow(left, 1.25) * (0.55 + 1.0 * luck.z) * (0.7 + 0.6 * hash(float2(float(one), floor(is.born * 24.0)))) * r.power;
+    out.line = float4(from, to);
+    way = reach > 1e-3 ? way / reach : float2(1.0, 0.0);
+    float room = 5.0 * out.wide; float2 corner = float2(id & 1, id >> 1);
+    out.p = mix(from - way * room, to + way * room, corner.x) + float2(-way.y, way.x) * room * (2.0 * corner.y - 1.0);
+    out.place = float4(out.p.x / size.x * 2.0 - 1.0, 1.0 - out.p.y / size.y * 2.0, 0.0, 1.0);
+    return out;
+}
+fragment float4 flungDrawn(Flung in [[stage_in]]) {
+    float2 way = in.line.zw - in.line.xy;
+    float share = clamp(dot(in.p - in.line.xy, way) / max(dot(way, way), 1e-4), 0.0, 1.0), off = length(in.p - in.line.xy - way * share) / in.wide;
+    float e = 1.5 * in.bright * (0.30 + 0.70 * share) * (exp(-off * off) + 0.14 * exp(-off * 0.9)), front = smoothstep(-0.05, 0.05, in.z);
+    return float4(e * front, 0.0, e * (1.0 - front), 0.0);
+}
+/** The fire of the ring itself: strands flung round it and outward, `off` pixels outside the circle. As portal.glsl's. */
+static float fireOf(float2 uv, float off, constant Ring &r) {
+    float far = max(length(uv), 1e-3), now = r.born; float2 away = uv / far;
+    float thick = 0.034 * r.high * (1.0 + 0.30 * uv.x / far), y = clamp(off / thick, -40.0, 40.0);
+    float2 one = spun(away, -5.2 * now - 0.05 * y), other = spun(away, -3.1 * now - 0.11 * y);
+    float strands = smoothstep(0.36, 0.66, 0.6 * cloud(one * (5.6 + 2.1 * y) + float2(3.0, 0.7 * now)) + 0.4 * cloud(other * (9.0 + 3.7 * y) + 11.0));
+    float wisps = smoothstep(0.42, 0.78, cloud(other * (3.3 + 0.55 * y) + 21.0));
+    float fire = exp(-y * y * 0.8) * (0.20 + 1.6 * strands) + (0.25 + 0.75 * strands) * wisps * (y > 0.0 ? 1.4 * exp(-0.45 * y) : 0.8 * exp(1.1 * y));
+    float halo = 0.30 * exp(-abs(y) / 4.0) + 0.10 * exp(-abs(y) / 13.0);
+    // While it is being drawn: only as far as the point that draws it, which is the brightest.
+    float share = fract((atan2(uv.y, uv.x) + 1.5707963) / 6.2831853), back = r.drawn - share, drawing = 1.0 - smoothstep(0.92, 1.0, r.drawn);
+    float past = 6.2831853 * min(max(-back, 0.0), 1.0 - share), missing = (back > 0.0 ? 0.0 : past) * r.high / thick;
+    fire *= mix(1.0, exp(-missing * missing * 0.8) * smoothstep(0.0, 0.05, r.drawn), drawing) * (1.0 + 1.5 * drawing * exp(-max(back, 0.0) / 0.04));
+    halo *= mix(1.0, exp(-missing / 7.0) * smoothstep(0.0, 0.2, r.drawn), drawing);
+    return (fire + halo) * r.power;
+}
+/** The way into a cut-out from its edge; nothing well inside it or outside. Its last pixels still have something of what was behind it. */
+static float2 inward(texture2d<float> cut, float2 p, float by) {
+    float2 way = float2(cut.sample(smooth, p + float2(by, 0.0)).a - cut.sample(smooth, p - float2(by, 0.0)).a, cut.sample(smooth, p + float2(0.0, by)).a - cut.sample(smooth, p - float2(0.0, by)).a);
+    float much = length(way);
+    return much > 0.05 ? way / much * min(1.0, 3.0 * much) : float2(0.0);
+}
+/** What is seen through it: the other place, a window that is always there while the ring passes before it; or only light. */
+static float3 beyond(texture2d<float> place, float2 p, float2 size, float r1, constant Ring &r) {
+    float3 colour; float rim = exp(-max(0.0, r.open - r1) / 0.10);
+    if (r.seen > 0.5) {
+        float2 there = float2(place.get_width(), place.get_height()); float fit = min(there.x / size.x, there.y / size.y) * 0.94;
+        float2 q = ((p - 0.5 * size) - 0.10 * (r.at - 0.5 * size)) * fit * (1.0 - 0.10 * rim) + 0.5 * there;
+        q = there - abs(there - fmod(abs(q), 2.0 * there));
+        colour = place.sample(smooth, q).rgb;
+    } else {
+        float2 on = (p - r.at) / r.high; float drift = cloud(on * 1.1 + float2(0.35 * r.born, -0.7 * r.born));
+        colour = mix(float3(0.93, 0.56, 0.22), float3(1.0, 0.95, 0.84), smoothstep(0.05, 1.0, 0.8 * drift + 0.75 * (1.0 - r1)));
+    }
+    return over_(colour, FIRE * 0.55 * rim);
+}
 // Day to night (day_night_service.py): evening falls over the picture, its sky goes to dusk and then to stars, and lights
 // come on one after another: far off across the land, oil lamps on the ground, or bulbs out of focus behind somebody.
 struct Night { packed_float3 tone; float horizon; packed_float3 moon; float lamps; float spare[8]; };
@@ -492,7 +609,7 @@ kernel void draw(texture2d<float> back [[texture(0)]], texture2d<float> middle [
                  texture2d<float, access::write> out [[texture(6)]], texture2d<float> grains [[texture(7)]],
                  texture2d<float> next [[texture(8)]], texture2d<float> trails [[texture(9)]],
                  texture2d<float> outside [[texture(10)]], texture2d<float> inside [[texture(11)]],
-                 texture2d<float> evenings [[texture(12)]], texture2d<float> farLamps [[texture(13)]], texture2d<float> nearLamps [[texture(14)]], constant Night &night [[buffer(2)]], constant Lamp *lamps [[buffer(3)]], constant Frame &c [[buffer(0)]], constant Flight &fly [[buffer(1)]], constant Film &film [[buffer(4)]], uint2 id [[thread_position_in_grid]]) {
+                 texture2d<float> evenings [[texture(12)]], texture2d<float> farLamps [[texture(13)]], texture2d<float> nearLamps [[texture(14)]], texture2d<float> flung [[texture(15)]], texture2d<float> place [[texture(16)]], constant Ring &ring [[buffer(5)]], constant Night &night [[buffer(2)]], constant Lamp *lamps [[buffer(3)]], constant Frame &c [[buffer(0)]], constant Flight &fly [[buffer(1)]], constant Film &film [[buffer(4)]], uint2 id [[thread_position_in_grid]]) {
     float2 p = float2(id) + 0.5, size = float2(out.get_width(), out.get_height());
     float backDepth, middleDepth, frontDepth;
     bool flying = fly.on > 0.5;
@@ -539,7 +656,7 @@ kernel void draw(texture2d<float> back [[texture(0)]], texture2d<float> middle [
         float thick = c.mist * bank * low * (1.0 - smoothstep(0.15, 0.75, backDepth)) * 0.6;
         colour = mix(colour, mix(airy, float3(dot(colour, float3(0.2126, 0.7152, 0.0722))), 0.25), thick);
     }
-    float lit_ = c.energy > 0.5 ? (flying ? fly.people : 1.0) : 0.0;
+    float lit_ = c.energy > 0.5 ? (flying ? fly.people : ring.on > 0.5 ? ring.on - 1.0 : ring.past > 1.5 ? 0.0 : 1.0) : 0.0;
     float3 tint = hued(c.hue);
     float4 trail = c.energy > 0.5 && c.energy < 1.5 ? trails.read(id) * lit_ * (1.0 - smoothstep(0.35, 0.95, c.dusted)) : float4(0.0);  // Nobody left to fly round.
     if (c.energy > 1.5) {
@@ -554,8 +671,39 @@ kernel void draw(texture2d<float> back [[texture(0)]], texture2d<float> middle [
     colour = over_(colour * (1.0 - lampsNear.a), lampsNear.rgb);
     colour *= 1.0 - 0.5 * min(1.0, trail.w);  // The light keeps its own colour over a bright sky or green leaves.
     if (c.energy > 0.5) colour = over_(colour, lights(trail.z, trail.w, tint) * (1.0 - things.a * smoothstep(c.who - 0.05, c.who + 0.08, middleDepth)));
+    float3 before = 0.0;  // What of the ring is nearer than they are.
+    if (ring.on > 0.5) {
+        float2 uv = onRing(f, ring), dx = onRing(f + float2(1.0, 0.0), ring), dy = onRing(f + float2(0.0, 1.0), ring);
+        float r1 = length(uv), slope = max(1e-6, length(float2(length(dx) - r1, length(dy) - r1))), off = (r1 - 1.0) / slope;
+        float edge = 2.2 * unit, nearer = back.sample(smooth, b).a, clear = 1.0 - smoothstep(0.40, 1.0, nearer);  // Somebody else who stands nearer hides it.
+        if (nearer > 0.02 && nearer < 0.999) colour = mix(colour, back.sample(smooth, b + inward(back, b, edge) * 2.0 * edge).rgb, smoothstep(0.02, 0.4, nearer));
+        if (people.a > 0.02) people.rgb = front.sample(smooth, f + inward(front, f, edge) * 2.0 * edge).rgb;
+        float2 round_ = (f - ring.at) / ring.high / float2(ring.slim, 1.0); float outside_ = max(0.0, length(round_) - 1.0) * 0.75 * ring.high;  // About how far from it.
+        float hole = (ring.open > 0.001 ? smoothstep(-1.5, 1.5, (ring.open - r1) / slope) : 0.0) * clear, front = smoothstep(-0.03, 0.03, uv.x);
+        float flicker = 0.85 + 0.30 * noise(float2(9.0 * ring.born, 3.0)), warm = exp(-outside_ / (0.45 * ring.high)) * ring.power * smoothstep(0.0, 0.5, ring.drawn) * flicker;
+        // The ground under it is lit most.
+        float2 pool = (f - float2(ring.at.x, ring.floor)) / ring.high * float2(1.0, 3.6);
+        float ground = exp(-dot(pool, pool) * 1.6) * ring.power * smoothstep(0.1, 0.9, ring.drawn) * flicker;
+        float bright = dot(colour, float3(0.2126, 0.7152, 0.0722));
+        colour = colour * (1.0 - 0.16 * ring.power + 1.15 * (1.0 - 0.6 * bright) * (warm + 0.7 * ground) * FIRE) + (0.06 * warm + 0.07 * ground) * FIRE;
+        colour = mix(colour, beyond(place, f, size, r1, ring), hole);
+        float fire = fireOf(uv, off, ring) * clear * (1.0 - smoothstep(0.45, 0.9, outside_ / ring.high)); float4 sparks = flung.read(id) * clear;
+        float3 behind_ = ember(fire * (1.0 - front)) * min(1.0, 1.4 * fire * (1.0 - front)) + ember(sparks.z) * min(1.0, 2.0 * sparks.z);
+        before = ember(fire * front) * min(1.0, 1.4 * fire * front) + ember(sparks.x) * min(1.0, 2.0 * sparks.x);
+        colour = over_(colour, 1.0 - exp(-1.25 * behind_));
+        // Them: whole, or only as much as it has not passed, and what is seen of the rest through it.
+        float passed = smoothstep(-1.5, 1.5, (f.x - ring.at.x) * ring.side);
+        people.a *= ring.past > 1.5 ? hole : ring.past > 0.5 ? max(hole, 1.0 - passed) : 1.0;
+        people.a = mix(people.a, smoothstep(0.40, 1.0, people.a), hole);  // The edge of a cut-out still has something of what was behind them.
+        float beyond_ = hole * smoothstep(-0.02, 0.16, uv.x) * step(0.5, ring.past);
+        float3 there = people.rgb * (ring.seen > 0.5 ? 0.45 + 0.75 * float3(ring.air) : float3(0.52, 0.42, 0.32));
+        float by = exp(-abs(length(round_) - 1.0) / 0.42) * ring.power * smoothstep(0.0, 0.5, ring.drawn) * flicker;  // They are lit by the fire, not by the hole in it.
+        people.rgb = mix(people.rgb * (1.0 - 0.10 * ring.power + 1.1 * by * FIRE) + 0.025 * by * FIRE, there + 0.5 * people.rgb * by * FIRE, beyond_);
+    }
+    else if (ring.past > 1.5) people.a = 0.0;  // It has not brought them yet, or has taken them.
     colour = mix(colour, people.rgb, people.a);
     if (c.energy > 0.5) colour = over_(colour, lights(trail.x, trail.y, tint));
+    if (ring.on > 0.5) colour = over_(colour, 1.0 - exp(-1.25 * before));
     float shown = 1.0 - (1.0 - scene) * (1.0 - things.a) * (1.0 - people.a);
     if (flying && shown > 0.0 && shown < 1.0) {  // What is left of this scene alone, so nothing it has let go of shows round its edges.
         float3 left = ground * scene;
@@ -638,7 +786,7 @@ kernel void footage(texture2d<float> frame [[texture(0)]], texture2d<float> mask
         }
     }
     bool chosen = c.dusted > 0.0 || film.painted > 0.0 || c.energy > 0.5;
-    back.write(float4(scene, 0.0), id);
+    back.write(float4(scene, chosen ? everyone * (1.0 - them) : 0.0), id);  // Alpha: who else is there.
     front.write(float4(colour, chosen ? them : everyone), id);
     backNear.write(float4(nears.sample(smooth, share * float2(nears.get_width(), nears.get_height())).r), id);
     frontNear.write(float4(c.who), id);
@@ -650,7 +798,7 @@ kernel void given(texture2d<float> sum [[texture(0)]], texture2d<float, access::
 """
 
 guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { fail("No GPU found.") }
-let pipeline: MTLComputePipelineState, gatherPipeline: MTLComputePipelineState, givenPipeline: MTLComputePipelineState, grainPipeline: MTLRenderPipelineState, ribbonPipeline: MTLRenderPipelineState, sparkPipeline: MTLRenderPipelineState, lampPipeline: MTLRenderPipelineState
+let pipeline: MTLComputePipelineState, gatherPipeline: MTLComputePipelineState, givenPipeline: MTLComputePipelineState, grainPipeline: MTLRenderPipelineState, ribbonPipeline: MTLRenderPipelineState, sparkPipeline: MTLRenderPipelineState, lampPipeline: MTLRenderPipelineState, flungPipeline: MTLRenderPipelineState
 let footagePipeline: MTLComputePipelineState, markedPipeline: MTLComputePipelineState, keepPipeline: MTLComputePipelineState, keptPipeline: MTLRenderPipelineState
 do {
     let library = try device.makeLibrary(source: source, options: nil)
@@ -680,6 +828,7 @@ do {
     }
     ribbonPipeline = try added("ribbonPoint", "ribbonDrawn", .triangle)
     sparkPipeline = try added("sparkPoint", "sparkDrawn", .point)
+    flungPipeline = try added("flungPoint", "flungDrawn", .triangle)
     points.vertexFunction = library.makeFunction(name: "lampPoint"); points.fragmentFunction = library.makeFunction(name: "lampDrawn")
     lampPipeline = try device.makeRenderPipelineState(descriptor: points)
 }
@@ -743,7 +892,8 @@ func measure(_ picture: Picture, _ box: [Float], _ buffer: MTLCommandBuffer) {
     picture.edges.inside = away { $0 <= 127 }
 }
 /// One frame of a picture, `v` its Frame and `flight` its Flight, over `next` when it is flying.
-func draw(_ picture: Picture, _ v: [Float], _ flight: [Float], over next: MTLTexture, _ buffer: MTLCommandBuffer, film: [Float] = [Float](repeating: 0, count: 16), kept: MTLBuffer? = nil) {
+func draw(_ picture: Picture, _ v: [Float], _ flight: [Float], over next: MTLTexture, _ buffer: MTLCommandBuffer, film: [Float] = [Float](repeating: 0, count: 16), kept: MTLBuffer? = nil,
+          ring: [Float] = [Float](repeating: 0, count: 16), flung: MTLTexture? = nil, place: MTLTexture? = nil) {
     if v[20] > 0 {  // Someone is turning to dust: the loose grains first, the picture under them after.
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = picture.grains
@@ -800,8 +950,8 @@ func draw(_ picture: Picture, _ v: [Float], _ flight: [Float], over next: MTLTex
         }
     }
     if v[26] > 1.5 && picture.edges.outside == nil { measure(picture, Array(v[22..<26]), buffer) }
-    compute(pipeline, picture.layers + [picture.out, picture.grains, next, picture.trails, picture.edges.outside ?? nothing, picture.edges.inside ?? nothing, picture.evening?.sky ?? nothing, picture.evening?.far ?? nothing, picture.evening?.near ?? nothing], picture.width, picture.height, buffer) {
-        $0.setBytes(v, length: 128, index: 0); $0.setBytes(flight, length: 64, index: 1); $0.setBytes(film, length: 64, index: 4)
+    compute(pipeline, picture.layers + [picture.out, picture.grains, next, picture.trails, picture.edges.outside ?? nothing, picture.edges.inside ?? nothing, picture.evening?.sky ?? nothing, picture.evening?.far ?? nothing, picture.evening?.near ?? nothing, flung ?? nothing, place ?? nothing], picture.width, picture.height, buffer) {
+        $0.setBytes(v, length: 128, index: 0); $0.setBytes(flight, length: 64, index: 1); $0.setBytes(film, length: 64, index: 4); $0.setBytes(ring, length: 64, index: 5)
         if let evening = picture.evening { $0.setBuffer(evening.facts, offset: 0, index: 2); $0.setBuffer(evening.lamps, offset: 0, index: 3) } else { $0.setBytes(still, length: 64, index: 2); $0.setBytes(still, length: 64, index: 3) }
     }
 }
@@ -813,26 +963,34 @@ func runVideo() {
     guard let records = try? Data(contentsOf: URL(fileURLWithPath: arguments[4])), let maskPipe = FileHandle(forReadingAtPath: arguments[7]), let nearPipe = FileHandle(forReadingAtPath: arguments[10]) else { fail("A part of the video is missing.") }
     var plate = nothing
     var sheet = nothing, sheetPipe: FileHandle?
-    if arguments.count == 17 {
+    if arguments.count >= 17 {
         guard let pipe = FileHandle(forReadingAtPath: arguments[16]) else { fail("A part of the video is missing.") }
         sheet = texture(.rgba16Float, .shaderRead, .shared, number(14), number(15)); sheetPipe = pipe
         guard let data = try? Data(contentsOf: URL(fileURLWithPath: arguments[13])), data.count == number(11) * number(12) * 4 else { fail("The scene behind them is not whole.") }
         plate = texture(.rgba8Unorm, .shaderRead, .shared, number(11), number(12))
         data.withUnsafeBytes { plate.replace(region: MTLRegionMake2D(0, 0, plate.width, plate.height), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: plate.width * 4) }
     }
+    var place: MTLTexture?, flung: MTLTexture?  // The other place of a teleport, and the sparks of its ring.
+    if arguments.count == 20 {
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: arguments[19])), data.count == number(17) * number(18) * 4 else { fail("The other place is not whole.") }
+        place = texture(.rgba8Unorm, .shaderRead, .shared, number(17), number(18))
+        data.withUnsafeBytes { place!.replace(region: MTLRegionMake2D(0, 0, place!.width, place!.height), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: place!.width * 4) }
+    }
+    guard let table = records.withUnsafeBytes({ device.makeBuffer(bytes: $0.baseAddress!, length: records.count) }) else { fail("The GPU has no room.") }
     let full: MTLTextureUsage = [.shaderRead, .shaderWrite]
     let frame = texture(.bgra8Unorm, .shaderRead), masks = texture(.r8Unorm, .shaderRead, .shared, maskWidth, maskHeight * 3), nears = texture(.r8Unorm, .shaderRead, .shared, nearWidth, nearHeight)
     let back = texture(.rgba8Unorm, full, .private), front = texture(.rgba8Unorm, full, .private), backNear = texture(.r16Float, full, .private), frontNear = texture(.r16Float, full, .private), far = texture(.r32Float, .shaderRead, .shared, 1, 1)
     let grain = max(2.0, 2.3 * Float(max(width, height)) / 1920.0), many = Int((Float(width) / grain).rounded(.up)) * Int((Float(height) / grain).rounded(.up))
     let picture = Picture(width: width, height: height, grainCount: many, layers: [back, nothing, front, backNear, far, frontNear], out: out,
                           grains: texture(.rgba16Float, [.shaderRead, .renderTarget], .private), trails: texture(.rgba16Float, [.shaderRead, .renderTarget], .private), edges: Edges(), evening: nil)
-    let each = 192
+    let each = 256
     var pixels = Data(count: width * height * 4), kept: MTLBuffer?, marks: [MTLTexture] = []
     func filled(_ from: FileHandle, _ t: MTLTexture, _ row: Int) -> Bool {
         guard let data = try? from.read(upToCount: row * t.height), data.count == row * t.height else { return false }
         data.withUnsafeBytes { t.replace(region: MTLRegionMake2D(0, 0, t.width, t.height), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: row) }
         return true
     }
+    let fps: Float = records.count > each ? records.withUnsafeBytes { 1.0 / max(1e-3, $0.loadUnaligned(fromByteOffset: each + 32, as: Float.self) - $0.loadUnaligned(fromByteOffset: 32, as: Float.self)) } : 30.0
     for index in 0..<(records.count / each) {
         let more: Bool = autoreleasepool {
             // The last cut-out stays when there is no newer one, so a frame more or less than were looked at is no trouble.
@@ -841,10 +999,10 @@ func runVideo() {
             if let pipe = sheetPipe { _ = filled(pipe, sheet, sheet.width * 8) }
             var numbers = [Float](repeating: 0, count: each / 4)
             _ = numbers.withUnsafeMutableBytes { records.copyBytes(to: $0, from: (index * each)..<((index + 1) * each)) }
-            let v = Array(numbers[0..<32]), film = Array(numbers[32..<48])
+            let v = Array(numbers[0..<32]), film = Array(numbers[32..<48]), ring = Array(numbers[48..<64])
             guard let buffer = queue.makeCommandBuffer() else { fail("The GPU stopped.") }
             compute(footagePipeline, [frame, masks, nears, plate, back, front, backNear, frontNear, sheet], width, height, buffer) { $0.setBytes(v, length: 128, index: 0); $0.setBytes(film, length: 64, index: 4) }
-            if v[20] > 0 || film[3] > 0 {
+            if v[20] > 0 {
                 if kept == nil { kept = device.makeBuffer(length: many * 32, options: .storageModePrivate) }
                 guard let kept = kept, let encoder = buffer.makeComputeCommandEncoder() else { fail("The GPU stopped.") }
                 encoder.setComputePipelineState(keepPipeline); encoder.setTexture(front, index: 0); encoder.setBytes(v, length: 128, index: 0); encoder.setBuffer(kept, offset: 0, index: 1); encoder.setBytes(film, length: 64, index: 4)
@@ -862,7 +1020,19 @@ func runVideo() {
                 distance.encode(commandBuffer: buffer, sourceTexture: marks[0], destinationTexture: picture.edges.outside!)
                 distance.encode(commandBuffer: buffer, sourceTexture: marks[1], destinationTexture: picture.edges.inside!)
             }
-            draw(picture, v, still, over: nothing, buffer, film: film, kept: kept)
+            if ring[4] > 0.5 {
+                if flung == nil { flung = texture(.rgba16Float, [.shaderRead, .renderTarget], .private) }
+                let pass = MTLRenderPassDescriptor()
+                pass.colorAttachments[0].texture = flung!; pass.colorAttachments[0].loadAction = .clear; pass.colorAttachments[0].storeAction = .store
+                pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+                guard let drawing = buffer.makeRenderCommandEncoder(descriptor: pass) else { fail("The GPU stopped.") }
+                drawing.setRenderPipelineState(flungPipeline)
+                drawing.setVertexBuffer(table, offset: 0, index: 0); drawing.setVertexBytes([Float(index), fps, 0, 0], length: 16, index: 1)
+                drawing.setVertexBytes([Float(width), Float(height)], length: 8, index: 2)
+                drawing.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: 3000)  // FLUNG.
+                drawing.endEncoding()
+            }
+            draw(picture, v, still, over: nothing, buffer, film: film, kept: kept, ring: ring, flung: flung, place: place)
             buffer.commit(); buffer.waitUntilCompleted()
             if buffer.error != nil { fail("The GPU stopped: \(buffer.error!)") }
             pixels.withUnsafeMutableBytes { out.getBytes($0.baseAddress!, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0) }
