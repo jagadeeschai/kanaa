@@ -868,7 +868,9 @@ def build_server(api: KanaaApi) -> MCPServer:
         "saturation", "temperature", ...} (a grade, as set_adjust)}. Transition
         kinds: crossfade, cross-blur, dip, flash, wipe, slide, whip, zoom, cross-zoom, circle-open, circle-close, spin-in,
         spin-out, doorway, mosaic, puzzle-left, puzzle-right, ripple, swap, cube, page-curl-left, page-curl-right, shatter (the
-        picture breaks like glass; give it 1.2-1.5 s). Returns
+        picture breaks like glass; give it 1.2-1.5 s), portal (a ring of sparks opens onto the next clip and the camera flies
+        through it; 1.6-2 s, with "direction" left or right to open it to a side and "color" for its light, fire if none).
+        Returns
         the clips added, with ids and start times."""
         before = timeline_of(project_id)
         after = copy.deepcopy(before)
@@ -904,13 +906,14 @@ def build_server(api: KanaaApi) -> MCPServer:
                  'transition_in': clip.get('transition_in')} for clip in made]
 
     @server.tool(annotations=CHANGES)
-    def set_transition(project_id: int, clip_id: str, kind: str | None, duration: float = 0.6, direction: Literal['left', 'right', 'up', 'down'] | None = None, split_panels: Literal[2,3,4] = 2, split_direction: Literal['horizontal','vertical','diagonal'] = 'horizontal', split_style: Literal['clean','gap','shadow'] = 'clean') -> dict:
+    def set_transition(project_id: int, clip_id: str, kind: str | None, duration: float = 0.6, direction: Literal['left', 'right', 'up', 'down'] | None = None, split_panels: Literal[2,3,4] = 2, split_direction: Literal['horizontal','vertical','diagonal'] = 'horizontal', split_style: Literal['clean','gap','shadow'] = 'clean', color: str | None = None) -> dict:
         """The transition into a main-track clip from the one before it (kinds as in add_clips), or none (kind null).
-        direction is for wipe and slide. Split accepts split_panels (2–4), split_direction and split_style."""
+        direction is for wipe, slide and portal (left or right: the side it opens on; none is the middle). color (#rrggbb) is
+        what a dip or flash passes through, or a portal's light. Split accepts split_panels (2–4), split_direction and split_style."""
         before = timeline_of(project_id)
         after = copy.deepcopy(before)
         _, clip = find(after, clip_id)
-        clip['transition_in'] = None if kind is None else {'kind': kind, 'duration': duration, **({'direction': direction} if direction and direction != 'left' else {})}
+        clip['transition_in'] = None if kind is None else {'kind': kind, 'duration': duration, **({'direction': direction} if direction and (direction != 'left' or kind == 'portal') else {}), **({'color': color} if color else {})}
         if kind == 'split':clip['transition_in'].update(split_panels=split_panels,split_direction=split_direction,split_style=split_style)
         save(project_id, before, after, f'Transition into {clip_id}: {kind or "none"}')
         return {'id': clip_id, 'transition_in': clip['transition_in']}

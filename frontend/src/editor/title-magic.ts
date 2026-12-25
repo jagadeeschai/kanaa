@@ -3,6 +3,7 @@ import type { Preset } from '../timeline/animation';
 import type { Format, TextItem, Timeline } from '../timeline/model';
 import type { TitleLook } from '../timeline/templates';
 import { writingKey } from './light-writing';
+import { buildProgram, lookSource } from './look-shader';
 import look from './title-magic.glsl?raw';
 
 /**
@@ -24,15 +25,7 @@ export function magicMoment(item: Pick<TextItem, 'length' | 'exit'>, made: Magic
 
 const asked = (item: TextItem, format: Format) => requestJson<Magic>('/api/text-magic', { method: 'POST', body: JSON.stringify({ text: item, format }) });
 
-const BEFORE = `#version 300 es
-precision highp float; precision highp int; precision highp sampler2D;
-#define TEX sampler2D
-#define OUT(T) out T
-#define SPOT(uv) (uv)
-#define SEE(from, uv) texture(from, uv)
-vec4 WORDS(sampler2D from, vec2 uv){ vec4 c = texture(from, uv); return vec4(c.rgb * c.a, c.a); }
-uniform vec4 settings[6]; uniform sampler2D rows, words, field, air, near, wide;
-${look}
+const BEFORE = `${lookSource(look, 'uniform vec4 settings[6]; uniform sampler2D rows, words, field, air, near, wide;')}
 #define SETTINGS allOf(settings[0], settings[1], settings[2], settings[3], settings[4], settings[5])
 vec4 row(int one, int part){ return texelFetch(rows, ivec2(part, one), 0); }
 `;
@@ -210,14 +203,7 @@ export class TitleMagic {
   }
 
   private program(point: string, fragment: string): Program {
-    const { gl } = this, program = gl.createProgram()!;
-    for (const [type, source] of [[gl.VERTEX_SHADER, point], [gl.FRAGMENT_SHADER, fragment]] as const) {
-      const shader = gl.createShader(type)!;
-      gl.shaderSource(shader, source); gl.compileShader(shader); gl.attachShader(program, shader);
-      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(shader));
-    }
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) console.error(gl.getProgramInfoLog(program));
+    const { gl } = this, program = buildProgram(gl, point, fragment);
     gl.useProgram(program);
     for (const [n, name] of PICTURES.entries()) gl.uniform1i(gl.getUniformLocation(program, name), UNIT + n);
     return { program, settings: gl.getUniformLocation(program, 'settings') };

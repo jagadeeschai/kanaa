@@ -1172,7 +1172,7 @@ const followPanel = followTarget && <InspectorBindingsProvider name="follow" bin
       const longest = Math.min(2, clipLength(before), clipLength(after));
       return <TransitionPopover splitDialog={cutOpen.split} onSplit={(value) => set(value)} key={after.id} transition={transition} anchor={cutOpen.anchor} longest={longest} locked={Boolean(mainLayer(timeline).locked)}
         before={picture(before, before.reverse ? before.in : before.out - 0.05)} after={picture(after, after.reverse ? after.out - 0.05 : after.in)}
-        onPick={(kind) => { setTransitionPick(kind); set({ kind, duration: transition?.duration ?? Math.min(transitionSeconds(kind), longest), direction: transition?.direction ?? null }); }}
+        onPick={(kind) => { setTransitionPick(kind); set({ kind, duration: transition && transition.duration !== transitionSeconds(transition.kind) ? transition.duration : Math.min(transitionSeconds(kind), longest), direction: transition?.direction ?? null }); }}
         onLength={(duration, group) => transition && set({ ...transition, duration: Math.min(duration, longest) }, group ?? 'transition-length')}
         onDirection={(direction) => transition && set({ ...transition, direction: direction === 'left' ? null : direction })} onColour={(color) => transition && set({ ...transition, color })}
         onRemove={() => { set(null); setCutOpen(null); }}

@@ -196,11 +196,11 @@ export function startMoving(timeline: Timeline, id: string, picture: number, mad
 
 // ---- How it arrives --------------------------------------------------------
 
-export type Arrival = 'straight' | 'melt' | 'blur' | 'black' | 'light' | 'glass';
+export type Arrival = 'straight' | 'melt' | 'blur' | 'black' | 'light' | 'glass' | 'portal';
 export const ARRIVALS: { id: Arrival; label: string; kind: TransitionKind | null; seconds: number }[] = [
   { id: 'straight', label: 'Straight', kind: null, seconds: 0 }, { id: 'melt', label: 'Melt', kind: 'crossfade', seconds: 0.8 }, { id: 'blur', label: 'Soft blur', kind: 'cross-blur', seconds: 0.7 },
   { id: 'black', label: 'Through black', kind: 'dip', seconds: 1 }, { id: 'light', label: 'Sweep of light', kind: 'light-wipe', seconds: 0.8 },
-  { id: 'glass', label: 'Breaking glass', kind: 'shatter', seconds: 1.4 },
+  { id: 'glass', label: 'Breaking glass', kind: 'shatter', seconds: 1.4 }, { id: 'portal', label: 'Ring of fire', kind: 'portal', seconds: 1.8 },
 ];
 export const arrivalOf = (clip: Clip): Arrival | null => ARRIVALS.find((item) => item.kind === (clip.transition_in?.kind ?? null))?.id ?? null;
 /** The first picture starts the video: nothing goes before it to arrive from. */

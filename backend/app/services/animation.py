@@ -28,7 +28,8 @@ TRICK_COPIES = 4
 TRICK_MARGIN = 1.25  # How far beyond the letters, in letter heights, the tricks may reach.
 LINE_DRAW, RISE_FROM = .45, .35
 XFADE_NAMES = {'crossfade': 'fade', 'wipe': 'wipeleft', 'slide': 'slideleft', 'zoom': 'zoomin', 'flash': 'fadewhite', 'dip': 'fadeblack', 'whip': 'slideleft',
-               'circle-open': 'circleopen', 'circle-close': 'circleclose', 'cross-blur': 'fade'}
+               'circle-open': 'circleopen', 'circle-close': 'circleclose', 'cross-blur': 'fade',
+               'portal': 'circleopen'}  # Without the GPU a portal is only the circle.
 CROSS_BLUR = 0.025  # Peak blur of a cross blur, as a share of the frame height, halfway through. Matches animation.ts.
 
 

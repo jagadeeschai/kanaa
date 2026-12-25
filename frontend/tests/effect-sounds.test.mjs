@@ -20,6 +20,8 @@ const cue = (timeline, kind) => soundCues(timeline, length).find((one) => one.ki
 test('each effect has its sound, landing when it lands', () => {
   const glass = cue(video([clip('a', 0, 8, 1), clip('b', 8, 8, 2, {}, { transition_in: { kind: 'shatter', duration: 1.4 } })]), 'glass');
   near(glass.start + glass.lands, 8 - 0.7 + 0.28 + 0.05);  // Cracks for a fifth of it, then breaks.
+  const portal = cue(video([clip('a', 0, 8, 1), clip('b', 8, 8, 2, {}, { transition_in: { kind: 'portal', duration: 1.8 } })]), 'portal');
+  near(portal.start, 8 - 0.9); near(portal.start + portal.lands, 8 - 0.9 + 0.74 * 1.8);  // From its first spark, through as the camera is.
   const fly = { next: {}, length: 9.2, at: 8.6, begin: 0.6, lasts: 2, speed: 1, place: [1, 0, 0], view: [0, 0, 1, 1] };
   const flight = cue(video([clip('a', 0, 8, 1, { fly }), clip('b', 8, 8, 2)]), 'flight');
   near(flight.start + flight.lands, 7.3);  // Two thirds into the last two seconds.

@@ -35,7 +35,7 @@ BLENDS = ('normal', 'screen', 'add', 'multiply', 'overlay', 'darken', 'lighten')
 TRANSITIONS = {'crossfade', 'cross-blur', 'dip', 'flash', 'light-wipe', 'split', 'split-screen', 'whip', 'cross-zoom',
                # Moving pixels (gpu_transitions.py): pieces laid by movedTransition, or zoom, circles and ripple per pixel.
                'wipe', 'slide', 'zoom', 'circle-open', 'circle-close', 'spin-in', 'spin-out', 'doorway', 'puzzle-left', 'puzzle-right',
-               'mosaic', 'ripple', 'cube', 'swap', 'page-curl-left', 'page-curl-right', 'shatter'}
+               'mosaic', 'ripple', 'cube', 'swap', 'page-curl-left', 'page-curl-right', 'shatter', 'portal'}
 PREPARED_EFFECTS = ('reverse', 'cutout', 'focus_pull', 'shape')  # Drawn by the engine from prepared copies and masks (_prepared_source).
 
 

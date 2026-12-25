@@ -9,6 +9,7 @@ import { keyChroma, keyKind, toHex } from '../timeline/chroma';
 import { valueAt } from '../timeline/evaluate';
 import { shutterTaps } from '../timeline/shutter';
 import { LightWriter } from './light-writing';
+import { PortalDrawer, portalSettings } from './portal';
 import { TitleMagic } from './title-magic';
 import { is3d as isTitle3d } from '../timeline/title3d';
 import { AudioMixer } from './audio';
@@ -713,6 +714,7 @@ export class PlaybackEngine {
   private titleUniforms: Record<string, WebGLUniformLocation | null> = {};
   private light: LightWriter;
   private magic: TitleMagic;
+  private portal: PortalDrawer | null = null;
   private timeline: Timeline | null = null;
   private sources: (mediaId: number, clip?: Clip) => PlaybackSource | undefined = () => undefined;
   private time = 0;
@@ -1225,8 +1227,8 @@ export class PlaybackEngine {
     gl.uniform1i(u.kind, 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    gl.uniform1i(u.kind, MOVING_KINDS.indexOf(kind) + 1);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    if (kind === 'portal') (this.portal ??= new PortalDrawer(gl)).draw(portalSettings(after.transition_in!, this.timeline!.format, p, canvas.width), [a0, a1], [b0, b1], canvas);
+    else { gl.uniform1i(u.kind, MOVING_KINDS.indexOf(kind) + 1); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
     if (kind === 'shatter') this.drawShards(mesh(this.timeline!.format.width, this.timeline!.format.height), p, { unit: 3, onWhite: 4 }, { box: [0.5, 0.5, 1, 1], turn: 0, opacity: 1 });
     gl.useProgram(this.main);
   }

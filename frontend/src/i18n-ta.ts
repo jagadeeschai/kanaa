@@ -345,6 +345,7 @@ export const TAMIL: Record<string, string> = {
   'Clean up green edges': 'பச்சை விளிம்பைச் சுத்தமாக்கு', 'Edge softness': 'விளிம்பு மென்மை', 'Colour range': 'நிற வரம்பு', 'See-through': 'ஒளிபுகும்',
   'Blur or remove what\'s behind people, and choose who stays sharp.': 'மனிதர்களுக்குப் பின்னால் மங்கலாக்கு அல்லது நீக்கு; யார் தெளிவாக இருக்க வேண்டும் எனத் தேர்.',
   'Blur strength': 'மங்கல் அளவு', 'Pull focus': 'குவியம் மாற்று', 'Focus speed': 'குவிய வேகம்', 'Sharp at': 'தெளிவு இங்கே', 'People': 'மனிதர்கள்', 'Objects': 'பொருட்கள்', 'An object': 'ஒரு பொருள்',
+  'Portal': 'மாய வாசல்', 'Its light': 'அதன் ஒளி', 'Opens': 'திறக்கும் இடம்',
   'Split screen': 'பிளவுத் திரை', 'Side by side': 'அருகருகே', 'Top and bottom': 'மேலும் கீழும்', 'Four corners': 'நான்கு மூலைகள்', 'Overlap': 'மேற்பொருந்து',
   'Darken': 'இருளாக்கு', 'Lighten': 'ஒளியூட்டு', 'Multiply': 'பெருக்கு', 'Screen': 'திரை', 'Overlay': 'மேலடுக்கு',
   // Animation and transitions

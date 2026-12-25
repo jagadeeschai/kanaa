@@ -3,9 +3,9 @@ export type Preset = 'fade' | 'dust' | 'shatter' | 'light-write' | 'molten-gold'
   | 'ink-reveal' | 'smoke-reveal' | 'ember-reveal' | 'reveal' | 'soft-edge' | 'line' | 'chromatic' | 'prism' | 'echo' | 'pop-letters' | 'gravity' | 'split' | 'expand' | 'blur-sideways' | 'fly-through' | 'rapid-zoom' | 'fly-reveal' | 'fly-through-3d' | 'word-rise' | 'word-pop' | 'word-fade' | 'write-on';
 export type Animation = { preset: Preset; duration: number };
 export type TransitionKind = 'crossfade' | 'wipe' | 'slide' | 'zoom' | 'flash' | 'dip' | 'whip' | 'circle-open' | 'circle-close' | 'cross-blur'
-  | 'spin-in' | 'spin-out' | 'doorway' | 'puzzle-left' | 'puzzle-right' | 'mosaic' | 'ripple' | 'cross-zoom' | 'cube' | 'swap' | 'page-curl-left' | 'page-curl-right' | 'light-wipe' | 'split' | 'split-screen' | 'shatter';
+  | 'spin-in' | 'spin-out' | 'doorway' | 'puzzle-left' | 'puzzle-right' | 'mosaic' | 'ripple' | 'cross-zoom' | 'cube' | 'swap' | 'page-curl-left' | 'page-curl-right' | 'light-wipe' | 'split' | 'split-screen' | 'shatter' | 'portal';
 /** Transitions that move pixels (moving_transitions.py), drawn in the preview by TRANSITION_FRAGMENT, by these numbers. */
-export const MOVING_KINDS: TransitionKind[] = ['spin-in', 'spin-out', 'doorway', 'puzzle-left', 'puzzle-right', 'mosaic', 'ripple', 'cross-zoom', 'cube', 'swap', 'page-curl-left', 'page-curl-right', 'light-wipe', 'split', 'split-screen', 'shatter'];
+export const MOVING_KINDS: TransitionKind[] = ['spin-in', 'spin-out', 'doorway', 'puzzle-left', 'puzzle-right', 'mosaic', 'ripple', 'cross-zoom', 'cube', 'swap', 'page-curl-left', 'page-curl-right', 'light-wipe', 'split', 'split-screen', 'shatter', 'portal'];
 /** Their constants: the same as moving_transitions.py. */
 export const MOVING = { spinTurns: 1, doorBack: 0.75, puzzleCols: 4, puzzleRows: 3, puzzleStagger: 0.5, mosaicCols: 8, mosaicRows: 5, mosaicStagger: 0.6, mosaicStep: 7,
   rippleAmp: 0.012, rippleWaves: 12, rippleSpeed: 18, zoomReach: 1.8, zoomBlur: 0.25, zoomTaps: 5,

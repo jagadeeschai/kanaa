@@ -1,16 +1,19 @@
 import SplitTransitionDialog from './SplitTransitionDialog';
+import { PortalOptions } from './PortalOptions';
 import { SplitOptions } from './SplitOptions';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Play, Shuffle, Trash2, X } from 'lucide-react';
 import { ValueSlider } from './controls';
 import { TRANSITION_GROUPS, TRANSITION_ICONS, transitionLabel, transitionShortLabel } from './transition-catalog';
 import type { Transition, TransitionDirection, TransitionKind } from '../timeline/animation';
+import { transitionSeconds } from '../timeline/transitions';
 
 /** A picture for one side of the cut: a filmstrip sprite and which tile to show, or nothing yet. */
 export type CutPicture = { image: string; tiles: number; tile: number } | null;
 
 type Props = {
   splitDialog?: boolean;
+  /** The transition with a setting of its own changed: a split's panels, a portal's light. */
   onSplit?: (next: Transition) => void;
   /** The transition at this cut, or null for a plain cut. */
   transition: Transition | null;
@@ -91,7 +94,8 @@ function TransitionPopoverBody({ transition, anchor: start, before, after, longe
     </div>
     {transition && <div className="tp-settings">
       {transition.kind==='split' && onSplit && <SplitOptions value={transition} disabled={locked} onChange={onSplit}/>}
-      <ValueSlider label="Length" value={transition.duration} min={0.2} max={Math.max(0.2, Math.min(2, longest))} step={0.05} defaultValue={Math.min(0.6, longest)} unit="s" decimals={2}
+      {kind === 'portal' && onSplit && <PortalOptions value={transition} disabled={locked} onChange={onSplit}/>}
+      <ValueSlider label="Length" value={transition.duration} min={0.2} max={Math.max(0.2, Math.min(2, longest))} step={0.05} defaultValue={Math.min(transitionSeconds(transition.kind), longest)} unit="s" decimals={2}
         onGestureStart={onGestureStart} onChange={onLength}/>
       <div className="tp-quick" role="group" aria-label="Quick lengths">{QUICK_LENGTHS.filter((seconds) => seconds <= longest + 1e-6).map((seconds) =>
         <button key={seconds} className={Math.abs(transition.duration - seconds) < 0.01 ? 'on' : ''} disabled={locked} onClick={() => { onGestureStart(); onLength(seconds); }}>{seconds} s</button>)}</div>

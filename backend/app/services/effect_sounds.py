@@ -164,6 +164,30 @@ def rush(opens: float = 1.75, after: float = 1.3) -> np.ndarray:
     return finish(hall(out, 1.1, .3, luck, 4000), .85)
 
 
+def portal(seconds: float = 2.6, lands: float = 1.33) -> np.ndarray:
+    """Sparks draw a circle in the air, once round your head and spitting, it opens with a breath, burns, and the camera goes
+    through it at `lands` (0.74 of the way, as portal.glsl)."""
+    luck = np.random.default_rng(116)
+    total, whole = max(seconds, lands + .6), lands / .74
+    drawn, opens = .25 * whole, .22 * whole
+    t = np.arange(_count(total)) / RATE
+    burns = lambda at: _smooth(0, .05, at) * (1 - _smooth(lands - .05, lands + .35, at))
+    flutter, spits = wander(total, 26, luck), wander(total, 55, luck)
+    fizz = air(total, lambda hz, at: burns(at) * (.45 + .9 * np.exp(-((at - .6 * drawn) / (.7 * drawn)) ** 2)) * (.35 + .65 * spits(at) ** 2) * (band(hz, 5200, .9) + .35 * band(hz, 2100, .8)), luck, wide=.4)
+    turn = 2 * np.pi * np.where(t < drawn, _smooth(0, drawn, t), 1 + 1.6 * (t - drawn)) - np.pi / 2
+    round_ = .75 * np.cos(turn) * (1 - .5 * _smooth(drawn, whole, t))
+    out = .85 * fizz * np.stack([1 - .8 * np.maximum(round_, 0), 1 + .8 * np.minimum(round_, 0)], axis=1)
+    for at in np.sort(luck.uniform(.02, lands, int(26 * lands))):  # Single sparks, cracking.
+        _add(out, air(.03, lambda hz, s: np.exp(-s / .004) * band(hz, luck.uniform(2600, 7500), .9), luck, wide=.9) * 1.7 * luck.random() ** 2, at)
+    out += 1.0 * air(total, lambda hz, at: burns(at) * _smooth(.5 * opens, 1.5 * opens, at) * (.5 + .5 * flutter(at)) * band(hz, 190, 1.0), luck, wide=.7)  # It burns.
+    s = np.maximum(t - opens, 0)
+    breath = np.sin(2 * np.pi * np.cumsum(52 + 60 * _smooth(0, .3, s)) / RATE) * np.exp(-s / .26) * np.minimum(1, s / .04)
+    out += (.55 * breath)[:, None]
+    through = rush(lands, max(.5, total - lands))
+    _add(out, 2.4 * through[:len(out)], 0)
+    return finish(hall(out, 1.0, .28, luck, 5000), .85)
+
+
 def _shard(luck, small: float) -> np.ndarray:
     """One piece of glass knocked: a few ringing tones that belong to no scale."""
     base = 1700 * 2 ** (2.1 * small + luck.uniform(-.25, .25))
@@ -413,7 +437,7 @@ KINDS = {
     'ribbons': lambda seconds, lands: ribbons(seconds), 'energy': lambda seconds, lands: energy(seconds), 'rain': lambda seconds, lands: rain(seconds),
     'breeze': lambda seconds, lands: breeze(seconds), 'night': lambda seconds, lands: night(seconds),
     'page': lambda seconds, lands: page(seconds), 'shut': shut,
-    'pour': lambda seconds, lands: pour(seconds), 'thunder': thunder, 'petals': lambda seconds, lands: petals(seconds),
+    'pour': lambda seconds, lands: pour(seconds), 'thunder': thunder, 'petals': lambda seconds, lands: petals(seconds), 'portal': portal,
 }
 _one = threading.Lock()  # Two pages asking for the same sound: it is made once.
 

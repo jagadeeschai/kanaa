@@ -340,8 +340,18 @@ struct Shatter: Decodable {
     let title: Bool
     let frames: [[Double]]
 }
+/// A portal of sparks (gpu_transitions.plan): the file that says how it looks, how long it takes, which side it opens on
+/// (-1, 0, 1), its light's colour and how many sparks.
+struct Portal: Decodable {
+    let shader: String
+    let seconds: Double
+    let side: Double
+    let color: [Double]
+    let sparks: Int
+}
 struct Transition: Decodable {
     let shatter: Shatter?
+    let portal: Portal?
     let slide: [Double]?  // Whip: xfade's progress each frame (1 shows the clip before); the old clip pushed out left.
     let zoom: [[Double]]?  // Cross zoom: each frame the old clip's size, the new one's, and the streaks (moving_transitions).
     let screen: [ScreenParts]?
@@ -2034,9 +2044,9 @@ func writtenInLight(_ picture: CIImage, _ table: LightTable, _ t: Double) -> CII
     }
 }
 
-// Liquid gold, lightning and flowers (title_magic.py). How they look is in frontend/src/editor/title-magic.glsl, shared with
-// the preview; these lines before and after it make it Metal.
-let magicBefore = """
+// Looks written once for the preview and for here, in frontend/src/editor/*.glsl: these lines and look-helpers.glsl before
+// one make it Metal.
+let lookBefore = """
 #include <metal_stdlib>
 using namespace metal;
 #define vec2 float2
@@ -2050,6 +2060,14 @@ constexpr sampler magicSampler(filter::linear, address::clamp_to_edge);
 #define SEE(from, uv) from.sample(magicSampler, uv)
 #define WORDS(from, uv) from.sample(magicSampler, uv)
 """
+/// The look in a file, ready to be compiled with what comes `after` it.
+func lookLibrary(_ path: String, _ after: String) -> MTLLibrary {
+    let helpers = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("look-helpers.glsl").path
+    guard let shared = try? String(contentsOfFile: helpers, encoding: .utf8), let look = try? String(contentsOfFile: path, encoding: .utf8) else { fail("Could not read \(path)") }
+    do { return try device.makeLibrary(source: [lookBefore, shared, look, after].joined(separator: "\n"), options: nil) } catch { fail("Could not build \(path): \(error)") }
+}
+
+// Liquid gold, lightning and flowers (title_magic.py): title-magic.glsl.
 let magicAfter = """
 struct Laid { float4 position [[position]]; float2 p; uint row [[flat]]; };
 #define SETTINGS allOf(set[0], set[1], set[2], set[3], set[4], set[5])
@@ -2085,9 +2103,8 @@ struct MagicPipelines { let bits, lit, soft, title: MTLRenderPipelineState }
 var magicPipelines: MagicPipelines?
 func magicMade(_ path: String) -> MagicPipelines {
     if let made = magicPipelines { return made }
-    guard let shared = try? String(contentsOfFile: path, encoding: .utf8) else { fail("Could not read \(path)") }
+    let library = lookLibrary(path, magicAfter)
     do {
-        let library = try device.makeLibrary(source: magicBefore + "\n" + shared + "\n" + magicAfter, options: nil)
         func made(_ vertex: String, _ fragment: String, over: Bool = false) throws -> MTLRenderPipelineState {
             let description = MTLRenderPipelineDescriptor()
             description.vertexFunction = library.makeFunction(name: vertex)
@@ -2164,6 +2181,81 @@ func magicPicture(_ picture: CIImage, _ magic: Magic, _ frame: [Double]) -> CIIm
             near = small; wide = last
         }
         pass(texture, pipelines.title, [source, field, air, near, wide])
+    }
+}
+
+// A portal of sparks between two clips: portal.glsl.
+let portalAfter = """
+struct Laid { float4 position [[position]]; float2 p; float one [[flat]]; };
+#define DOOR doorOf(set[0], set[1], set[2])
+float4 laidAt(float2 p, float2 frame) { return float4(2.0 * p.x / frame.x - 1.0, 2.0 * p.y / frame.y - 1.0, 0.0, 1.0); }  // Core Image keeps the top row last.
+vertex Laid sparkPoint(uint n [[vertex_id]], uint one [[instance_id]], constant float4 *set [[buffer(0)]]) {
+    float3 at = sparkCorner(DOOR, float(one), float2(n % 2, n / 2));
+    Laid out;
+    out.p = at.xy; out.one = float(one);
+    out.position = at.z > 0.5 ? laidAt(at.xy, set[0].xy) : float4(2.0, 2.0, 0.0, 1.0);
+    return out;
+}
+fragment float4 sparkShown(Laid in [[stage_in]], constant float4 *set [[buffer(0)]]) { return sparkDrawn(DOOR, in.one, in.p); }
+vertex Laid doorPoint(uint n [[vertex_id]], constant float4 *set [[buffer(0)]]) {
+    Laid out;
+    out.p = float2(n % 2, n / 2) * set[0].xy; out.position = laidAt(out.p, set[0].xy); out.one = 0.0;
+    return out;
+}
+fragment float4 doorShown(Laid in [[stage_in]], constant float4 *set [[buffer(0)]], texture2d<float> before [[texture(0)]], texture2d<float> after [[texture(1)]], texture2d<float> air [[texture(2)]]) {
+    return portal(DOOR, in.p, before, after, air);
+}
+"""
+struct PortalPipelines { let sparks, whole: MTLRenderPipelineState }
+var portalPipelines: PortalPipelines?
+func portalMade(_ path: String) -> PortalPipelines {
+    if let made = portalPipelines { return made }
+    let library = lookLibrary(path, portalAfter)
+    func made(_ vertex: String, _ fragment: String, adds: Bool) -> MTLRenderPipelineState {
+        let description = MTLRenderPipelineDescriptor()
+        description.vertexFunction = library.makeFunction(name: vertex)
+        description.fragmentFunction = library.makeFunction(name: fragment)
+        description.colorAttachments[0].pixelFormat = .rgba16Float
+        if adds {
+            description.colorAttachments[0].isBlendingEnabled = true
+            description.colorAttachments[0].destinationRGBBlendFactor = .one; description.colorAttachments[0].destinationAlphaBlendFactor = .one
+        }
+        do { return try device.makeRenderPipelineState(descriptor: description) } catch { fail("Could not build the portal shaders: \(error)") }
+    }
+    let all = PortalPipelines(sparks: made("sparkPoint", "sparkShown", adds: true), whole: made("doorPoint", "doorShown", adds: false))
+    portalPipelines = all
+    return all
+}
+
+/// The frame `q` of the way from the clip before to the clip after, through a portal.
+func portalPicture(_ before: CIImage, _ after: CIImage, _ portal: Portal, _ q: Double) -> CIImage {
+    let pipelines = portalMade(portal.shader)
+    return keptTexture { texture, commands in
+        func canvas() -> MTLTexture {
+            let description = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: W, height: H, mipmapped: false)
+            description.usage = [.shaderRead, .shaderWrite, .renderTarget]
+            description.storageMode = .private
+            guard let made = device.makeTexture(descriptor: description) else { fail("Could not draw the portal on the GPU") }
+            return made
+        }
+        let old = canvas(), next = canvas(), air = canvas()
+        for (picture, target) in [(before, old), (after, next)] {
+            context.render(picture.cropped(to: frameRect), to: target, commandBuffer: commands, bounds: frameRect, colorSpace: CGColorSpaceCreateDeviceRGB())
+        }
+        var set = [Double(W), Double(H), q, portal.seconds, portal.side, 1, 0, 0, portal.color[0], portal.color[1], portal.color[2], 0].map(Float.init)
+        for (target, pipeline, count) in [(air, pipelines.sparks, portal.sparks), (texture, pipelines.whole, 1)] {
+            let description = MTLRenderPassDescriptor()
+            description.colorAttachments[0].texture = target
+            description.colorAttachments[0].loadAction = .clear
+            description.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+            description.colorAttachments[0].storeAction = .store
+            guard let encoder = commands.makeRenderCommandEncoder(descriptor: description) else { fail("Could not draw the portal on the GPU") }
+            encoder.setRenderPipelineState(pipeline)
+            encoder.setVertexBytes(&set, length: set.count * 4, index: 0); encoder.setFragmentBytes(&set, length: set.count * 4, index: 0)
+            if target === texture { for (index, read) in [old, next, air].enumerated() { encoder.setFragmentTexture(read, index: index) } }
+            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: count)
+            encoder.endEncoding()
+        }
     }
 }
 
@@ -3016,7 +3108,7 @@ func laid(_ shown: CIImage, over frame: CIImage, _ item: Item) -> CIImage {
 // and moving_transitions' ripple per pixel; everything else (wipes, slides, spins, doors, puzzle, mosaic, cube, swap,
 // page turns) laid from pieces of the two clips. Pixels are counted from the top left as ffmpeg counts them.
 let movedKinds: Set<String> = ["wipe", "slide", "zoom", "circle-open", "circle-close", "spin-in", "spin-out", "doorway", "puzzle-left",
-                               "puzzle-right", "mosaic", "ripple", "cube", "swap", "page-curl-left", "page-curl-right", "shatter"]
+                               "puzzle-right", "mosaic", "ripple", "cube", "swap", "page-curl-left", "page-curl-right", "shatter", "portal"]
 let xfadeZoomKernel = CIKernel(source: """
 kernel vec4 xfadeZoom(sampler a, sampler b, float W, float H, float p) {
     vec2 d = destCoord();
@@ -3073,6 +3165,9 @@ func movedTransition(_ mix: Transition, _ k: Int, _ a: CIImage, _ b: CIImage) ->
         return rippleKernel.apply(extent: frameRect, roiCallback: { _, rect in whole(rect) }, arguments: [
             a.cropped(to: frameRect), b.cropped(to: frameRect), CIVector(x: w, y: h, z: q, w: 0),
             CIVector(x: wave[0], y: wave[1], z: wave[2], w: wave[3]), mix.weights[k][0]])
+    case "portal":
+        guard let portal = mix.portal else { return nil }
+        return portalPicture(a, b, portal, q).cropped(to: frameRect)
     case "shatter":
         guard let glass = mix.shatter, k < glass.frames.count else { return nil }
         let frame = glass.frames[k], size = frame[3], light = frame[4]

@@ -49,5 +49,6 @@ test('cube and swap cards start and end flat on the frame', async () => {
 test('shatter lasts long enough to crack and fall, and most transitions stay quick', () => {
   assert.equal(transitionSeconds('shatter'), 1.4);
   assert.equal(transitionSeconds('split-screen'), 1.2);
+  assert.equal(transitionSeconds('portal'), 1.8, 'a portal is drawn before it is flown through');
   assert.equal(transitionSeconds('wipe'), 0.6);
 });

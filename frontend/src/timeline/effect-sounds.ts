@@ -14,7 +14,7 @@ import { clipLength, isEffectSounds, EFFECT_SOUNDS, mainLayer, textLayers, trans
 import { allLyrics } from './simple-words.ts';
 import { sequenceOf } from './title-sequence.ts';
 
-export type SoundKind = 'titles' | 'flight' | 'glass' | 'gather' | 'shimmer' | 'sand' | 'ribbons' | 'energy' | 'rain' | 'breeze' | 'night' | 'page' | 'shut' | 'pour' | 'thunder' | 'petals';
+export type SoundKind = 'titles' | 'flight' | 'glass' | 'gather' | 'shimmer' | 'sand' | 'ribbons' | 'energy' | 'rain' | 'breeze' | 'night' | 'page' | 'shut' | 'pour' | 'thunder' | 'petals' | 'portal';
 /** What is asked of the backend: `lands` is when, in the sound, its moment comes. */
 export type SoundOrder = { kind: SoundKind; seconds: number; lands: number };
 export type MadeSound = { asset_id: string; duration: number };
@@ -25,6 +25,7 @@ const round = (value: number, places = 3) => Math.round(value * 10 ** places) / 
 const PREFIX = 'fx-';
 const TITLE = 3.4, FLIES_BEFORE = 0.4, PARTS = 0.65;  // title_sequence_service TITLE; how far into a flight the people pass the lens.
 const CRACKS = 0.2;  // As shatter.ts: this share of the time the picture only cracks.
+const THROUGH = 0.74;  // Of a portal, when the camera goes through it: as portal.glsl.
 const DUST_SECONDS = 3.8, DUST_SHARE = 0.65, DUST_REST = 0.9;  // As living_picture_service.py.
 const NIGHT_FALLS = 0.5;  // Of the shot, as in day_night_service.py, by when it is dark enough for crickets.
 const FADE = 1, STEADY_MOST = 120, STEADY_LEAST = 1;
@@ -32,8 +33,8 @@ const STRIKES = 0.66, GOES = 0.22;  // As title_magic.py: how far in the great b
 const LYRICS_APART = 12;  // Seconds between lyrics that sound: one on every line would wear thin.
 const LAYERS = 6;
 // The steady ones come to about -23 dB, some 10 dB under a finished song and 16 while it is sung: heard, never in its way.
-const VOLUME: Record<SoundKind, number> = { titles: 0.9, flight: 0.75, glass: 0.75, gather: 0.55, shimmer: 0.5, sand: 0.9, ribbons: 0.6, energy: 0.42, rain: 0.6, breeze: 0.6, night: 0.8, page: 0.7, shut: 0.75, pour: 0.6, thunder: 0.8, petals: 0.55 };
-export const SOUND_NAMES: Record<SoundKind, string> = { titles: 'Title sequence', flight: 'Flying into the picture', glass: 'Breaking glass', gather: 'Pieces coming together', shimmer: 'Writing in light', sand: 'Turning to dust', ribbons: 'Ribbons of light', energy: 'Energy', rain: 'Rain', breeze: 'Breeze', night: 'Night', page: 'Turning a page', shut: 'Closing the book', pour: 'Pouring gold', thunder: 'Thunder', petals: 'Flowers on the wind' };
+const VOLUME: Record<SoundKind, number> = { titles: 0.9, flight: 0.75, glass: 0.75, gather: 0.55, shimmer: 0.5, sand: 0.9, ribbons: 0.6, energy: 0.42, rain: 0.6, breeze: 0.6, night: 0.8, page: 0.7, shut: 0.75, pour: 0.6, thunder: 0.8, petals: 0.55, portal: 0.7 };
+export const SOUND_NAMES: Record<SoundKind, string> = { titles: 'Title sequence', flight: 'Flying into the picture', glass: 'Breaking glass', portal: 'Portal', gather: 'Pieces coming together', shimmer: 'Writing in light', sand: 'Turning to dust', ribbons: 'Ribbons of light', energy: 'Energy', rain: 'Rain', breeze: 'Breeze', night: 'Night', page: 'Turning a page', shut: 'Closing the book', pour: 'Pouring gold', thunder: 'Thunder', petals: 'Flowers on the wind' };
 const AIR: Record<string, SoundKind> = { rain: 'rain', snow: 'breeze', petals: 'breeze', leaves: 'breeze', fireflies: 'night' };
 const isFlower = (preset: string) => preset === 'marigold' || preset === 'roses' || preset === 'jasmine';
 export const orderKey = ({ kind, seconds, lands }: SoundOrder) => `${kind} ${seconds} ${lands}`;
@@ -65,10 +66,9 @@ export function soundCues(timeline: Timeline, madeLength: (mediaId: number) => n
       const lasts = fly.lasts / clip.speed, opens = lasts * PARTS + FLIES_BEFORE;
       add('flight', clip.id, clip.start + (fly.at - clip.in) / clip.speed - lasts * (1 - PARTS), opens + 1.3, opens);
     }
-    if (before && clip.transition_in?.kind === 'shatter') {
-      const half = transitionHalf(before, clip, fps) / fps, breaks = 2 * half * CRACKS + 0.05;
-      if (half) add('glass', clip.id, clip.start - half + breaks, Math.max(2.2, 2 * half + 1), breaks);
-    }
+    const half = before && clip.transition_in ? transitionHalf(before, clip, fps) / fps : 0;
+    if (half && clip.transition_in!.kind === 'shatter') { const breaks = 2 * half * CRACKS + 0.05; add('glass', clip.id, clip.start - half + breaks, Math.max(2.2, 2 * half + 1), breaks); }
+    if (half && clip.transition_in!.kind === 'portal') { const through = 2 * half * THROUGH; add('portal', clip.id, clip.start - half + through, 2 * half + 0.8, through); }
   }
 
   for (const clip of main) {

@@ -31,7 +31,7 @@ def joined(kinds, width=640, height=360):
 class Accepted(unittest.TestCase):
     def test_every_transition_is_drawn_by_the_engine(self):
         facts = lambda _: base.MediaFacts(path=Path('x.png'), media_type='image', width=640, height=360)  # noqa: E731
-        self.assertEqual(gpu_render.unsupported(joined(KINDS), facts), [])
+        self.assertEqual(gpu_render.unsupported(joined([*KINDS, ('portal', None)]), facts), [])  # A portal has no ffmpeg twin: test_portal.
         self.assertEqual(set(gpu_transitions.KINDS) - gpu_render.TRANSITIONS, set())
 
     def test_pieces_land_on_ffmpegs_pixels(self):
