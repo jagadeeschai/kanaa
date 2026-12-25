@@ -40,6 +40,7 @@ struct Item: Decodable {
     let cinemaBars: [Int]?  // An adjustment span's cinema bars: each bar's height in pixels per frame.
     let particles: [[Double]]?  // Per frame [mode, progress]: 1 particle-form, 2 magic, 3 write-on, 4 dust, 5 shatter (particle_frames).
     let light: Light?  // A title written in light (light_writing.plan).
+    let magic: Magic?  // A title of liquid gold, lightning or flowers (title_magic.plan).
     let shatter: Shatter?  // A title breaking like glass (shatter.plan).
     let titleSurface: TitleSurface?
     let colour: Colour?
@@ -314,6 +315,20 @@ struct LightTable: Decodable {
 }
 struct Light: Decodable {
     let tables: [LightTable]
+    let frames: [[Double]]
+}
+/// A title of liquid gold, lightning or flowers (title_magic.plan): the shader file it shares with the preview, files of
+/// floats holding its bits and the field over its letters, and each frame's [which table, seconds on its clock].
+struct MagicTable: Decodable {
+    let bits: String
+    let count: Int
+    let field: String
+    let size: [Int]
+    let set: [Double]
+}
+struct Magic: Decodable {
+    let shader: String
+    let tables: [MagicTable]
     let frames: [[Double]]
 }
 /// Shards of glass (shatter.plan): files of floats holding each shard's corners and every pose, and which are each frame's:
@@ -2019,6 +2034,139 @@ func writtenInLight(_ picture: CIImage, _ table: LightTable, _ t: Double) -> CII
     }
 }
 
+// Liquid gold, lightning and flowers (title_magic.py). How they look is in frontend/src/editor/title-magic.glsl, shared with
+// the preview; these lines before and after it make it Metal.
+let magicBefore = """
+#include <metal_stdlib>
+using namespace metal;
+#define vec2 float2
+#define vec3 float3
+#define vec4 float4
+#define uvec2 uint2
+#define TEX texture2d<float>
+#define OUT(T) thread T &
+#define SPOT(uv) float2((uv).x, 1.0 - (uv).y)
+constexpr sampler magicSampler(filter::linear, address::clamp_to_edge);
+#define SEE(from, uv) from.sample(magicSampler, uv)
+#define WORDS(from, uv) from.sample(magicSampler, uv)
+"""
+let magicAfter = """
+struct Laid { float4 position [[position]]; float2 p; uint row [[flat]]; };
+#define SETTINGS allOf(set[0], set[1], set[2], set[3], set[4], set[5])
+float4 laidAt(float2 p, float2 frame) { return float4(2.0 * p.x / frame.x - 1.0, 2.0 * p.y / frame.y - 1.0, 0.0, 1.0); }  // Core Image keeps the top row last.
+vertex Laid bitPoint(uint n [[vertex_id]], uint one [[instance_id]], constant float4 *rows [[buffer(0)]], constant float4 *set [[buffer(1)]]) {
+    All all = SETTINGS;
+    float3 at = bitAt(all, rows[3 * one], rows[3 * one + 1], rows[3 * one + 2], float2(n % 2, n / 2));
+    Laid out;
+    out.p = at.xy; out.row = one;
+    out.position = at.z > 0.5 ? laidAt(at.xy, all.frame) : float4(2.0, 2.0, 0.0, 1.0);
+    return out;
+}
+fragment float4 bitShown(Laid in [[stage_in]], constant float4 *rows [[buffer(0)]], constant float4 *set [[buffer(1)]], texture2d<float> field [[texture(1)]]) {
+    return bitDrawn(SETTINGS, rows[3 * in.row], rows[3 * in.row + 1], rows[3 * in.row + 2], in.p, field);
+}
+vertex Laid wholeFrame(uint n [[vertex_id]], constant float4 *set [[buffer(1)]]) {
+    Laid out;
+    out.p = float2(n % 2, n / 2) * set[0].xy; out.position = laidAt(out.p, set[0].xy); out.row = 0;
+    return out;
+}
+fragment float4 litShown(Laid in [[stage_in]], constant float4 *set [[buffer(1)]], texture2d<float> words [[texture(0)]], texture2d<float> field [[texture(1)]], texture2d<float> air [[texture(2)]]) {
+    return lit(SETTINGS, in.p, words, field, air);
+}
+fragment float4 softShown(Laid in [[stage_in]], constant float4 *set [[buffer(1)]], texture2d<float> from [[texture(0)]]) {
+    return softened(from, SPOT(in.p / set[0].xy), set[5].zw);
+}
+fragment float4 titleShown(Laid in [[stage_in]], constant float4 *set [[buffer(1)]], texture2d<float> words [[texture(0)]], texture2d<float> field [[texture(1)]],
+                           texture2d<float> air [[texture(2)]], texture2d<float> near [[texture(3)]], texture2d<float> wide [[texture(4)]]) {
+    return finished(SETTINGS, in.p, words, field, air, near, wide);
+}
+"""
+struct MagicPipelines { let bits, lit, soft, title: MTLRenderPipelineState }
+var magicPipelines: MagicPipelines?
+func magicMade(_ path: String) -> MagicPipelines {
+    if let made = magicPipelines { return made }
+    guard let shared = try? String(contentsOfFile: path, encoding: .utf8) else { fail("Could not read \(path)") }
+    do {
+        let library = try device.makeLibrary(source: magicBefore + "\n" + shared + "\n" + magicAfter, options: nil)
+        func made(_ vertex: String, _ fragment: String, over: Bool = false) throws -> MTLRenderPipelineState {
+            let description = MTLRenderPipelineDescriptor()
+            description.vertexFunction = library.makeFunction(name: vertex)
+            description.fragmentFunction = library.makeFunction(name: fragment)
+            description.colorAttachments[0].pixelFormat = .rgba16Float
+            if over {
+                description.colorAttachments[0].isBlendingEnabled = true
+                description.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha; description.colorAttachments[0].destinationAlphaBlendFactor = .oneMinusSourceAlpha
+            }
+            return try device.makeRenderPipelineState(descriptor: description)
+        }
+        let all = MagicPipelines(bits: try made("bitPoint", "bitShown", over: true), lit: try made("wholeFrame", "litShown"), soft: try made("wholeFrame", "softShown"), title: try made("wholeFrame", "titleShown"))
+        magicPipelines = all
+        return all
+    } catch { fail("Could not build the title shaders: \(error)") }
+}
+var magicFields: [String: MTLTexture] = [:]
+func magicField(_ table: MagicTable) -> MTLTexture {
+    if let kept = magicFields[table.field] { return kept }
+    let (width, height) = (table.size[0], table.size[1])
+    let description = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: width, height: height, mipmapped: false)
+    description.usage = .shaderRead
+    guard let data = FileManager.default.contents(atPath: table.field), data.count == width * height * 8, let texture = device.makeTexture(descriptor: description) else { fail("Could not read \(table.field)") }
+    data.withUnsafeBytes { texture.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: width * 8) }
+    if magicFields.count >= 8 { magicFields.removeAll() }
+    magicFields[table.field] = texture
+    return texture
+}
+
+/// `picture`, a title, made of gold, lightning or flowers at one moment.
+func magicPicture(_ picture: CIImage, _ magic: Magic, _ frame: [Double]) -> CIImage {
+    let whole = picture.cropped(to: frameRect), table = magic.tables[Int(frame[0])], pipelines = magicMade(magic.shader), field = magicField(table)
+    let glows = table.set[8] < 1.5, tall = table.set[4]
+    return keptTexture { texture, commands in
+        func canvas(_ share: Int = 1) -> MTLTexture {
+            let description = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: max(1, W / share), height: max(1, H / share), mipmapped: false)
+            description.usage = [.shaderRead, .shaderWrite, .renderTarget]
+            description.storageMode = .private
+            guard let made = device.makeTexture(descriptor: description) else { fail("Could not draw the title on the GPU") }
+            return made
+        }
+        func pass(_ target: MTLTexture, stage: Double = 0, step: (Double, Double) = (0, 0), clear: Bool = true, _ pipeline: MTLRenderPipelineState, _ textures: [MTLTexture], bits: Bool = false) {
+            let description = MTLRenderPassDescriptor()
+            description.colorAttachments[0].texture = target
+            description.colorAttachments[0].loadAction = clear ? .clear : .load
+            description.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+            description.colorAttachments[0].storeAction = .store
+            guard let encoder = commands.makeRenderCommandEncoder(descriptor: description) else { fail("Could not draw the title on the GPU") }
+            var set = table.set.map(Float.init) + [Float(stage), Float(W) / Float(target.width), Float(step.0), Float(step.1)]
+            set[2] = Float(frame[1])
+            encoder.setRenderPipelineState(pipeline)
+            encoder.setVertexBytes(&set, length: set.count * 4, index: 1); encoder.setFragmentBytes(&set, length: set.count * 4, index: 1)
+            for (index, read) in textures.enumerated() { encoder.setFragmentTexture(read, index: index) }
+            if bits {
+                let rows = shatterTable(table.bits)
+                encoder.setVertexBuffer(rows, offset: 0, index: 0); encoder.setFragmentBuffer(rows, offset: 0, index: 0)
+            }
+            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: bits ? max(1, table.count) : 1)
+            encoder.endEncoding()
+        }
+        let source = canvas(), air = canvas()
+        context.render(whole, to: source, commandBuffer: commands, bounds: frameRect, colorSpace: CGColorSpaceCreateDeviceRGB())
+        pass(air, stage: 0, pipelines.bits, [source, field], bits: true)
+        if !glows { pass(air, stage: 1, clear: false, pipelines.bits, [source, field], bits: true) }
+        var near = air, wide = air
+        if glows {
+            let small = canvas(4), other = canvas(4), smaller = canvas(8), last = canvas(8)
+            let close = 0.13 * tall, away = 0.62 * tall
+            pass(small, pipelines.lit, [source, field, air])
+            pass(other, step: (close / Double(W), 0), pipelines.soft, [small])
+            pass(small, step: (0, close / Double(H)), pipelines.soft, [other])
+            pass(smaller, step: (away / Double(W), 0), pipelines.soft, [small])
+            pass(last, step: (0, away / Double(H)), pipelines.soft, [smaller])
+            near = small; wide = last
+        }
+        pass(texture, pipelines.title, [source, field, air, near, wide])
+    }
+}
+
 /// One state's layers (16 numbers each) and segments drawn by the stroke kernel into a frame-sized texture.
 func strokeLayers(_ layers: [Double], _ segments: [Double]) -> CIImage {
     return keptTexture { texture, commands in
@@ -2586,6 +2734,7 @@ func posed(_ index: Int, _ k: Int) -> CIImage? {
     if let light = item.light, k < light.frames.count, light.frames[k].count == 2 {
         shown = writtenInLight(shown, light.tables[Int(light.frames[k][0])], light.frames[k][1])
     }
+    if let magic = item.magic, k < magic.frames.count, magic.frames[k].count == 2 { shown = magicPicture(shown, magic, magic.frames[k]) }
     if let moment = item.particles?[min(k, item.particles!.count-1)], moment[0] > 0, moment[1] < 0.999 {
         let size = CIVector(x: shown.extent.width, y: shown.extent.height)
         if moment[0] == 3 {

@@ -1902,4 +1902,11 @@ export const TAMIL: Record<string, string> = {
   'This storybook is too short or too long for its photos.': 'இத்தனை படங்களுக்கு இந்தப் புத்தகத்தின் நேரம் பொருந்தவில்லை.',
   'Turning a page': 'பக்கம் புரள்வது',
   'Closing the book': 'புத்தகம் மூடுவது',
+  'Liquid gold': 'உருகிய தங்கம்',
+  'Marigolds': 'சாமந்திப் பூக்கள்',
+  'Roses': 'ரோஜாப் பூக்கள்',
+  'Jasmine': 'மல்லிகைப் பூக்கள்',
+  'Pouring gold': 'தங்கம் ஊற்றுவது',
+  'Thunder': 'இடி',
+  'Flowers on the wind': 'காற்றில் பூக்கள்',
 };

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allLyrics, entranceOf, isBehindPerson, LETTERS, lettersOf, placeOf, setBehindPerson, setEntrance, setLetters, setPlace, setSungLight } from '../src/timeline/simple-words.ts';
+import { allLyrics, entranceOf, flowerOf, isBehindPerson, LETTERS, lettersOf, placeOf, setBehindPerson, setEntrance, setLetters, setPlace, setSungLight } from '../src/timeline/simple-words.ts';
 
 const move = (x, y) => ({ x, y, scale: 0.68, opacity: 1, rotation: 0, keyframes: { x: [{ t: 0, v: 0.5 }, { t: 0.534, v: x }], y: [{ t: 0, v: 0.5 }, { t: 0.534, v: y }] } });
 const line = (id, start, length = 4, more = {}) => ({ id, start, length, text: 'வா வா வெண்ணிலவே', style: 'shadow', position: 'bottom', color: '#fff7e8', size: 44, enter: { preset: 'particle-form', duration: 0.5 }, transform: move(0.72, 0.32), own: ['transform'], ...more });
@@ -105,4 +105,13 @@ test('a line written in light gets half its time for the pen, and goes softly', 
   const [short, long] = setEntrance(timeline, ['a', 'b'], 'light').layers[0].items;
   assert.deepEqual([entranceOf(short), short.enter, short.exit.preset], ['light', { preset: 'light-write', duration: 1.5 }, 'fade']);
   assert.equal(long.enter.duration, 2);
+});
+
+test('liquid gold goes softly, and flowers blow away as they came', () => {
+  const gold = get(setEntrance(song(), ids, 'gold'), 'l1'), flowers = get(setEntrance(song(), ids, 'flowers', 'jasmine'), 'l1');
+  assert.deepEqual([entranceOf(gold), gold.enter.preset, gold.exit.preset], ['gold', 'molten-gold', 'fade']);
+  assert.deepEqual([entranceOf(flowers), flowerOf(flowers), flowers.enter.preset, flowers.exit.preset], ['flowers', 'jasmine', 'jasmine', 'jasmine']);
+  assert.equal(flowerOf(gold), null);
+  assert.equal(entranceOf(get(setEntrance(song(), ids, 'lightning'), 'l1')), 'lightning');
+  assert.equal(flowerOf(get(setEntrance(song(), ids, 'flowers'), 'l1')), 'marigold');
 });

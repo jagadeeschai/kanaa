@@ -104,6 +104,13 @@
 @property --dust{syntax:'<percentage>';inherits:false;initial-value:42%}
 .ez-show-rise u{transform:translateY(calc(var(--i)*.38em));opacity:calc(1 - var(--i)*.32)}.ez-show-words u{opacity:calc(1 - var(--i)*.38)}
 .ez-show-glass b{-webkit-mask:repeating-conic-gradient(from 12deg at 50% 60%,#000 0 21deg,#0000 21deg 25deg);mask:repeating-conic-gradient(from 12deg at 50% 60%,#000 0 21deg,#0000 21deg 25deg);transform:rotate(-3deg)}
+.ez-show-gold b{--pour:72%;background:linear-gradient(#fff3b8,#f6c544 45%,#b06a12 60%,#ffd968) 0 100%/100% var(--pour) no-repeat;-webkit-background-clip:text;background-clip:text;color:#0000;text-shadow:none;filter:drop-shadow(0 0 3px #ff8a1ecc)}
+@property --pour{syntax:'<percentage>';inherits:false;initial-value:72%}
+.ez-show-lightning b{color:#eef5ff;text-shadow:0 0 2px #fff,0 0 6px #4a78ff,0 0 14px #3b55ff}
+.ez-show-flowers b{--dust:100%;font-weight:800;background:radial-gradient(circle,#ffd21f 12%,#ff9a00 46%,#c94a00 74%) 0 0/4px 4px;-webkit-background-clip:text;background-clip:text;color:#0000;text-shadow:none;filter:drop-shadow(0 1px 1px #0009);-webkit-mask:linear-gradient(90deg,#000 var(--dust),#0000 calc(var(--dust) + 30%));mask:linear-gradient(90deg,#000 var(--dust),#0000 calc(var(--dust) + 30%))}
+.ez-tile:is(:hover,:focus-visible) .ez-show-gold b{animation:ez-pour 1.3s ease-out both}.ez-tile:is(:hover,:focus-visible) .ez-show-lightning b{animation:ez-struck .9s linear both}.ez-tile:is(:hover,:focus-visible) .ez-show-flowers b{animation:ez-dust 1.3s ease-out both}
+@keyframes ez-pour{from{--pour:0%}to{--pour:100%}}@keyframes ez-struck{0%,24%{opacity:0}26%{opacity:1;color:#fff;text-shadow:0 0 4px #fff,0 0 12px #9db8ff,0 0 26px #5b78ff}}
+.ez-tiles+.ez-seg{margin-top:10px}
 .ez-tile:is(:hover,:focus-visible) :is(.ez-show-softly,.ez-show-mist,.ez-show-far,.ez-show-dust,.ez-show-glass,.ez-show-light) b{animation:.9s ease-out both}.ez-tile:is(:hover,:focus-visible) .ez-show-light b{animation:ez-light 1.3s linear both}
 .ez-tile:is(:hover,:focus-visible) .ez-show-softly b{animation-name:ez-softly}.ez-tile:is(:hover,:focus-visible) .ez-show-mist b{animation-name:ez-mist}.ez-tile:is(:hover,:focus-visible) .ez-show-far b{animation-name:ez-far}.ez-tile:is(:hover,:focus-visible) .ez-show-dust b{animation-name:ez-dust}.ez-tile:is(:hover,:focus-visible) .ez-show-glass b{animation-name:ez-glass}
 .ez-tile:is(:hover,:focus-visible) :is(.ez-show-rise,.ez-show-words) u{animation:.5s ease-out calc(var(--i)*.24s) both}

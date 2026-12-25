@@ -498,7 +498,10 @@ def build_server(api: KanaaApi) -> MCPServer:
         chromatic, prism, echo, pop-letters, gravity, split, expand, blur-sideways, blast, magic-form, magic-vanish, fly-through, rapid-zoom,
         particle-form, dust (letters gather out of gold dust, or blow away as it), shatter (letters break
         like glass, or come together out of the pieces), light-write (a point of light writes each letter along its own
-        strokes, word by word as sung when the title has karaoke times; give it 1.2-2.5 s), rise-behind, push-through, ground-rise. clear=true removes both."""
+        strokes, word by word as sung when the title has karaoke times; give it 1.2-2.5 s), molten-gold (liquid gold is
+        poured into the letters and sets; the title stays gold), lightning (bolts strike the words alight and they stay
+        charged), marigold, roses, jasmine (flowers fly in on the wind and the words stay made of them; as an exit they
+        blow away); give these 1.6-2.6 s and big words, flat titles only, rise-behind, push-through, ground-rise. clear=true removes both."""
         before = timeline_of(project_id)
         after = copy.deepcopy(before)
         _, item = find(after, item_id)

@@ -43,17 +43,24 @@ export function changeWords(timeline: Timeline, ids: string[], changesFor: (text
   }) };
 }
 
-/** `seconds` is the longest the entrance takes; a short line gets a third of its time, or half to be written by hand. */
-export type Entrance = 'softly' | 'rise' | 'words' | 'mist' | 'far' | 'light' | 'dust' | 'glass' | 'at-once';
+/** `seconds` is the longest the entrance takes; a short line gets a third of its time, or half when it is made before our eyes. */
+export type Entrance = 'softly' | 'rise' | 'words' | 'mist' | 'far' | 'light' | 'dust' | 'glass' | 'gold' | 'lightning' | 'flowers' | 'at-once';
+export type Flower = 'marigold' | 'roses' | 'jasmine';
+export const FLOWERS: [Flower, string][] = [['marigold', 'Marigold'], ['roses', 'Rose'], ['jasmine', 'Jasmine']];
 export const ENTRANCES: { id: Entrance; label: string; preset: Preset | null; seconds: number }[] = [
   { id: 'softly', label: 'Softly', preset: 'fade', seconds: 0.6 }, { id: 'rise', label: 'Rise up', preset: 'word-rise', seconds: 0.8 },
   { id: 'words', label: 'Word by word', preset: 'word-fade', seconds: 1 }, { id: 'mist', label: 'Out of the mist', preset: 'blur', seconds: 0.7 },
   { id: 'far', label: 'From far away', preset: 'push-through', seconds: 1 },
   { id: 'light', label: 'Written in light', preset: 'light-write', seconds: 2 },
   { id: 'dust', label: 'Out of gold dust', preset: 'dust', seconds: 1.4 },
-  { id: 'glass', label: 'Broken glass', preset: 'shatter', seconds: 1.2 }, { id: 'at-once', label: 'At once', preset: null, seconds: 0 },
+  { id: 'glass', label: 'Broken glass', preset: 'shatter', seconds: 1.2 },
+  { id: 'gold', label: 'Liquid gold', preset: 'molten-gold', seconds: 2.4 }, { id: 'lightning', label: 'Lightning', preset: 'lightning', seconds: 1.6 },
+  { id: 'flowers', label: 'Flowers', preset: 'marigold', seconds: 2.4 }, { id: 'at-once', label: 'At once', preset: null, seconds: 0 },
 ];
-export const entranceOf = (text: TextItem): Entrance | null => ENTRANCES.find((item) => item.preset === (text.enter?.preset ?? null))?.id ?? null;
+/** Which flowers the words are made of, if they are. */
+export const flowerOf = (text: TextItem): Flower | null => FLOWERS.find(([id]) => id === text.enter?.preset)?.[0] ?? null;
+export const entranceOf = (text: TextItem): Entrance | null => (flowerOf(text) ? 'flowers' : ENTRANCES.find((item) => item.preset === (text.enter?.preset ?? null))?.id ?? null);
+const TAKES_TIME = new Set<Entrance>(['light', 'gold', 'lightning', 'flowers']);  // Half of a short line's time, to be seen happening.
 
 const ARRIVED = 1.5;  // Movement that is over by now was the line's way in.
 /** A line that also travels to its place as it appears rests there from the start, so only the chosen entrance shows. */
@@ -70,11 +77,11 @@ function settled(text: TextItem): Transform {
   return { ...next, keyframes };
 }
 
-export function setEntrance(timeline: Timeline, ids: string[], entrance: Entrance): Timeline {
-  const { preset, seconds } = ENTRANCES.find((item) => item.id === entrance)!;
+export function setEntrance(timeline: Timeline, ids: string[], entrance: Entrance, flower: Flower = 'marigold'): Timeline {
+  const { preset: usual, seconds } = ENTRANCES.find((item) => item.id === entrance)!, preset: Preset | null = entrance === 'flowers' ? flower : usual;
   return changeWords(timeline, ids, (text) => ({
-    enter: preset ? { preset, duration: round(Math.min(seconds, Math.max(0.3, text.length / (entrance === 'light' ? 2 : 3)))) } : null,
-    exit: preset === 'dust' || preset === 'shatter' ? { preset, duration: round(Math.min(1.2, text.length / 3)) } : preset ? { preset: 'fade', duration: round(Math.min(0.5, text.length / 4)) } : null,
+    enter: preset ? { preset, duration: round(Math.min(seconds, Math.max(0.3, text.length / (TAKES_TIME.has(entrance) ? 2 : 3)))) } : null,
+    exit: preset === 'dust' || preset === 'shatter' || preset === flower ? { preset, duration: round(Math.min(1.2, text.length / 3)) } : preset ? { preset: 'fade', duration: round(Math.min(0.5, text.length / 4)) } : null,
     transform: settled(text),
   }));
 }

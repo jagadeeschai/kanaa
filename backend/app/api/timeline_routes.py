@@ -1441,6 +1441,17 @@ def text_light(body: dict):
     return light_writing.for_page(item, fmt)
 
 
+@router.post('/text-magic')
+def text_magic(body: dict):
+    """What happens in a title of liquid gold, lightning or flowers (title_magic.py), for the preview to draw."""
+    from app.services import title_magic
+    try:
+        item, fmt = Text.model_validate(body['text']), Format.model_validate(body['format'])
+    except (KeyError, ValidationError) as exc:
+        raise HTTPException(400, 'This text is not valid.') from exc
+    return title_magic.for_page(item, fmt)
+
+
 def voice_source(media_id: int | None, asset_id: str | None) -> tuple[Path, str]:
     try:
         if asset_id:

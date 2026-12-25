@@ -33,6 +33,12 @@ export const TAMIL_FONTS: FontChoice[] = [
 /** Designed to read well in Tamil and English, on phones. Sizes are at a 720-wide frame and grow with the video. */
 export const TEMPLATES: Template[] = [
   ...CINEMATIC_TEMPLATES,
+  // Made of something (title_magic.py): big, few words, in heavy letters.
+  { id: 'liquid-gold', label: 'Liquid gold', look: { font: 'Copperplate', tamil_font: 'Baloo Thambi 2', text: 'பாடல் பெயர்', style: 'shadow', position: 'center', color: '#ffffff', size: 84, enter: { preset: 'molten-gold', duration: 2.4 }, exit: fade(0.6) } },
+  { id: 'lightning', label: 'Lightning', look: { font: 'Impact', tamil_font: 'Baloo Thambi 2', text: 'மாஸ்', style: 'shadow', position: 'center', color: '#ffffff', size: 96, enter: { preset: 'lightning', duration: 1.6 }, exit: { preset: 'lightning', duration: 1 } } },
+  { id: 'marigolds', label: 'Marigolds', look: { font: 'Futura', tamil_font: 'Baloo Thambi 2', text: 'பொங்கல்', style: 'shadow', position: 'center', color: '#ffffff', size: 92, enter: { preset: 'marigold', duration: 2.4 }, exit: { preset: 'marigold', duration: 1.4 } } },
+  { id: 'roses', label: 'Roses', look: { font: 'Futura', tamil_font: 'Baloo Thambi 2', text: 'Arun & Priya', style: 'shadow', position: 'center', color: '#ffffff', size: 64, enter: { preset: 'roses', duration: 2.4 }, exit: { preset: 'roses', duration: 1.4 } } },
+  { id: 'jasmine', label: 'Jasmine', look: { font: 'Futura', tamil_font: 'Baloo Thambi 2', text: 'திருமணம்', style: 'shadow', position: 'center', color: '#ffffff', size: 88, enter: { preset: 'jasmine', duration: 2.4 }, exit: { preset: 'jasmine', duration: 1.4 } } },
   // A credit as labels show it: the role in Tamil and English above the name, gold title alone, no box behind.
   // Song credits in one title: type the lines in order (title, its English name, then label · ROLE, name, English name,
   // a blank line between credits); each line is styled by what it is.

@@ -26,6 +26,7 @@ import { reframeTransform,type SubjectPoint } from '../timeline/reframe';
 import { splitAtCuts } from '../timeline/scenes';
 import { STORIES,type Story } from '../timeline/stories';
 import { savedStyles,TEMPLATES,type Template } from '../timeline/templates';
+import { titleStill } from './title-magic';
 import { THEMES } from '../timeline/themes';
 import { sceneMatrix,type SceneTrack } from '../timeline/title3d';
 import { blurForFace,unfollow,type TrackPoint } from '../timeline/tracking';
@@ -731,9 +732,8 @@ export default function Editor({ projectId, projectName, photo, onClose, onOpenO
       return;
     }
     if (leftTab !== 'text') return;
-    for (const template of [...TEMPLATES, ...myStyles]) {
-      if (thumbs[template.id]) continue;
-      void fetchTextImage({ ...template.look, id: 'thumb', start: 0, length: 1 }, THUMB_FORMAT).then((url) => setThumbs((current) => ({ ...current, [template.id]: url }))).catch(() => {});
+    for (const template of [...TEMPLATES, ...myStyles]) if (!thumbs[template.id]) {
+      void titleStill(template.look, THUMB_FORMAT).then((url) => setThumbs((current) => ({ ...current, [template.id]: url }))).catch(() => {});
     }
   }, [leftTab, myStyles, thumbs]);
   const libraryLoad = useRef<Promise<LibraryTrack[]> | null>(null);

@@ -57,6 +57,17 @@ test('titles sound every time, lyrics now and then', () => {
   near(cues[3].start + cues[3].lands, 9.23);
 });
 
+test('gold pours, thunder lands with the bolt, and flowers rustle in and out', () => {
+  const as = (preset, enter, exit) => ({ enter: { preset, duration: enter }, exit: { preset, duration: exit } });
+  const cues = soundCues(video([clip('a', 0, 40, 1)], [], [words('g', 1, 5, as('molten-gold', 2.4, 1)), words('b', 8, 5, as('lightning', 2, 1)), words('f', 20, 5, as('roses', 2.4, 1.2))]), length);
+  assert.deepEqual(cues.map((one) => one.id), ['fx-pour-g', 'fx-pour-out-g', 'fx-thunder-b', 'fx-thunder-out-b', 'fx-petals-in-f', 'fx-petals-out-f']);
+  near(cues[2].start + cues[2].lands, 8 + 2 * 0.66);  // As title_magic.py strikes.
+  near(cues[3].start + cues[3].lands, 12.22);
+  near(cues[5].start, 23.8);
+  const sung = soundCues(video([clip('a', 0, 40, 1)], [], [words('s', 3, 4, { enter: { preset: 'lightning', duration: 1.6 }, karaoke: { words: [0.5, 1.5], color: '#fff' } })]), length);
+  near(sung[0].start + sung[0].lands, 3.5);
+});
+
 test('sounds go on their own layers, quieter under the singing, and are never taken for the song', () => {
   const next = sounded(video([clip('a', 0, 30, 1, { weather: 'rain' })], [words('l1', 5, 3), words('l2', 8.5, 2), words('l3', 20, 3)], [words('t', 4, 5, { enter: { preset: 'dust', duration: 2 } })]));
   const layers = next.layers.filter((layer) => layer.id.startsWith('effect-sounds'));

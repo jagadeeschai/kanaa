@@ -14,7 +14,7 @@ import { clipLength, isEffectSounds, EFFECT_SOUNDS, mainLayer, textLayers, trans
 import { allLyrics } from './simple-words.ts';
 import { sequenceOf } from './title-sequence.ts';
 
-export type SoundKind = 'titles' | 'flight' | 'glass' | 'gather' | 'shimmer' | 'sand' | 'ribbons' | 'energy' | 'rain' | 'breeze' | 'night' | 'page' | 'shut';
+export type SoundKind = 'titles' | 'flight' | 'glass' | 'gather' | 'shimmer' | 'sand' | 'ribbons' | 'energy' | 'rain' | 'breeze' | 'night' | 'page' | 'shut' | 'pour' | 'thunder' | 'petals';
 /** What is asked of the backend: `lands` is when, in the sound, its moment comes. */
 export type SoundOrder = { kind: SoundKind; seconds: number; lands: number };
 export type MadeSound = { asset_id: string; duration: number };
@@ -28,12 +28,14 @@ const CRACKS = 0.2;  // As shatter.ts: this share of the time the picture only c
 const DUST_SECONDS = 3.8, DUST_SHARE = 0.65, DUST_REST = 0.9;  // As living_picture_service.py.
 const NIGHT_FALLS = 0.5;  // Of the shot, as in day_night_service.py, by when it is dark enough for crickets.
 const FADE = 1, STEADY_MOST = 120, STEADY_LEAST = 1;
+const STRIKES = 0.66, GOES = 0.22;  // As title_magic.py: how far in the great bolt falls, coming and going.
 const LYRICS_APART = 12;  // Seconds between lyrics that sound: one on every line would wear thin.
 const LAYERS = 6;
 // The steady ones come to about -23 dB, some 10 dB under a finished song and 16 while it is sung: heard, never in its way.
-const VOLUME: Record<SoundKind, number> = { titles: 0.9, flight: 0.75, glass: 0.75, gather: 0.55, shimmer: 0.5, sand: 0.9, ribbons: 0.6, energy: 0.42, rain: 0.6, breeze: 0.6, night: 0.8, page: 0.7, shut: 0.75 };
-export const SOUND_NAMES: Record<SoundKind, string> = { titles: 'Title sequence', flight: 'Flying into the picture', glass: 'Breaking glass', gather: 'Pieces coming together', shimmer: 'Writing in light', sand: 'Turning to dust', ribbons: 'Ribbons of light', energy: 'Energy', rain: 'Rain', breeze: 'Breeze', night: 'Night', page: 'Turning a page', shut: 'Closing the book' };
+const VOLUME: Record<SoundKind, number> = { titles: 0.9, flight: 0.75, glass: 0.75, gather: 0.55, shimmer: 0.5, sand: 0.9, ribbons: 0.6, energy: 0.42, rain: 0.6, breeze: 0.6, night: 0.8, page: 0.7, shut: 0.75, pour: 0.6, thunder: 0.8, petals: 0.55 };
+export const SOUND_NAMES: Record<SoundKind, string> = { titles: 'Title sequence', flight: 'Flying into the picture', glass: 'Breaking glass', gather: 'Pieces coming together', shimmer: 'Writing in light', sand: 'Turning to dust', ribbons: 'Ribbons of light', energy: 'Energy', rain: 'Rain', breeze: 'Breeze', night: 'Night', page: 'Turning a page', shut: 'Closing the book', pour: 'Pouring gold', thunder: 'Thunder', petals: 'Flowers on the wind' };
 const AIR: Record<string, SoundKind> = { rain: 'rain', snow: 'breeze', petals: 'breeze', leaves: 'breeze', fireflies: 'night' };
+const isFlower = (preset: string) => preset === 'marigold' || preset === 'roses' || preset === 'jasmine';
 export const orderKey = ({ kind, seconds, lands }: SoundOrder) => `${kind} ${seconds} ${lands}`;
 
 /** Every effect with a sound, in time order. `madeLength`: how long a clip's own video is, when known. */
@@ -124,6 +126,13 @@ export function soundCues(timeline: Timeline, madeLength: (mediaId: number) => n
       const sung = text.karaoke?.words ?? [];  // The pen keeps time with the singing.
       add('shimmer', text.id, text.start, Math.max(0.6, sung.length > 1 ? Math.min(text.length, sung[sung.length - 1] + 0.4) : enter.duration), 0, small);
     }
+    const sung = text.karaoke?.words ?? [], sungFrom = sung[0] ?? null, sungTo = sung[sung.length - 1] ?? 0;  // A sung line is made as it is sung.
+    if (enter?.preset === 'molten-gold' && rests('pour', text, text.start)) add('pour', text.id, text.start + (sungFrom ?? 0), sungFrom === null ? enter.duration : Math.max(0.6, sungTo - sungFrom + 0.7), 0, small);
+    if (enter?.preset === 'lightning' && rests('thunder', text, text.start)) { const strikes = sungFrom ?? enter.duration * STRIKES, before = sungFrom === null ? strikes : 0.05; add('thunder', text.id, text.start + strikes, before + 3, before, small); }
+    if (enter && isFlower(enter.preset) && rests('petals', text, text.start)) add('petals', `in-${text.id}`, text.start + (sungFrom ?? 0), sungFrom === null ? enter.duration : Math.max(0.6, sungTo - sungFrom + 0.7), 0, small);
+    if (exit?.preset === 'molten-gold' && rests('pour', text, end)) add('pour', `out-${text.id}`, end - exit.duration, exit.duration, 0, 0.7 * small);
+    if (exit?.preset === 'lightning' && rests('thunder', text, end)) add('thunder', `out-${text.id}`, end - exit.duration * (1 - GOES), 0.05 + 2.6, 0.05, 0.8 * small);
+    if (exit && isFlower(exit.preset) && rests('petals', text, end)) add('petals', `out-${text.id}`, end - exit.duration, exit.duration, 0, 0.8 * small);
     if (enter?.preset === 'shatter' && rests('gather', text, text.start)) add('gather', text.id, text.start, Math.max(0.5, enter.duration), 0, small);
     if (enter?.preset === 'dust' && rests('sand', text, text.start)) add('sand', `in-${text.id}`, text.start, enter.duration + 0.5, 0, 0.8 * small);
     if (exit?.preset === 'shatter' && rests('glass', text, end)) { const breaks = exit.duration * CRACKS + 0.03; add('glass', text.id, end - exit.duration + breaks, Math.max(1.8, exit.duration + 0.8), breaks, 0.7 * small); }

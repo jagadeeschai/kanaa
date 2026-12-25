@@ -341,6 +341,69 @@ def shut(seconds: float, lands: float) -> np.ndarray:
     return finish(hall(out, .7, .2, luck, 3000), .6)
 
 
+def pour(seconds: float = 2.4) -> np.ndarray:
+    """Liquid gold poured into letters: a thick stream that gurgles as they fill, hissing where it lands, and at the end
+    the ring of metal that has set."""
+    luck = np.random.default_rng(113)
+    total = seconds + 1.6
+    flows = lambda at: _smooth(0, .18, at) * (1 - _smooth(.8 * seconds, 1.02 * seconds, at))
+    thick, quick = wander(total, 7, luck), wander(total, 19, luck)
+    out = 1.3 * air(total, lambda hz, at: flows(at) * (.45 + .55 * thick(at)) * band(hz, 260 + 240 * quick(at) + 160 * np.clip(at / seconds, 0, 1), .75), luck, wide=.5)
+    out += .16 * air(total, lambda hz, at: np.maximum(flows(at) * (.4 + .6 * quick(at)), .5 * (at > seconds) * np.exp(-(at - seconds) / .35)) * band(hz, 6200, .8), luck, wide=1)
+    at = .05
+    while at < .95 * seconds:  # Bubbles, higher as the letters fill.
+        t = np.arange(_count(.12)) / RATE
+        hz = luck.uniform(190, 520) * (1 + .7 * at / seconds)
+        glug = np.sin(2 * np.pi * np.cumsum(hz * (1 + 1.4 * t / .12)) / RATE) * np.exp(-t / .03) * np.minimum(1, t / .004)
+        _add(out, _pan(glug * luck.uniform(.10, .34), -.6 + 1.2 * at / seconds + luck.uniform(-.2, .2)), at)
+        at += luck.uniform(.03, .09)
+    for n, (hz, much) in enumerate(((523.3, .5), (784, .38), (1046.5, .34), (1568, .2))):
+        _add(out, _pan(much * .55 * ring([(hz, 1, 1.0), (hz * 2.76, .28, .4), (hz * 5.4, .12, .16)], 1.6, .003), (-.4, .3, -.1, .45)[n]), seconds * .98 + .035 * n)
+    return finish(hall(out, 1.4, .35, luck, 6000), .6)
+
+
+def thunder(seconds: float = 4.0, lands: float = 1.05) -> np.ndarray:
+    """Two lesser cracks when there is time for them, the great one at `lands`, and its thunder rolling away."""
+    luck = np.random.default_rng(114)
+    total = max(seconds, lands + 1.5)
+    out = np.zeros((_count(total), 2))
+
+    def crack(at, much, where):
+        snap = air(.5, lambda hz, t: np.exp(-t / .016) * band(hz, 3600, 2.0) + .55 * np.exp(-t / .07) * band(hz, 1300, 1.4), luck, wide=.5)
+        _add(out, snap * 3.2 * much * np.array([1 - .5 * where, 1 + .5 * where]), at)
+        for n in range(int(10 * much)):  # It tears rather than knocks.
+            _add(out, air(.05, lambda hz, t: np.exp(-t / .006) * band(hz, luck.uniform(1800, 6000), 1.0), luck, wide=.8) * 2.0 * much * luck.random(), at + luck.exponential(.06))
+    if lands > .5:
+        crack(lands * .1 / .66, .30, -.6)
+        crack(lands * .36 / .66, .38, .6)
+    crack(lands, 1.0, 0)
+    after = total - lands
+    rolls = wander(after, 6, luck)
+    roll = air(after, lambda hz, at: _smooth(0, .05, at) * np.exp(-at / (.36 * after)) * (.35 + .65 * rolls(at)) * (band(hz, 62, .8) + .6 * band(hz, 150, .9) + .18 * band(hz, 420, .9)), luck, wide=.7)
+    _add(out, 3.6 * roll, lands)
+    t = np.arange(_count(min(1.2, after))) / RATE
+    _add(out, _pan(2.0 * np.sin(2 * np.pi * np.cumsum(36 + 70 * np.exp(-t / .05)) / RATE) * np.exp(-t / .3) * np.minimum(1, t / .002), 0), lands)
+    hum = np.arange(len(out)) / RATE
+    buzz = np.tanh(2.2 * np.sin(2 * np.pi * 100 * hum)) * .06 * _smooth(0, .05, hum) * np.where(hum < lands, .5, np.exp(-np.maximum(0, hum - lands) / .6))
+    out += (buzz * (.6 + .4 * wander(total, 24, luck)(hum)))[:, None]
+    out = np.tanh(3.0 * out / np.abs(out).max())  # Its first crack is a hair's breadth of a spike: loud all through rather than sharp at one point.
+    return finish(hall(out, 1.8, .4, luck, 3200)[:len(out)] * (1 - _smooth(total - .6, total, hum))[:, None], .88)
+
+
+def petals(seconds: float = 2.4) -> np.ndarray:
+    """Flowers blown in on the wind and settling: a soft gust that rises and falls, their rustle, and a few warm bells."""
+    luck = np.random.default_rng(115)
+    total = seconds + 1.0
+    gust = lambda at: np.sin(np.pi * np.clip(at / (1.05 * seconds), 0, 1)) ** 1.3
+    flutter, slow = wander(total, 22, luck), wander(total, 2.5, luck)
+    out = air(total, lambda hz, at: gust(at) * (.6 + .4 * slow(at)) * band(hz, 330 + 520 * gust(at), .9), luck, wide=.9)
+    out += .55 * air(total, lambda hz, at: gust(at) * flutter(at) ** 2 * band(hz, 4700, .7), luck, wide=1)
+    for n, at in enumerate(np.linspace(.35, 1.0, 6) * seconds):
+        hz = 392 * 2 ** ((SCALE[(n * 2) % 5] + 12 * (n // 3)) / 12)
+        _add(out, _pan(.17 * ring([(hz, 1, .7), (hz * 2.0, .3, .35), (hz * 3.01, .10, .18)], 1.0, .008), -.5 + .2 * n), at)
+    return finish(hall(out, 1.5, .5, luck, 6000), .5)
+
+
 VERSION = 1
 LONGEST = 120.0
 # Those that land on a moment are given it; the steady ones only a length, and the timeline fades them in and out.
@@ -350,6 +413,7 @@ KINDS = {
     'ribbons': lambda seconds, lands: ribbons(seconds), 'energy': lambda seconds, lands: energy(seconds), 'rain': lambda seconds, lands: rain(seconds),
     'breeze': lambda seconds, lands: breeze(seconds), 'night': lambda seconds, lands: night(seconds),
     'page': lambda seconds, lands: page(seconds), 'shut': shut,
+    'pour': lambda seconds, lands: pour(seconds), 'thunder': thunder, 'petals': lambda seconds, lands: petals(seconds),
 }
 _one = threading.Lock()  # Two pages asking for the same sound: it is made once.
 

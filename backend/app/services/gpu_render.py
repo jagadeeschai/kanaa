@@ -24,7 +24,7 @@ from app.services.media_probe import MediaFacts
 from app.services.timeline_schema import Timeline, clip_frames, value_at
 
 SOURCE = Path(__file__).resolve().parents[2] / 'native' / 'gpu_render.swift'
-FADES = {'fade', 'slide-up', 'slide-down', 'slide-left', 'slide-right', 'zoom', 'pop', 'blur', 'bounce', 'ground-rise', 'blast', 'magic-form', 'magic-vanish', 'particle-form', 'fly-through', 'rapid-zoom', 'write-on', 'dust', 'shatter', 'light-write'}
+FADES = {'fade', 'slide-up', 'slide-down', 'slide-left', 'slide-right', 'zoom', 'pop', 'blur', 'bounce', 'ground-rise', 'blast', 'magic-form', 'magic-vanish', 'particle-form', 'fly-through', 'rapid-zoom', 'write-on', 'dust', 'shatter', 'light-write', 'molten-gold', 'lightning', 'marigold', 'roses', 'jasmine'}
 DEFAULT_ADJUST = {'rotation': 0, 'flip_horizontal': False, 'flip_vertical': False, 'brightness': 1, 'contrast': 1, 'saturation': 1, 'gamma': 1, 'temperature': 1, 'tint': 1, 'fade': 0}
 # Drawn by the engine: the stylised ones in gpu_fx (stylised in gpu_render.swift), the rest in the clip's own path.
 DRAWN = ('beat_pulse', 'zoom_blur', 'old_film', 'freeze', 'ramp', 'signal_damage', 'lens_surface', 'colour_splash', 'tone_grade', 'mirror',
@@ -411,6 +411,11 @@ def _title(item, fmt, folder: Path, name: str, pin_at=None) -> dict:
         light = light_writing.plan(item, fmt, fps, frames, folder, f'{name}-light')  # Drawn by the engine (lightSource).
         if light:
             found['light'] = light
+    from app.services import title_magic
+    if title_magic.handles(item):
+        magic = title_magic.plan(item, fmt, fps, frames, folder, f'{name}-magic')  # Drawn by the engine (magicPicture).
+        if magic:
+            found['magic'] = magic
     if item.graphic and item.graphic.kind=='source':
         # The source roll rounds its overlay offset. Keep it on those same scanlines rather than
         # interpolating the high-contrast panel between scanlines in Core Image.
