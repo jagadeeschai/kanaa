@@ -1079,11 +1079,15 @@ export function removeBlur(timeline: Timeline, id: string): Timeline {
   return items.length ? withItems(timeline, found.layer, items) : { ...timeline, layers: timeline.layers.filter((layer) => layer.id !== found.layer.id) };
 }
 
+/** The frame a moment falls on. A hair under a half counts as the half, so a sum of seconds lands where the next clip
+ * starts. Matches frame_at in timeline_schema.py. */
+const frameOf = (seconds: number, fps: number) => Math.floor(seconds * fps + 0.5 + 1e-4);
+
 /** A clip's first frame and how many it covers: from its start's frame to its end's, so clips that meet in seconds meet
  * in frames however their lengths round. Matches clip_frames in timeline_schema.py. */
 export function clipFrames(clip: Clip, fps: number): [number, number] {
-  const first = Math.floor(clip.start * fps + 0.5);
-  return [first, Math.max(1, Math.floor((clip.start + clipLength(clip)) * fps + 0.5) - first)];
+  const first = frameOf(clip.start, fps);
+  return [first, Math.max(1, frameOf(clip.start + clipLength(clip), fps) - first)];
 }
 
 /** Half the frames of the transition opening `clip`, or 0. Matches transition_frames in timeline_service.py. */

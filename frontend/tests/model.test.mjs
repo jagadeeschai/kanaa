@@ -184,6 +184,8 @@ test('transitionHalf needs touching clips and fits inside both', () => {
   const c = { ...newClip(facts, 'c'), start: 32.885, in: 0, out: 10.693 };
   const d = { ...newClip(facts, 'd'), start: 43.578, in: 0, out: 10.692, transition_in: { kind: 'cross-blur', duration: 0.8 } };
   assert.equal(transitionHalf(c, d, 30), 12);
+  // 20.825 + 3.025 is a hair under 23.85, halfway between two frames: still one cut, as in the export.
+  assert.equal(transitionHalf({ ...c, start: 20.825, in: 0, out: 3.025 }, { ...d, start: 23.85, in: 0, out: 11.25 }, 30), 12);
 });
 
 const still = () => ({ x: 0.5, y: 0.5, scale: 1, opacity: 1, rotation: 0 });

@@ -1249,8 +1249,10 @@ def with_added_layers(timeline: 'Timeline', drop_prefix: str, added: list) -> 'T
 
 
 def frame_at(seconds: float, fps: int) -> int:
-    """The frame a moment falls on, halves rounded up (as Math.round in the preview, not Python's round to even)."""
-    return math.floor(seconds * fps + 0.5)
+    """The frame a moment falls on, halves rounded up (as Math.round in the preview, not Python's round to even). A
+    moment a hair under a half counts as the half: 20.825 + 3.025 is 23.849999999999998, and a cut at 23.85 (frame 715.5)
+    left one black frame and lost its transition. Matches frameOf in model.ts."""
+    return math.floor(seconds * fps + 0.5 + 1e-4)
 
 
 def clip_frames(clip, fps: int) -> tuple[int, int]:

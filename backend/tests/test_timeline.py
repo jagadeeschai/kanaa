@@ -107,6 +107,11 @@ class FrameRates(Clips):
         self.assertEqual(_halves(clips, 30), [0, 12], 'the GPU engine keeps the transition')
         # Halves round up, as Math.round in the preview: 1.75 s at 30 fps is frame 53, not Python's 52.
         self.assertEqual(clip_frames(clips[0].model_copy(update={'start': 1.75}), 30)[0], 53)
+        # As in தமிழும் நானும்: the sum is a hair under 23.85 s, which is halfway between two frames.
+        before, after = clips[0].model_copy(update={'start': 20.825, 'out': 3.025}), clips[1].model_copy(update={'start': 23.85, 'out': 11.25})
+        self.assertLess(before.start + before.length, 23.85)
+        self.assertEqual(sum(clip_frames(before, 30)), clip_frames(after, 30)[0])
+        self.assertEqual(_halves([before, after], 30), [0, 12])
 
 
 class Join(Clips):
