@@ -19,8 +19,10 @@ import './credits.css';
 
 const KEY = 'kanaa.credits';
 type Saved = { roles: CreditRole[]; rights: string; drawing: boolean };
-const START: CreditRole[] = [{ label: 'Lyrics', name: '' }, { label: 'Music', name: '' }, { label: 'Produced by', name: '' }];
-const ROLES = ['Lyrics', 'Music', 'Singers', 'Produced by', 'Directed by', 'Edited by', 'Starring', 'Thanks to', 'பாடல் வரிகள்', 'இசை', 'பாடியவர்கள்', 'தயாரிப்பு', 'இயக்கம்', 'படத்தொகுப்பு', 'நடிப்பு', 'நன்றி'];
+// Tamil first, then English: one label in both languages, set evenly round its bar (film_lines in timeline_service.py).
+const BOTH = ['பாடல் | Lyrics', 'இசை | Music', 'தயாரிப்பு | Production', 'குரல் | Singers', 'இயக்கம் | Directed by', 'படத்தொகுப்பு | Edited by', 'நடிப்பு | Starring', 'நன்றி | Thanks to'];
+const START: CreditRole[] = BOTH.slice(0, 3).map((label) => ({ label, name: '' }));
+const ROLES = [...BOTH, 'Lyrics', 'Music', 'Singers', 'Produced by', 'Directed by', 'Edited by', 'Starring', 'Thanks to', 'பாடல் வரிகள்', 'இசை', 'பாடியவர்கள்', 'தயாரிப்பு', 'இயக்கம்', 'படத்தொகுப்பு', 'நடிப்பு', 'நன்றி'];
 const CARD_SECONDS = 6;
 const WHY: Record<NoSequence, string> = { title: 'Give the title first.', time: 'A title sequence needs at least 5 seconds before the first words.', layers: 'This video has too many layers for a title sequence.' };
 

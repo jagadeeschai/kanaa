@@ -849,15 +849,30 @@ def film_parts(text: str, layout: str) -> list[tuple[str, str]]:
     return out
 
 
+BOTH_SPACING = 4  # Letter spacing of a label's English beside its Tamil: seven, as English alone has, would dwarf the Tamil.
+
+
 def film_lines(item: Text, title_size: float, line, chosen: dict) -> list[str]:
+    def spaced(words: str, size: float, colour: str, spacing: float) -> str:
+        # The last letter takes no space after it, or a spaced-out line sits off the middle.
+        return line(words[:-1], size, colour, spacing) + line(words[-1], size, colour) if spacing and words.isascii() else line(words, size, colour, spacing)
+
     lines = []
     for part, words in film_parts(item.text, item.layout):
         share, soft, spacing = FILM_LAYOUTS[item.layout][part]
         chosen['family'] = None if part == 'title' else FILM_FAMILY
         colour = item.color if part == 'title' else item.subtitle_color or item.color
         words, size = words.upper() if part == 'label' else words or '\u00a0', title_size * share
-        # The last letter takes no space after it, or a spaced-out line sits off the middle.
-        drawn = line(words[:-1], size, colour, spacing) + line(words[-1], size, colour) if spacing and words.isascii() else line(words, size, colour, spacing)
+        both = [half.strip() for half in words.split('|')]
+        if len(both) == 2 and all(both):
+            # One thing said in two languages ("பாடல் | Lyrics"): a faint bar with the same room on both its sides,
+            # however the spaces round it were typed.
+            apart = item.spacing if part == 'title' else BOTH_SPACING if spacing else 0
+            room = line('\u00a0', size, colour, BOTH_SPACING)
+            drawn = (spaced(both[0], size, colour, apart) + room + r'{\1a&H78&}' + line('|', size, colour) + rf'{{\1a&H{soft:02X}&}}' + room
+                     + spaced(both[1], size, colour, apart))
+        else:
+            drawn = spaced(words, size, colour, spacing)
         lines.append(rf'{{\1a&H{soft:02X}&}}' + drawn)
         chosen['family'] = None
     return lines

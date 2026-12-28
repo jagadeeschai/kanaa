@@ -43,6 +43,27 @@ class Letters(unittest.TestCase):
         self.assertAlmostEqual(latin / tamil, 1.519 * timeline_service.FILM_LATIN / 1.24, places=3)
         self.assertGreater(len(runs), 5)
 
+    def test_a_label_in_two_languages_has_the_same_room_on_both_sides_of_its_bar(self):
+        def gaps(words: str, **more) -> tuple[int, int]:
+            with tempfile.TemporaryDirectory() as folder:
+                target = Path(folder) / 'c.png'
+                timeline_service.render_text_image(title(**{'text': words, 'size': 80, **more}), WIDE, target)
+                alpha = np.asarray(Image.open(target).convert('RGBA'))[..., 3]
+            rows = np.nonzero(alpha.max(axis=1) > 60)[0]
+            split = np.nonzero(np.diff(rows) > 6)[0]
+            line = alpha[rows[0]:(rows[split[0]] if len(split) else rows[-1]) + 1]
+            inked = np.nonzero(line.max(axis=0) > 20)[0]
+            runs = [run for run in np.split(inked, np.nonzero(np.diff(inked) > 1)[0] + 1)]
+            bar = next(n for n, run in enumerate(runs) if len(run) <= 6 and line[:, run].max() < 190)  # The only faint one.
+            return int(runs[bar][0] - runs[bar - 1][-1]), int(runs[bar + 1][0] - runs[bar][-1])
+
+        for words in ('இசை | Music\nகவின்', 'பாடல்|Lyrics\nகவின்', 'தயாரிப்பு    | Production\nகவின்'):
+            left, right = gaps(words)
+            self.assertLessEqual(abs(left - right), 3, words)
+            self.assertGreater(left, 8, words)
+        left, right = gaps('வழங்கும் | PRESENTS', size=40, spacing=4, tamil_font='Pavanam')
+        self.assertLessEqual(abs(left - right), 4, 'a line of its own too')
+
     def test_the_corner_block_stands_beside_a_bar_as_tall_as_itself(self):
         with tempfile.TemporaryDirectory() as folder:
             target = Path(folder) / 'c.png'
@@ -123,6 +144,17 @@ class InAVideo(unittest.TestCase):
         self.assertEqual(items['credit-end-names']['text'].split('\n\n')[:2], ['Song', 'Lyrics\nPoet'])
         self.assertIn('@label', items['credit-end-names']['text'])
         self.assertFalse([name for name in items if 'ticker' in name], 'no line running along the bottom')
+
+    def test_a_tamil_song_says_each_role_in_tamil_first(self):
+        from kanaa_mcp.lyric_builder import build_lyric_video
+        api = Mock()
+        api.get.return_value = {'x': 0.8, 'y': 0.4, 'faces': 1}
+        api.post.return_value = {'id': 42}
+        build_lyric_video(api, Mock(return_value={'width': 640, 'height': 360}), Mock(), Mock(), Mock(), Mock(), Mock(), name='தமிழ்', song_asset_id='a' * 32, song_seconds=60,
+                          cues=[{'text': 'தமிழே', 'start': 14, 'end': 18}], scenes=[{'media_id': 1, 'start': 0}], lyric_motion='plain', lights=False,
+                          shots=False, night_sky=False, lamp_glow=False, living=False, song_by='கவிஞர்', music='Suno', presented_by='Label', house_style=True)
+        items = {item['id']: item for layer in api.put.call_args.args[1]['recipe']['layers'] for item in layer['items']}
+        self.assertEqual(items['credit-open-1']['text'], 'தமிழ்\n\nபாடல் | Lyrics\nகவிஞர்\n\nஇசை | Music\nSuno\n\nதயாரிப்பு | Production\nLabel')
 
 
 if __name__ == '__main__':

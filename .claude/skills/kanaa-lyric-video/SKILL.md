@@ -82,7 +82,7 @@ The owner hand-finished the project named **"AI scene 6 still.mp4"** (the song �
 
 **Credits (film style, `add_credits` or `build_lyric_video`'s song details)**
 
-- Straight after the brand intro, the song's name in gold over its makers, on the clear side of the picture (the owner: "it must start with credit after record label"); then one small block at the lower left in the longest break, and names in the middle of the darkened last scene, still or rolling, then the logo. Never a line running along the bottom, and never two languages in one label: the owner found that uneven and cluttered.
+- Straight after the brand intro, the song's name in gold over its makers, on the clear side of the picture (the owner: "it must start with credit after record label"); then one small block at the lower left in the longest break, and names in the middle of the darkened last scene, still or rolling, then the logo. Never a line running along the bottom, and a role is said in Tamil first, then English, as one label: `பாடல் | Lyrics`, `இசை | Music`, `தயாரிப்பு | Production` (the owner, December 2026; Kanaa sets the two evenly round a faint bar).
 - `credit_pictures` (or a role's `picture`) shows a person round over their name; `drawings` makes it a pencil drawing. Only use a photo the owner gave.
 
 **Opening**

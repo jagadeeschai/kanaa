@@ -189,8 +189,12 @@ def build_lyric_video(api, media, list_media, timeline_of, save, look_up, intro_
     if song_details:
         # The older credit cards go; film credits take their place once everything else is laid (below). Only the built
         # cards go: the lyric lines share their layer and must stay.
-        credited = [(key, label, who.strip()) for key, label, who in (('song_by', 'Lyrics', song_by), ('music', 'Music', music), ('arranged_by', 'Arrangement', arranged_by),
-                                                                      ('singers', 'Singers', singers), ('presented_by', 'Produced by', presented_by)) if (who or '').strip()]
+        # A Tamil song's credits say what each person did in Tamil first, then in English (film_lines sets the two evenly).
+        tamil = any('\u0b80' <= letter <= '\u0bff' for cue in cues for letter in cue.get('text', ''))
+        credited = [(key, both if tamil else label, who.strip())
+                    for key, both, label, who in (('song_by', 'பாடல் | Lyrics', 'Lyrics', song_by), ('music', 'இசை | Music', 'Music', music),
+                                                  ('arranged_by', 'இசை வடிவமைப்பு | Arrangement', 'Arrangement', arranged_by), ('singers', 'குரல் | Singers', 'Singers', singers),
+                                                  ('presented_by', 'தயாரிப்பு | Production', 'Produced by', presented_by)) if (who or '').strip()]
         if credited:
             for layer in timeline['layers']:
                 if layer['kind'] == 'text':
