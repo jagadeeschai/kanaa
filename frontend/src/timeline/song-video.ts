@@ -4,7 +4,7 @@
  */
 import { buildLyricTimeline, hasLyricTimings, plainLyricLines } from '../utils/lyrics.ts';
 
-export type Cue = { text: string; start: number; end: number; review?: boolean };
+export type Cue = { text: string; start: number; end: number; review?: boolean; /** When each word is sung, from the line's start, where it was heard. */ words?: number[] };
 export type Heard = { cues: Cue[]; language: string; coverage: number; unsure: number; voice: boolean };
 export type PlannedScene = { start: number; lines: string[]; visual: string };
 export type Plan = { bible: string; by: 'ai' | 'kanaa'; note: string | null; scenes: PlannedScene[] };

@@ -1,6 +1,6 @@
 """Song to video (song_video_service.py): listen, plan, pictures, make. Each is asked for by the page, one after another.
 And the styles it can be made in (song_style_service.py), and several songs in one go (song_batch_service.py)."""
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, model_validator
@@ -21,6 +21,7 @@ class Cue(BaseModel):
     start: float = Field(ge=0, le=3600)
     end: float = Field(ge=0, le=3600)
     review: bool = False  # Kanaa was not sure of its time, so the video asks the person to check it.
+    words: list[Annotated[float, Field(ge=0, le=600)]] | None = Field(default=None, max_length=200)  # When each word is sung, from the line's start.
 
     @model_validator(mode='after')
     def forwards(self):
@@ -32,7 +33,7 @@ class Cue(BaseModel):
 def in_order(cues: list[Cue]) -> list[dict[str, Any]]:
     if any(b.start < a.start for a, b in zip(cues, cues[1:])):
         raise HTTPException(400, 'Give the lines in the order they are sung.')
-    return [cue.model_dump() for cue in cues]
+    return [cue.model_dump(exclude_none=True) for cue in cues]
 
 
 class ListenRequest(BaseModel):

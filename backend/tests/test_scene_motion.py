@@ -104,6 +104,25 @@ class KeepAlive(unittest.TestCase):
         self.assertEqual(lyric_touches.wave(8, 1, 1.03, 4)[-1], {'t': 8, 'v': 1, 'ease': 'easeInOut'})
 
 
+class SungWords(unittest.TestCase):
+    def timeline(self, start):
+        return {'layers': [{'kind': 'audio', 'items': [{'start': 10.5, 'in': 0.5}]}, {'kind': 'text', 'items': [
+            {'id': 'lyric-line-2', 'text': 'நிலவே\nநீ வா', 'start': start, 'length': 4}, {'id': 'lyric-line-1', 'text': 'வா வா', 'start': 12, 'length': 4}]}]}
+
+    def lit(self, start, cues):
+        timeline = self.timeline(start)
+        lyric_touches.karaoke(timeline, cues=cues)
+        return [line['karaoke']['words'] for line in timeline['layers'][1]['items']]
+
+    def test_words_light_when_they_were_heard_wherever_the_line_begins(self):
+        cues = [{'start': 2, 'text': 'வா வா'}, {'start': 20, 'text': 'நிலவே நீ வா', 'words': [0, 1.5, 9]}]
+        guessed = lyric_touches.karaoke_words('வா வா', 4)
+        self.assertEqual(self.lit(30, cues), [[0, 1.5, 4], guessed], 'never after the line has gone; without a time, from its length')
+        self.assertEqual(self.lit(29.4, cues), [[0.6, 2.1, 4], guessed], 'a line shown early waits for the voice')
+        cues[1]['words'] = [0, 1]
+        self.assertEqual(self.lit(30, cues)[0], lyric_touches.karaoke_words('நிலவே நீ வா', 4), 'other words than those heard')
+
+
 class Gentle(unittest.TestCase):
     def test_into_clear_pictures_breathe_and_the_person_layer_moves_with_them(self):
         clip = scene(1, 0, 10); clip['transform']['scale'] = 1.2

@@ -69,6 +69,15 @@ class Settling(unittest.TestCase):
             self.assertLessEqual(line['end'], after['start'])
             self.assertGreater(line['end'], line['start'])
 
+    def test_the_words_of_sure_lines_keep_the_times_they_were_heard(self):
+        from app.api.song_video_routes import Cue, in_order
+        rough, found = [{'text': 'ஒன்று இரண்டு', 'start': n * 5, 'end': n * 5 + 3} for n in range(3)], self.found((0, 5, 10), (True, False, True))
+        for line, words in zip(found['lines'], ([0.0, 1.3], [0.0, 1.1], [0.0])):
+            line['words'] = words
+        lines = service.settled(rough, found, 30)
+        self.assertEqual([line.get('words') for line in lines], [[0.0, 1.3], None, None], 'not for a line that is unsure, nor when the words do not match')
+        self.assertEqual(in_order([Cue(**line) for line in lines]), lines, 'they reach the builder through the page')
+
 
 def written() -> None:
     """A job is done in memory a moment before that is written to the database: a test's folder goes after the write."""

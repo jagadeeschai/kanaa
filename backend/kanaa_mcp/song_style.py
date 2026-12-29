@@ -257,10 +257,10 @@ def dress_words(timeline: dict, style: dict) -> None:
         timeline['layers'].insert(timeline['layers'].index(layer) + 1, answer)
 
 
-def light_karaoke(timeline: dict, style: dict) -> None:
+def light_karaoke(timeline: dict, style: dict, cues: list[dict] | None = None) -> None:
     from kanaa_mcp import lyric_touches
     karaoke = style['words']['karaoke']
-    lyric_touches.karaoke(timeline, karaoke['color'])
+    lyric_touches.karaoke(timeline, karaoke['color'], cues)
     if karaoke['glow']:
         for line in lyric_lines(timeline):
             line['karaoke']['glow'] = True

@@ -59,7 +59,7 @@ def build_lyric_video(api, media, list_media, timeline_of, save, look_up, intro_
       a line drawing with `credit_drawings`.
     - signature: the name of a saved signature (e.g. the lyricist's): the song opens, in silence, with that white
       title card (their line portrait and the song's details) instead of an opening card over the intro.
-    - karaoke: every lyric line lights its words, gold, as they are sung (word times from each line's timing).
+    - karaoke: every lyric line lights its words, gold, as they are sung (when a cue's `words` says, in seconds from its start; else worked out from the line's length).
     - gentle: with into_clear, each picture breathes or drifts a few per cent instead of holding still.
     Camera moves come from twelve slow moves (pans, tilts, diagonal drifts, slow turns, reveals), none repeated within
     three scenes, the bigger ones on the chorus.
@@ -251,9 +251,9 @@ def build_lyric_video(api, media, list_media, timeline_of, save, look_up, intro_
             finish = max(item['start'] + (item['length'] if 'length' in item else (item['out'] - item['in']) / item.get('speed', 1)) for layer in timeline['layers'] for item in layer['items'])
             signature_titles.end_card(timeline, last_sung + 0.5, finish - signature_credits.CLOSE - 0.2, name, english_name, saved['roles'], saved.get('rights'))
     if karaoke and style:
-        song_style.light_karaoke(timeline, style)
+        song_style.light_karaoke(timeline, style, cues)
     elif karaoke:
-        lyric_touches.karaoke(timeline)
+        lyric_touches.karaoke(timeline, cues=cues)
     from kanaa_mcp import clear_words, framing
     people_in = clear_words.finder(api)
     lyrics.fill_frame(timeline, sizes, {'credit-opening-bg', 'credit-closing-bg'} if clear else None)

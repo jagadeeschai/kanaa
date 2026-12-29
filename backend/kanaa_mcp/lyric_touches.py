@@ -16,12 +16,27 @@ def karaoke_words(text: str, length: float) -> list[float]:
     return out
 
 
-def karaoke(timeline: dict, colour: str = '#ffd54a') -> None:
-    """Every lyric line lights its words as they are sung."""
+def sung_words(line: dict, cue: dict | None, song: dict | None) -> list[float] | None:
+    """When each word was heard, in the title's own seconds (it may start before or after the line is sung)."""
+    heard = (cue or {}).get('words') or []
+    if not song or len(heard) != len(line['text'].split()):
+        return None
+    shift = song['start'] - song.get('in', 0) + cue['start'] - line['start']
+    out: list[float] = []
+    for at in heard:
+        out.append(round(max(out[-1] if out else 0.0, min(line['length'], at + shift)), 3))
+    return out
+
+
+def karaoke(timeline: dict, colour: str = '#ffd54a', cues: list[dict] | None = None) -> None:
+    """Every lyric line lights its words as they are sung: when they were heard (a cue's `words`), else worked out
+    from the line's length."""
+    song = next((item for layer in timeline['layers'] if layer['kind'] == 'audio' for item in layer['items']), None)
+    by_line = {f'lyric-line-{n + 1}': cue for n, cue in enumerate(cues or [])}
     for layer in timeline['layers']:
         for line in layer['items'] if layer['kind'] == 'text' else []:
             if line['id'].startswith('lyric-line'):
-                line['karaoke'] = {'color': colour, 'words': karaoke_words(line['text'], line['length'])}
+                line['karaoke'] = {'color': colour, 'words': sung_words(line, by_line.get(line['id']), song) or karaoke_words(line['text'], line['length'])}
 
 
 def wave(length: float, a: float, b: float, period: float) -> list[dict]:

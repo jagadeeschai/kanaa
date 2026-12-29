@@ -43,7 +43,9 @@ def settled(rough: list[dict[str, Any]], heard: dict[str, Any], seconds: float) 
     for n, (cue, line) in enumerate(zip(rough, found)):
         after = starts[n + 1] if n + 1 < len(starts) else seconds
         end = max(line['end'] + LINGER, starts[n] + cue['end'] - cue['start']) if line['sure'] else starts[n] + cue['end'] - cue['start']
-        lines.append({'text': cue['text'], 'start': round(starts[n], 3), 'end': round(max(starts[n] + 0.1, min(end, after, seconds)), 3), 'review': not line['sure']})
+        lines.append({'text': cue['text'], 'start': round(starts[n], 3), 'end': round(max(starts[n] + 0.1, min(end, after, seconds)), 3), 'review': not line['sure'],
+                      # When each word is sung, in the line's own seconds: only where it was really heard.
+                      **({'words': line['words']} if line['sure'] and len(line.get('words') or []) == len(cue['text'].split()) else {})})
     return lines
 
 
