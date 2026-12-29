@@ -37,7 +37,8 @@ export function markMine(timeline: Timeline, ids: string[], key: Mine, mine: boo
 /** The words a feel moves: the song's lyrics, or in a video without any its plain titles. Credits and graphics have their own way. */
 export function feelWords(timeline: Timeline): TextItem[] {
   const lyrics = allLyrics(timeline);
-  return lyrics.length ? lyrics : textLayers(timeline).filter((layer) => !layer.locked).flatMap((layer) => layer.items).filter((item) => !item.graphic && !item.layout && !item.depth);
+  // Lyrics with cinematic depth come their own way, chosen for the whole song (lyric-depth.ts).
+  return lyrics.length ? lyrics.filter((line) => !line.lyric_depth) : textLayers(timeline).filter((layer) => !layer.locked).flatMap((layer) => layer.items).filter((item) => !item.graphic && !item.layout && !item.depth);
 }
 const wantedArrival = (timeline: Timeline, feel: Feel, clip: Clip): Arrive => {
   const items = mainLayer(timeline).items, before = items[items.findIndex((item) => item.id === clip.id) - 1];

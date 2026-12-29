@@ -276,6 +276,7 @@
        "pin": null,
        "keep_clear": null,
        "stay_with": null,
+       "lyric_depth": null,
        "graphic": null,
        "karaoke": null,
        "layout": null,
@@ -338,6 +339,7 @@
        "pin": null,
        "keep_clear": null,
        "stay_with": null,
+       "lyric_depth": null,
        "graphic": {
         "kind": "source",
         "style": "clean",
@@ -834,6 +836,7 @@
        "pin": null,
        "keep_clear": null,
        "stay_with": null,
+       "lyric_depth": null,
        "graphic": null,
        "karaoke": null,
        "layout": null,
@@ -896,6 +899,7 @@
        "pin": null,
        "keep_clear": null,
        "stay_with": null,
+       "lyric_depth": null,
        "graphic": {
         "kind": "source",
         "style": "clean",
@@ -1452,6 +1456,7 @@
        "pin": null,
        "keep_clear": null,
        "stay_with": null,
+       "lyric_depth": null,
        "graphic": null,
        "karaoke": null,
        "layout": null,
@@ -1514,6 +1519,7 @@
        "pin": null,
        "keep_clear": null,
        "stay_with": null,
+       "lyric_depth": null,
        "graphic": {
         "kind": "source",
         "style": "clean",
@@ -1933,6 +1939,7 @@
        "pin": null,
        "keep_clear": null,
        "stay_with": null,
+       "lyric_depth": null,
        "graphic": null,
        "karaoke": null,
        "layout": null,
@@ -1995,6 +2002,7 @@
        "pin": null,
        "keep_clear": null,
        "stay_with": null,
+       "lyric_depth": null,
        "graphic": {
         "kind": "source",
         "style": "clean",

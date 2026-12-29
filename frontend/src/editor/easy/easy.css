@@ -231,3 +231,4 @@
 .ez-magic+.ez-switch{margin-top:14px}
 .ed-easy .ez-movie{display:grid;grid-template-columns:18px 1fr 16px;gap:13px;height:auto;margin:0 0 12px;padding:11px 14px;border:0!important;border-radius:12px;background:var(--ez-soft,#8881);text-align:left}
 .ez-movie :is(b,small){display:block}.ez-movie b{font-size:14px;line-height:20px;font-weight:600;color:var(--text)}.ez-movie small{font-size:12.5px;line-height:17px;color:var(--text-2)}
+.ez-words-panel .ez-depth{margin-bottom:14px}.ez-words-panel .ez-depth progress{width:100%;margin-top:6px}

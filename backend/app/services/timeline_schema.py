@@ -635,6 +635,22 @@ class StayWith(Strict):
     scale_keys: Optional[List[Keyframe]] = Field(default=None, max_length=2000)
 
 
+class BeforeDepth(Strict):
+    """A lyric line as it was before Cinematic depth, so Off puts it back."""
+    transform: Transform = Field(default_factory=Transform)
+    enter: Optional[Animation] = None
+    exit: Optional[Animation] = None
+    position: Literal['top', 'center', 'bottom'] = 'bottom'
+    own: List[Annotated[str, Field(min_length=1, max_length=40)]] = Field(default_factory=list, max_length=80)
+
+
+class LyricDepth(Strict):
+    """Cinematic depth (lyric_depth.py): the line comes from behind the person or from in front of the camera. How it moves
+    is ordinary keys, entrance and exit; this remembers which way it comes and what it was before."""
+    way: Literal['behind', 'front']
+    before: BeforeDepth
+
+
 class TitlePin(Strict):
     """Locks the title to the scene in a clip: it keeps its place in the world as that clip's camera moves."""
     clip_id: str = Field(min_length=1, max_length=64)
@@ -926,6 +942,7 @@ class Text(Strict):
     pin: Optional[TitlePin] = None
     keep_clear: Optional[KeepClear] = None
     stay_with: Optional[StayWith] = None
+    lyric_depth: Optional[LyricDepth] = None
     graphic: Optional[ExplainerGraphic] = None
     karaoke: Optional[Karaoke] = None
     # credits: one title holds a whole credit block; each line is styled by what it is (title_credits in timeline_service).

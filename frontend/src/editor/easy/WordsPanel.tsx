@@ -16,6 +16,8 @@ import { markMine } from '../../timeline/simple-feel';
 import { t } from '../../i18n';
 import { photoThumbUrl } from '../../api/client';
 import { linesToCheck } from '../../timeline/check-lines';
+import { removeDepth } from '../../timeline/lyric-depth';
+import { LyricDepthSwitch } from './lyric-depth';
 import { openCheckLines, toCheck } from '../CheckLines';
 import { openLyricTiming } from '../LyricTimingDialog';
 import { ez } from './easy-words';
@@ -50,6 +52,9 @@ function SimpleWords({ onMore }: { onMore: () => void }) {
   const all = isLyric && scope === 'all';
   const ids = all ? lyrics.map((line) => line.id) : [text.id];
 
+  /** The lines without cinematic depth: another way in, place or person in front takes its place. */
+  const flat = () => removeDepth(timeline, ids, newId);
+
   const [draft, setDraft] = useState(text.text);
   useEffect(() => { setDraft(text.text); }, [text.id, text.text]);
   useEffect(loadBundledFonts, []);
@@ -72,6 +77,7 @@ function SimpleWords({ onMore }: { onMore: () => void }) {
   const fonts = tamil ? TAMIL_FONTS : LATIN_FONTS;
   const font = (tamil ? text.tamil_font : text.font) ?? fonts[0].family;
   const entrance = entranceOf(text), letters = lettersOf(text);
+  const chosen = text.lyric_depth ? null : entrance;
   const behind = isBehindPerson(timeline, text);
   const doubtful = linesToCheck(timeline).length;
 
@@ -79,20 +85,21 @@ function SimpleWords({ onMore }: { onMore: () => void }) {
     <textarea className="ez-line-text" aria-label={ez(isLyric ? 'Lyric' : 'Title')} lang="ta" value={draft} maxLength={500} rows={2}
       onChange={(event) => { setDraft(event.target.value); setSaid(null); if (event.target.value.trim()) onChange({ text: event.target.value }, `text-${text.id}`); }} onBlur={() => { if (!draft.trim()) setDraft(text.text); }}/>
     {isLyric && <Seg label="Change" options={[['all', 'All lyrics'], ['one', 'Only this one']]} value={scope} onPick={setScope}/>}
-    <Part title={all ? 'How they appear' : 'How it appears'} now={entrance ? null : 'Its own way'}>
-      <div className="ez-tiles">{ENTRANCES.map(({ id, label }) => <button key={id} className={`ez-tile${entrance === id ? ' on' : ''}`} aria-pressed={entrance === id} onClick={() => apply(markMine(setEntrance(timeline, ids, id), ids, 'mine:enter', !all), true)}>
+    <Part title={all ? 'How they appear' : 'How it appears'} now={text.lyric_depth ? 'Cinematic depth' : entrance ? null : 'Its own way'}>
+      {all && <LyricDepthSwitch onOff={() => apply(flat(), true)}/>}
+      <div className="ez-tiles">{ENTRANCES.map(({ id, label }) => <button key={id} className={`ez-tile${chosen === id ? ' on' : ''}`} aria-pressed={chosen === id} onClick={() => apply(markMine(setEntrance(flat(), ids, id), ids, 'mine:enter', !all), true)}>
         <span className={`ez-tile-picture ez-show-${id}`} style={{ backgroundImage: picture ? `url("${picture}")` : undefined }}><b data-keep-language style={{ fontFamily: `"${font}"` }}>{words.map((word, index) => <u key={index} style={{ '--i': index } as CSSProperties}>{word}</u>)}</b></span>
         <span>{ez(label)}</span></button>)}</div>
-      {entrance === 'flowers' && <Seg label="Which flowers" options={FLOWERS} value={flowerOf(text)} onPick={(flower) => apply(markMine(setEntrance(timeline, ids, 'flowers', flower), ids, 'mine:enter', !all), true)}/>}
+      {entrance === 'flowers' && <Seg label="Which flowers" options={FLOWERS} value={flowerOf(text)} onPick={(flower) => apply(markMine(setEntrance(flat(), ids, 'flowers', flower), ids, 'mine:enter', !all), true)}/>}
     </Part>
     <Part title="Letters" now={LETTERS.find((item) => item.id === letters)?.label}>
       <div className="ez-letters">{LETTERS.map(({ id, label }) => <button key={id} className={letters === id ? 'on' : ''} aria-pressed={letters === id} aria-label={ez(label)} title={ez(label)} onClick={() => apply(setLetters(timeline, ids, id))}><b className={`ez-letter-${id}`} data-keep-language>{tamil ? 'அ' : 'A'}</b></button>)}</div>
       <div className="ez-letters ez-fonts" role="group" aria-label={t('Font')}>{fonts.map(({ family, label }) => <button key={family} className={font === family ? 'on' : ''} aria-pressed={font === family} aria-label={label} title={label} onClick={() => apply(changeWords(timeline, ids, () => (tamil ? { tamil_font: family } : { font: family })))}><b data-keep-language style={{ fontFamily: `"${family}"` }}>{tamil ? 'அ' : 'Aa'}</b></button>)}</div>
     </Part>
-    <Part title="Where on the picture"><Seg label="Where on the picture" options={PLACES} value={placeOf(text)} onPick={(place) => apply(setPlace(timeline, ids, place), true)}/></Part>
+    <Part title="Where on the picture"><Seg label="Where on the picture" options={PLACES} value={placeOf(text)} onPick={(place) => apply(setPlace(flat(), ids, place), true)}/></Part>
     {isLyric && <Switch label="Light up as sung" on={Boolean(text.karaoke)} onChange={(on) => apply(setSungLight(timeline, ids, on), on)}/>}
     <Switch label="Behind the person" note={all ? 'Only this lyric' : undefined} on={behind} onChange={(on) => {
-      const next = setBehindPerson(timeline, text.id, on, newId);
+      const next = setBehindPerson(removeDepth(timeline, [text.id], newId), text.id, on, newId);
       if (next === timeline) setSaid(ez('There is no room to do that here.')); else apply(next, false, on ? ez('Finding the person. This can take a minute.') : ez('Changed.'));
     }}/>
     {isLyric && doubtful > 0 && <button className="ez-row" onClick={openCheckLines}>{toCheck(doubtful)}<ChevronRight size={16} strokeWidth={1.6}/></button>}

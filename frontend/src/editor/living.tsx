@@ -14,6 +14,7 @@ import { startMoving } from '../timeline/simple-pictures';
 import { markMine } from '../timeline/simple-feel';
 import { ValueSlider } from './controls';
 import { FeelMovesHost } from './easy/feel-moves';
+import { LyricDepthHost } from './easy/lyric-depth';
 import { MagicHost } from './easy/magic';
 import { FlightsHost, orderFlights, stopFlights, useFlights } from './flights';
 import { EffectSoundsHost } from './effect-sounds';
@@ -74,7 +75,7 @@ export function LivingHost() {
     window.addEventListener(OPEN, order);
     return () => { here = false; window.removeEventListener(OPEN, order); };
   }, []);
-  return <><FeelMovesHost/><FlightsHost/><SequenceHost/><MagicHost/><VideoMagicHost/><EffectSoundsHost/><MovieLanding/></>;
+  return <><FeelMovesHost/><LyricDepthHost/><FlightsHost/><SequenceHost/><MagicHost/><VideoMagicHost/><EffectSoundsHost/><MovieLanding/></>;
 }
 
 /** The film made again in Clips to movie takes the place of this one, as one step to undo. */

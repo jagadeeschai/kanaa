@@ -54,4 +54,30 @@ describe('The simple panel for words', () => {
     fireEvent.blur(box);
     expect((box as HTMLTextAreaElement).value).toBe('வா வா');
   });
+
+  it('cinematic depth is for every lyric at once, and another way in takes its place', async () => {
+    const before = { transform: { x: 0.5, y: 0.5, scale: 1, opacity: 1, rotation: 0 }, enter: null, exit: null, position: 'bottom', own: [] };
+    const plain = timeline.layers;
+    try {
+      timeline.layers = plain.map((layer) => (layer.kind !== 'text' || layer.id === 'other' ? layer : { ...layer, items: layer.items.map((item) => ({ ...item, position: 'center', enter: { preset: 'fly-through', duration: 0.4 }, lyric_depth: { way: 'front', before } })) })) as Timeline['layers'];
+      const { texts } = panel('l1');
+      const depth = screen.getByRole('switch', { name: /Cinematic depth/ }) as HTMLInputElement;
+      expect(depth.checked).toBe(true);
+      await userEvent.click(screen.getByRole('button', { name: /Softly/ }));
+      expect(texts().map((item) => [item.enter?.preset, item.lyric_depth ?? null, item.position])).toEqual([['fade', null, 'bottom'], ['fade', null, 'bottom'], [undefined, null, 'bottom']]);
+      await userEvent.click(depth);
+      expect(texts().map((item) => item.enter ?? null)).toEqual([null, null, null]);
+      await userEvent.click(screen.getByRole('button', { name: 'Only this one' }));
+      expect(screen.queryByRole('switch', { name: /Cinematic depth/ })).toBeNull();
+    } finally { timeline.layers = plain; }
+  });
+
+  it('asks Kanaa to look at the pictures when it is turned on', async () => {
+    const asked = vi.fn();
+    window.addEventListener('kanaa:lyric-depth', asked);
+    panel('l1');
+    await userEvent.click(screen.getByRole('switch', { name: /Cinematic depth/ }));
+    expect(asked).toHaveBeenCalledOnce();
+    window.removeEventListener('kanaa:lyric-depth', asked);
+  });
 });

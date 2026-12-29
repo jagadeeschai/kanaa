@@ -220,6 +220,7 @@ class Pictures:
 def settle(item: dict) -> bool:
     """A title that was moved about to keep clear of people, stay with someone or lie on a surface goes back to where it
     was put by hand: those paths belong to the wide frame. True when it followed something and no longer does."""
+    item.pop('lyric_depth', None)  # What Off would put back was laid out for the wide frame.
     move = item['transform']
     for name, fields in (('keep_clear', ('x', 'y')), ('stay_with', ('x', 'y', 'scale'))):
         kept = item.pop(name, None)

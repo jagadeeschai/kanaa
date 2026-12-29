@@ -12,6 +12,9 @@ import { openGallery } from "../gallery";
 import { linesToCheck } from "../../timeline/check-lines";
 import { openCheckLines } from "../CheckLines";
 import { openLyricTiming } from "../LyricTimingDialog";
+import { dropLyricDepth, makeLyricDepth } from "../easy/lyric-depth";
+import { deepLyrics } from "../../timeline/lyric-depth";
+import { allLyrics } from "../../timeline/simple-words";
 import { SONG_LAYER_IDS } from "../../timeline/songSafe";
 import { type MenuItem } from "../ContextMenu";
 import { type TimeFieldProps } from "../controls";
@@ -154,6 +157,8 @@ export function createInspectorScopeActions(getInput: () => Input) {
     if (!busy) add('living-all', 'Bring all photos to life…', 'Video', openLivingAll, undefined, 'living pictures camera move 3d parallax every photo');
     if (!busy) add('gallery', 'Memory gallery…', 'Video', () => openGallery(), undefined, 'photos slideshow hanging lamps wedding birthday memories fly album');
     if (!busy) add('storybook', 'Storybook…', 'Video', () => openGallery(null, true), undefined, 'photos book album pages turn birthday children wedding scrapbook story');
+    if (!busy && timeline && allLyrics(timeline).length > 1) add('lyric-depth', 'Cinematic depth for the lyrics', 'Text', makeLyricDepth, undefined, 'lyrics behind person front 3d depth fly through camera film');
+    if (timeline && deepLyrics(timeline).length) add('lyric-depth-off', 'Take the cinematic depth away', 'Text', dropLyricDepth, undefined, 'lyrics depth off plain behind person');
     if (!busy) add('lyric-timing', 'Fix my lyric timing…', 'Text', openLyricTiming, undefined, 'lyrics sync late early sung karaoke listen song');
     if (!busy && timeline && linesToCheck(timeline).length) add('check-lines', 'Check the lyrics…', 'Text', openCheckLines, undefined, 'lyrics timing unsure tap sung review');
     add('guide', 'Guide and shortcuts', 'Help', () => setShowingHelp(true), '?');

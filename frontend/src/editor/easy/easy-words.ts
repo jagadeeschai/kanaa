@@ -5,6 +5,10 @@
 import { LANGUAGE, t } from '../../i18n';
 
 const TAMIL: Record<string, string> = {
+  'Cinematic depth': 'திரைப்பட ஆழம்', 'The lyrics take turns: one from behind the person, one from in front': 'வரிகள் மாறி மாறி வரும்: ஒன்று நபருக்குப் பின்னாலிருந்து, ஒன்று முன்னாலிருந்து',
+  '{behind} come from behind someone, {front} from in front.': '{behind} வரிகள் நபருக்குப் பின்னாலிருந்தும், {front} முன்னாலிருந்தும் வரும்.',
+  'Nobody in these pictures has room beside them, so every lyric comes from in front.': 'இந்தப் படங்களில் யாருக்கும் அருகில் இடம் இல்லை; எல்லா வரிகளும் முன்னாலிருந்து வரும்.',
+  '{count} changed meanwhile and stayed as they were.': 'இதற்கிடையில் மாற்றப்பட்ட {count} வரிகள் அப்படியே உள்ளன.', 'Do it for every lyric': 'எல்லா வரிகளுக்கும் செய்', 'Place them again': 'மீண்டும் இடம் தேடு',
   'My videos': 'என் வீடியோக்கள்', 'More tools': 'கூடுதல் வசதிகள்', Finish: 'முடி', Undo: 'திரும்பப் பெறு', Redo: 'மீண்டும் செய்',
   Pictures: 'படங்கள்', Words: 'வரிகள்', Song: 'பாட்டு', 'Ask Kanaa': 'கேளுங்கள்',
   Picture: 'படம்', Video: 'வீடியோ', Lyric: 'பாடல் வரி', Title: 'தலைப்பு', Caption: 'வசனம்', Graphic: 'வரைகலை', Sound: 'ஒலி', 'Hidden area': 'மறைத்த இடம்', Settings: 'அமைப்புகள்',
