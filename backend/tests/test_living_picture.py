@@ -171,6 +171,25 @@ class Layers(unittest.TestCase):
         np.testing.assert_allclose(made['back'][0][110, 160], (90, 140, 200), atol=2)
         self.assertLess(made['back'][2][110, 160], 0.2)
 
+    def test_what_the_cut_painted_over_is_put_back(self):
+        rng = np.random.default_rng(3)
+        picture = np.full((540, 960, 3), 60, np.uint8)
+        picture[200:500, 300:480] = 180  # Somebody,
+        picture[196:200, 480:700] = 230  # a thin blade reaching away from them,
+        picture[190:200, 360:420] = 240  # and a crown close on top.
+        cover = np.zeros((540, 960), np.float32)
+        cover[200:500, 300:480] = 1
+        plate = np.full_like(picture, 60)  # Filled in as if there were neither.
+        colour, mended, behind = living.mended(picture, picture.copy(), cover, plate)
+        together = colour * mended[..., None] + behind * (1 - mended[..., None])
+        self.assertLess(np.abs(together - picture).max(), living.LOST + 6, 'the layers give the picture again')
+        self.assertGreater(behind[197, 600].min(), 215, 'far from them the blade stays in the scene')
+        self.assertGreater(mended[195, 390], 0.9, 'the crown goes with them')
+        self.assertLess(behind[350, 390].max(), 70, 'and nobody is left in the scene behind them')
+        faint = np.clip(picture + rng.integers(-4, 5, picture.shape), 0, 255).astype(np.uint8)  # Grain is no loss.
+        again = living.mended(faint, colour, mended, behind)
+        self.assertTrue(np.array_equal(again[1], mended))
+
     def test_pictures_it_cannot_use_are_refused_in_plain_words(self):
         from PIL import Image
         with tempfile.TemporaryDirectory() as folder:

@@ -32,13 +32,15 @@ from app.services.job_service import JobCancelled
 logger = logging.getLogger(__name__)
 RENDERER = Path(__file__).resolve().parents[2] / 'native' / 'living_render.swift'
 VERSION = 2  # Of the finished videos.
-LAYERS = 3  # Of the saved layers.
+LAYERS = 4  # Of the saved layers.
 SIDES = (2560, 2560)  # The video's long side, least and most: a close shot shows half of it, so 1920 looked soft.
 DEPTH_SIDE = 770  # The depth model's long side here: finer than the glide's 518, so outlines sit closer.
 LOOKS = (960, 1280)  # The sizes a picture is looked at in for whole figures.
 STANDS_OUT = 0.10  # How much nearer than the scene beside it a thing must be to go in front.
 MIN_AREA = 0.0015
 STEP = 0.05  # A change of nearness this sudden is the edge of a thing, not a surface going on.
+LOST = 14  # Put together again, the layers may differ this much (of 255) from the picture before it counts as something lost.
+RIM = 7  # What is lost this close to the cut (at 1920) goes with the thing, not the scene.
 SPECK = 16  # Specks up to this wide (at 1920) are taken out of filled parts.
 FAR = 0.18  # The farthest scene still moves this share of the nearest thing's move.
 FPS = (24, 25, 30, 50, 60)
@@ -275,14 +277,41 @@ def steps(near: np.ndarray, reach: float) -> np.ndarray:
     return cv2.dilate((cv2.dilate(smooth, disc(6 * unit)) - cv2.erode(smooth, disc(6 * unit)) > STEP).astype(np.uint8), disc(reach * unit)) > 0
 
 
-def lift(rgb: np.ndarray, near: np.ndarray, cover: np.ndarray, flat: bool) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """One layer taken off the picture: (its colours, its nearness, the picture with the space behind it filled in)."""
+def mended(rgb: np.ndarray, colour: np.ndarray, cover: np.ndarray, plate: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Colours, cover and what is behind, with whatever the cut lost put back. Laid over each other the two must give the
+    picture again, but the space filled in reaches a little past the cut, and what is thin there (the strings of a harp, a
+    crown, a blade, a shoe half found) was painted over and gone. Where they differ, the picture's own pixels go back:
+    into the layer in front at its cut and close beside it, else into the one behind."""
+    import cv2
+    unit = max(rgb.shape[:2]) / 1920
+    whole = rgb.astype(np.float32)
+    for _ in range(2):  # What is put back softly at its edge the first time is whole after the second.
+        much = cover[..., None]
+        wrong = np.abs(colour * much + plate * (1 - much) - whole).max(axis=2)
+        lost = cv2.GaussianBlur(wrong, (0, 0), 1.5 * unit) > LOST
+        lost = cv2.morphologyEx(lost.astype(np.uint8), cv2.MORPH_CLOSE, disc(4 * unit))
+        count, labels, facts, _ = cv2.connectedComponentsWithStats(lost, 8)
+        lost = np.isin(labels, [k for k in range(1, count) if facts[k, cv2.CC_STAT_AREA] > 30 * unit * unit]).astype(np.uint8)
+        if not lost.any():
+            break
+        back = cv2.GaussianBlur(cv2.dilate(lost, disc(3 * unit)).astype(np.float32), (0, 0), 1.2 * unit)
+        near_it = cv2.dilate((cover > 0.5).astype(np.uint8), disc(RIM * unit)).astype(np.float32)  # Left behind, a rim shows as a second outline.
+        front = np.maximum(cover, cv2.GaussianBlur(near_it, (0, 0), 1.2 * unit))
+        ahead, behind = (back * front)[..., None], (back * (1 - front))[..., None]
+        colour = np.where(ahead > 0.02, whole, colour)
+        cover = np.clip(cover * (1 - back) + front * back, 0, 1).astype(np.float32)
+        plate = plate * (1 - behind) + whole * behind
+    return (colour + 0.5).astype(np.uint8), cover, (plate + 0.5).astype(np.uint8)
+
+
+def lift(rgb: np.ndarray, near: np.ndarray, cover: np.ndarray, flat: bool) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """One layer taken off the picture: (its colours, how much it covers, its nearness, the picture with the space behind it filled in)."""
     import cv2
     from PIL import Image
     unit = max(rgb.shape[:2]) / 1920
     core = cover > 0.95
     if not core.any():
-        return rgb, near, rgb
+        return rgb, cover, near, rgb
     colour = np.where(core[..., None], rgb, spread(rgb, core))  # The edge keeps the thing's own colour, not the scene's.
     inner = cv2.erode(core.astype(np.uint8), disc(3 * unit)) > 0
     if not flat:
@@ -297,7 +326,8 @@ def lift(rgb: np.ndarray, near: np.ndarray, cover: np.ndarray, flat: bool) -> tu
     if flat:
         plate = quiet(plate, hole > 0, unit)
     edge = cv2.GaussianBlur(hole.astype(np.float32), (0, 0), 2 * unit)[..., None]
-    return colour, own, np.where(hole[..., None] > 0, plate, rgb * (1 - edge) + plate * edge).astype(np.uint8)
+    colour, cover, plate = mended(rgb, colour, cover, np.where(hole[..., None] > 0, plate, rgb * (1 - edge) + plate * edge).astype(np.uint8))
+    return colour, cover, own, plate
 
 
 def layers(rgb: np.ndarray, on_progress: Callable[[int], None] = lambda _: None, notes: dict | None = None) -> dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]]:
@@ -310,7 +340,7 @@ def layers(rgb: np.ndarray, on_progress: Callable[[int], None] = lambda _: None,
     seen = people(rgb)
     people_cover = people_edge(seen, whole_people(near, seen > 0.5))
     on_progress(26)
-    people_colour, people_near, scene = lift(rgb, near, people_cover, True)
+    people_colour, people_cover, people_near, scene = lift(rgb, near, people_cover, True)
     if notes is not None:
         notes['rough'] = missed(rgb, people_cover, scene)
     on_progress(38)
@@ -326,7 +356,7 @@ def layers(rgb: np.ndarray, on_progress: Callable[[int], None] = lambda _: None,
         scene_near = np.where(gone, np.clip(again * fit[0] + fit[1], 0, 1), scene_near).astype(np.float32)
     on_progress(44)
     things = things_of(scene, scene_near)
-    things_colour, things_near, back = lift(scene, scene_near, things, False)
+    things_colour, things, things_near, back = lift(scene, scene_near, things, False)
     away = (cv2.dilate((things > 0.02).astype(np.uint8), disc(16 * unit)) == 0) | ((things <= 0.02) & ~steps(scene_near, 16))
     back_near = spread(scene_near, away)
     back_near = np.where(away, back_near, cv2.GaussianBlur(back_near, (0, 0), 40 * unit))
