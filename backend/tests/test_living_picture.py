@@ -190,6 +190,47 @@ class Layers(unittest.TestCase):
         again = living.mended(faint, colour, mended, behind)
         self.assertTrue(np.array_equal(again[1], mended))
 
+    def test_only_people_cut_out_whole_leave_the_scene(self):
+        whole, torn, behind = (60, 60, 100, 110), (200, 60, 240, 110), (280, 60, 310, 100)
+        cover = np.zeros((180, 320), np.float32)
+        cover[40:170, 40:120] = 1
+        cover[40:170, 180:218] = 1  # The cut goes down the middle of the second face.
+        cover[40:170, 218:222] = 0.2
+        kept = living.whole_only(cover, [whole, torn, behind])
+        self.assertTrue((kept[40:170, 40:120] == 1).all(), 'somebody cut out whole still has a layer of their own')
+        self.assertEqual(kept[:, 170:].max(), 0, 'half a face goes back to the other half, its soft edge with it')
+        self.assertIs(living.whole_only(kept, [whole, behind]), kept)
+        self.assertEqual(living.whole_only(kept, [whole], any_face=True).max(), 0, 'nobody is moved as a thing')
+
+    def test_a_face_in_a_crowd_moves_as_one_solid_thing(self):
+        near = np.full((360, 640), 0.2, np.float32)
+        near[:, 330:] = 0.8  # The depth steps right through the first face, and between the two.
+        first, second = (300, 100, 360, 170), (420, 110, 480, 180)
+        steady = living.steady_heads(near, [first, second])
+        for left, top, right, bottom in (first, second):
+            face = steady[top:bottom, left:right]
+            self.assertLess(face.max() - face.min(), 0.03)
+        self.assertLess(np.abs(np.diff(steady[90:190, 280:500], axis=1)).max(), 0.03, 'and nothing tears between them')
+        np.testing.assert_allclose(steady[300:, 20:120], 0.2, atol=1e-3)
+        self.assertIs(living.steady_heads(near, []), near)
+
+    def test_a_torn_crowd_stays_in_the_scene_and_keeps_its_faces(self):
+        rng = np.random.default_rng(5)
+        picture = rng.integers(60, 120, (180, 320, 3)).astype(np.uint8)
+        near = np.full((180, 320), 0.1, np.float32)
+        near[40:170, 100:220] = 0.8
+        seen = np.zeros((180, 320), np.float32)
+        seen[40:170, 100:160] = 1  # The finder saw one and a half of the two.
+        fill = lambda image, mask: image
+        with patch.object(living, 'nearness', return_value=near), patch.object(living, 'people', return_value=seen), patch.object(living.local_fill, 'fill', side_effect=fill), \
+                patch.object(living, 'missed', return_value=False), patch.object(living, 'faces_in', return_value=[(140, 60, 180, 110)]):
+            made = living.layers(picture)
+        self.assertEqual(made['front'][1].max(), 0)
+        self.assertEqual(made['middle'][1].max(), 0)
+        face = made['back'][2][65:105, 145:175]
+        self.assertLess(face.max() - face.min(), 0.03)
+        np.testing.assert_array_equal(made['back'][0], picture)
+
     def test_pictures_it_cannot_use_are_refused_in_plain_words(self):
         from PIL import Image
         with tempfile.TemporaryDirectory() as folder:

@@ -30,9 +30,10 @@ from app.services.cutout_service import SOURCE as PERSON_FINDER, helper
 from app.services.job_service import JobCancelled
 
 logger = logging.getLogger(__name__)
+FACE_FINDER = Path(__file__).resolve().parents[2] / 'native' / 'focus_points.swift'
 RENDERER = Path(__file__).resolve().parents[2] / 'native' / 'living_render.swift'
 VERSION = 2  # Of the finished videos.
-LAYERS = 4  # Of the saved layers.
+LAYERS = 5  # Of the saved layers.
 SIDES = (2560, 2560)  # The video's long side, least and most: a close shot shows half of it, so 1920 looked soft.
 DEPTH_SIDE = 770  # The depth model's long side here: finer than the glide's 518, so outlines sit closer.
 LOOKS = (960, 1280)  # The sizes a picture is looked at in for whole figures.
@@ -42,6 +43,10 @@ STEP = 0.05  # A change of nearness this sudden is the edge of a thing, not a su
 LOST = 14  # Put together again, the layers may differ this much (of 255) from the picture before it counts as something lost.
 RIM = 7  # What is lost this close to the cut (at 1920) goes with the thing, not the scene.
 SPECK = 16  # Specks up to this wide (at 1920) are taken out of filled parts.
+SMALLEST_FACE = 0.018  # Faces smaller than this share of the picture's height are not looked after one by one.
+CROWD = 4  # So many faces left in the scene make it a crowd: its depth changes slowly all over.
+SCRAP = 0.008  # Beside people left in the scene, a thing must be this much of the picture to move by itself: a fist or half a drum is theirs.
+WHOLE = 0.93  # A face this much in one layer is whole there; one less than 1 minus this in it is not in it at all.
 FAR = 0.18  # The farthest scene still moves this share of the nearest thing's move.
 FPS = (24, 25, 30, 50, 60)
 STRENGTH = (0.3, 1.6)
@@ -104,6 +109,104 @@ def figures_in(rgb: np.ndarray) -> list[tuple[float, float, float, float]]:
             if not any(x < c and a < x + w and y < d and b < y + h and (min(x + w, c) - max(x, a)) * (min(y + h, d) - max(y, b)) > 0.6 * max(w * h, (c - a) * (d - b)) for a, b, c, d in kept):
                 kept.append((x, y, x + w, y + h))
     return kept
+
+
+def faces_in(rgb: np.ndarray) -> list[tuple[float, float, float, float]]:
+    """Each face as (left, top, right, bottom) in pixels, with Apple's Vision: in the whole picture, and again in six
+    pieces of it, where the faces at the back of a crowd are large enough to be found. Empty where Vision is not here."""
+    import cv2
+    height, width = rgb.shape[:2]
+    pieces = [(0.0, 0.0, 1.0, 1.0)] + [(x, y, x + 0.4, y + 0.6) for y in (0.0, 0.4) for x in (0.0, 0.3, 0.6)]
+    kept: list[tuple[float, float, float, float]] = []
+    try:
+        finder = helper(FACE_FINDER)
+        with tempfile.TemporaryDirectory() as folder:
+            running = []
+            for n, (a, b, c, d) in enumerate(pieces):
+                x0, y0, x1, y1 = round(a * width), round(b * height), round(c * width), round(d * height)
+                shot = Path(folder) / f'{n}.png'
+                cv2.imwrite(str(shot), rgb[y0:y1, x0:x1, ::-1], [cv2.IMWRITE_PNG_COMPRESSION, 1])
+                running.append(((x0, y0, x1 - x0, y1 - y0), subprocess.Popen([str(finder), str(shot)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)))
+            answers = [(place, json.loads(one.communicate(timeout=60)[0])['faces']) for place, one in running]
+    except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+        logger.warning('Could not look for faces: %s', exc)
+        return []
+    for (left, top, wide, tall), found in answers:
+        for x, y, w, h, _ in found:
+            a, b, c, d = left + x * wide, top + y * tall, left + (x + w) * wide, top + (y + h) * tall
+            if d - b >= SMALLEST_FACE * height and not any(k[0] < (a + c) / 2 < k[2] and k[1] < (b + d) / 2 < k[3] for k in kept):
+                kept.append((a, b, c, d))
+    return kept
+
+
+def head_far(face: tuple[float, float, float, float], xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
+    """How far each pixel is from the middle of a face's head: 1 at its outline, forehead and chin included."""
+    left, top, right, bottom = face
+    return np.hypot((xs - (left + right) / 2) / (0.62 * (right - left)), (ys - (top + 0.42 * (bottom - top))) / (0.72 * (bottom - top)))
+
+
+def share_of(cover: np.ndarray, face: tuple[float, float, float, float]) -> tuple[np.ndarray, tuple[slice, slice]]:
+    """The pixels of a head, and where they are."""
+    height, width = cover.shape
+    left, top, right, bottom = face
+    tall = bottom - top
+    place = (slice(max(0, int(top - 0.5 * tall)), min(height, int(bottom + 0.4 * tall))), slice(max(0, int(left - 0.3 * tall)), min(width, int(right + 0.3 * tall))))
+    ys, xs = np.mgrid[place]
+    return head_far(face, xs.astype(np.float32), ys.astype(np.float32)) < 1, place
+
+
+def whole_only(cover: np.ndarray, faces: list[tuple[float, float, float, float]], any_face: bool = False) -> np.ndarray:
+    """What was cut out, without the pieces that hold part of somebody's face (`any_face`: or a face at all). In a crowd
+    the cut goes through people, and a face half in one layer and half in the next comes apart as the camera moves:
+    those people stay together in the scene behind."""
+    import cv2
+    if not faces:
+        return cover
+    count, labels, facts, _ = cv2.connectedComponentsWithStats((cover > 0.3).astype(np.uint8), connectivity=8)
+    torn = set()
+    for face in faces:
+        head, place = share_of(cover, face)
+        inside, whose = cover[place] > 0.5, labels[place]
+        share = float(inside[head].mean()) if head.any() else 0.0
+        if share > 1 - WHOLE and (any_face or share < WHOLE):
+            torn |= set(np.unique(whose[head & inside]).tolist())
+    torn.discard(0)
+    if any_face or torn:
+        torn |= {k for k in range(1, count) if facts[k, cv2.CC_STAT_AREA] < (SCRAP if any_face else MIN_AREA) * cover.size}
+    if not torn:
+        return cover
+    whose = spread(labels, labels > 0)  # The soft edge goes with the piece it belongs to.
+    return np.where(np.isin(whose, list(torn)), 0, cover).astype(np.float32)
+
+
+def steady_heads(near: np.ndarray, faces: list[tuple[float, float, float, float]]) -> np.ndarray:
+    """Nearness with every head all at one distance, so it moves as one solid thing, and only a slow change between one
+    head and the next: the faces of a crowd were pulled out of shape where the depth steps from one person to another."""
+    import cv2
+    if not faces:
+        return near
+    height, width = near.shape
+    small = (max(1, width // 4), max(1, height // 4))
+    low = cv2.resize(near, small, interpolation=cv2.INTER_AREA)
+    ys, xs = np.mgrid[:small[1], :small[0]].astype(np.float32)
+    ys, xs = ys * height / small[1], xs * width / small[0]
+    crowd = len(faces) >= CROWD
+    size = float(np.median([face[3] - face[1] for face in faces]))
+    soft = cv2.GaussianBlur(low, (0, 0), max(2.0, size * 0.2, small[0] * 0.05 if crowd else 0))
+    total, weight, closest = np.zeros_like(low), np.zeros_like(low), np.full_like(low, 99)
+    for face in faces:
+        far = head_far(face, xs, ys)
+        head = far < 0.8
+        value = float(np.median(soft[head])) if head.any() else float(soft[min(small[1] - 1, int(face[1] / 4)), min(small[0] - 1, int(face[0] / 4))])
+        pull = 1 / np.maximum(far, 0.15) ** 8
+        total, weight, closest = total + pull * value, weight + pull, np.minimum(closest, far)
+    ease = lambda t: t * t * (3 - 2 * t)
+    held = ease(np.clip((2.2 - closest) / 1.0, 0, 1))
+    calm_here = ease(np.clip((6 - closest) / 3.0, 0, 1))  # Shoulders and what is between two heads.
+    soft = soft * (1 - held) + total / weight * held
+    up = lambda values: cv2.resize(values, (width, height), interpolation=cv2.INTER_LINEAR)
+    much = np.ones_like(near) if crowd else up(calm_here)
+    return (near * (1 - much) + up(soft) * much).astype(np.float32)
 
 
 def people(rgb: np.ndarray) -> np.ndarray:
@@ -338,7 +441,9 @@ def layers(rgb: np.ndarray, on_progress: Callable[[int], None] = lambda _: None,
     near = nearness(rgb)
     on_progress(18)
     seen = people(rgb)
-    people_cover = people_edge(seen, whole_people(near, seen > 0.5))
+    faces = faces_in(rgb)
+    people_cover = whole_only(people_edge(seen, whole_people(near, seen > 0.5)), faces)
+    left_behind = [face for face in faces if (lambda head, place: (people_cover[place][head] > 0.5).mean() < 0.5)(*share_of(people_cover, face))]
     on_progress(26)
     people_colour, people_cover, people_near, scene = lift(rgb, near, people_cover, True)
     if notes is not None:
@@ -355,12 +460,13 @@ def layers(rgb: np.ndarray, on_progress: Callable[[int], None] = lambda _: None,
         scene_near = near * (1 - soft) + np.clip(again * fit[0] + fit[1], 0, 1) * soft
         scene_near = np.where(gone, np.clip(again * fit[0] + fit[1], 0, 1), scene_near).astype(np.float32)
     on_progress(44)
-    things = things_of(scene, scene_near)
+    things = whole_only(things_of(scene, scene_near), left_behind, any_face=True)
     things_colour, things, things_near, back = lift(scene, scene_near, things, False)
     away = (cv2.dilate((things > 0.02).astype(np.uint8), disc(16 * unit)) == 0) | ((things <= 0.02) & ~steps(scene_near, 16))
     back_near = spread(scene_near, away)
     back_near = np.where(away, back_near, cv2.GaussianBlur(back_near, (0, 0), 40 * unit))
-    back_near = cv2.GaussianBlur(back_near, (0, 0), 5 * unit)
+    back_near = steady_heads(cv2.GaussianBlur(back_near, (0, 0), 5 * unit), left_behind)
+    people_near = steady_heads(people_near, [face for face in faces if face not in left_behind])
     # What covers words laid in the scene (the lyric screen): only what stands well out of its row, so a line stays readable.
     covers = cv2.GaussianBlur(depth_motion_service.standing(near).astype(np.float32) / 255, (0, 0), 1.5 * unit)
     return {'back': (back, covers, back_near), 'middle': (things_colour, things, things_near), 'front': (people_colour, people_cover, people_near)}
