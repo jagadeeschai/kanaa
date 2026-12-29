@@ -573,6 +573,77 @@ static float3 heaven(float3 day, float clouds, float2 b, float2 size, constant F
     }
     return coded(out);
 }
+// A picture at night already comes alive (night_alive_service.py; `night` below 0): stars twinkle in its own sky, its moon
+// breathes and plays on the water, its warm light flickers, and its flames sway. Nothing else in it changes.
+static float drifting(float2 at, float t) { float k = floor(t), f = t - k; f = f * f * (3.0 - 2.0 * f); return mix(noise(at + k * 17.3), noise(at + (k + 1.0) * 17.3), f); }
+static float burnt(float own, float t) {  // A flame's strength, about 1: slow breaths, quick flutter, now and then a dip.
+    return 1.0 + 0.16 * sin(t * (2.1 + 1.3 * own) + own * 40.0) + 0.13 * (noise(float2(t * 7.0, own * 90.0)) * 2.0 - 1.0) - 0.22 * smoothstep(0.70, 0.95, noise(float2(t * 1.7, own * 50.0 + 9.0)));
+}
+// Where a place in one layer is looked for, so that the flames in it sway: most at the tip, not at all at the wick.
+static float2 swayed(float2 q, float layer, float2 size, constant Frame &c, constant Night &night, constant Lamp *lamps) {
+    float longest = max(size.x, size.y); float2 moved = 0.0;
+    for (int n = 0; n < int(night.lamps); n++) {
+        constant Lamp &l = lamps[n]; if (abs(l.when - layer) > 0.5) continue;
+        float2 half_ = float2(l.size, l.size * l.near) * longest, d = (q - l.at * size) / half_;
+        if (abs(d.x) > 3.0 || abs(d.y) > 3.0) continue;
+        if (l.kind > 4.5) {  // A fire: tongues that travel upwards, over the whole of it.
+            float inside = smoothstep(1.25, 0.6, abs(d.x)) * smoothstep(1.15, 0.75, abs(d.y)) * smoothstep(0.95, 0.35, d.y), u = longest / 1920.0, t = c.seconds;
+            float2 at = q / (44.0 * u) + float2(l.own * 31.0, t * 3.1), fine = q / (17.0 * u) + float2(l.own * 7.0, t * 6.5);
+            moved += inside * u * (float2(noise(at) - 0.5, noise(at + 71.0) - 0.5) * float2(17.0, 26.0) + float2(noise(fine) - 0.5, noise(fine + 37.0) - 0.5) * float2(5.0, 9.0));
+            continue;
+        }
+        float up = clamp((0.9 - d.y) / 2.1, 0.0, 1.0), t = c.seconds, near_ = smoothstep(2.4, 1.0, abs(d.x)) * smoothstep(2.6, 1.3, -d.y) * smoothstep(1.1, 0.7, d.y);
+        float bend = 0.55 * sin(t * (2.3 + 1.7 * l.own) + l.own * 30.0) + 0.40 * (noise(float2(t * 4.0, l.own * 70.0)) * 2.0 - 1.0) + 0.16 * sin(t * 13.0 + l.own * 50.0 + 3.0 * up);
+        float tall = burnt(l.own, t) - 1.0;
+        moved += near_ * float2(bend * up * up * half_.x * 1.15, -tall * up * half_.y * 0.55);
+    }
+    return q - moved;
+}
+// How the warm light in a layer plays: each lamp by itself, and everything its light falls on with it.
+static float3 playing(float3 colour, float2 q, float layer, float2 size, constant Frame &c, constant Night &night, constant Lamp *lamps) {
+    if (night.spare[2] < 0.5) return colour;
+    float unit = max(size.x, size.y) / 1920.0, light = dot(colour, float3(0.2126, 0.7152, 0.0722)), warm = smoothstep(0.10, 0.38, colour.r - colour.b);
+    warm *= smoothstep(0.10, 0.55, light);
+    float play = (drifting(q / (150.0 * unit) + c.seed, c.seconds * 5.5) - 0.5) * 0.30 + (drifting(q / (260.0 * unit) + 40.0, c.seconds * 1.6) - 0.5) * 0.34, gain = 1.0 + play * warm;
+    float3 glow = 0.0;
+    for (int n = 0; n < int(night.lamps); n++) {
+        constant Lamp &l = lamps[n];
+        float2 d = (q - l.at * size) / max(size.x, size.y); float wide = l.size * (l.kind > 4.5 ? 1.0 : 1.6), r2 = dot(d, d) / (wide * wide), way = burnt(l.own, c.seconds) - 1.0;
+        gain += way * 0.75 * exp(-r2 / (l.kind > 4.5 ? 9.0 : 160.0)) * smoothstep(0.02, 0.25, colour.r - colour.b);
+        if (l.kind < 4.5) glow += float3(1.0, 0.52, 0.18) * (0.11 * exp(-sqrt(r2) / 2.6) + 0.035 * exp(-sqrt(r2) / 9.0)) * (1.0 + 2.2 * way);
+        else glow += float3(1.0, 0.42, 0.12) * 0.07 * exp(-r2 / 5.0) * (1.0 + 2.5 * way);
+    }
+    return coded(straight(colour) * max(0.3, gain) + glow * 0.55);
+}
+static float3 alive(float3 colour, float sky, float clouds, float2 b, float2 size, constant Frame &c, constant Night &night) {
+    float unit = max(size.x, size.y) / 1920.0, h = b.y / size.y / max(0.2, night.horizon); float3 own = straight(colour);
+    float2 middle_ = float2(night.moon[0], night.moon[1]) * size; float r = night.moon[2] * max(size.x, size.y), d = r > 0.0 ? distance(b, middle_) / r : 99.0;
+    if (night.spare[0] > 0.5 && sky > 0.01) {
+        float room = sky * (1.0 - smoothstep(0.035, 0.17, dot(own, float3(0.2126, 0.7152, 0.0722)))) * (1.0 - 0.75 * clouds) * (1.0 - smoothstep(0.45, 0.95, h)) * smoothstep(1.6, 4.5, d);
+        for (int n = 0; n < 2; n++) {
+            float cell = n == 0 ? 46.0 : 21.0; float2 q = b / unit + 9.0 * float(n), id = floor(q / cell); float3 one = hash3(id + c.seed * 3.1 + float(n) * 5.0), also = hash3(id * 1.7 + 4.4);
+            if (one.z < (n == 0 ? 0.50 : 0.62)) continue;
+            float bright = 0.25 + 0.75 * pow(also.x, 4.0), wide = (0.95 + 0.85 * bright) * (n == 0 ? 1.0 : 0.72); float2 e = q - (id + 0.2 + 0.6 * one.xy) * cell;
+            float beat = 0.5 + 0.5 * sin(c.seconds * (1.3 + 3.2 * also.y) + also.z * 40.0), shine = bright * (0.16 + 0.84 * beat * beat);
+            float point_ = exp(-dot(e, e) / (wide * wide));
+            if (n == 0 && bright > 0.62) point_ += (exp(-abs(e.x) / 4.6 - e.y * e.y / 0.55) + exp(-abs(e.y) / 4.6 - e.x * e.x / 0.55)) * 0.42 * beat;  // The largest sparkle.
+            own += point_ * shine * room * (n == 0 ? 1.25 : 0.50) * mix(float3(0.80, 0.90, 1.0), float3(1.0, 0.92, 0.78), step(0.72, also.y));
+        }
+    }
+    if (r > 0.0) {
+        float breath = 0.5 + 0.5 * sin(c.seconds * 1.15 - 0.6); float3 shine = float3(1.0, 0.93, 0.78);
+        // On the water under it: each glint by itself, in the scene alone, where the picture has light already.
+        float away = abs(b.x - middle_.x) / size.x, below = smoothstep(0.98, 1.08, h) * smoothstep(0.24, 0.08, away), glint = smoothstep(0.045, 0.30, dot(own, float3(0.2126, 0.7152, 0.0722)));
+        if (below > 0.0) own *= 1.0 + below * glint * 1.5 * (drifting(b / unit / float2(26.0, 6.5) + 3.0, c.seconds * 2.6) - 0.46);
+        own *= 1.0 + 0.13 * breath * smoothstep(1.05, 0.95, d);
+    }
+    return coded(own);
+}
+static float3 moonlit(float2 q, float2 size, constant Frame &c, constant Night &night) {  // What the moon sheds round itself.
+    float r = night.moon[2] * max(size.x, size.y); if (r <= 0.0) return 0.0;
+    float d = distance(q, float2(night.moon[0], night.moon[1]) * size) / r, breath = 0.5 + 0.5 * sin(c.seconds * 1.15 - 0.6);
+    return float3(1.0, 0.93, 0.76) * smoothstep(0.7, 1.05, d) * ((0.06 + 0.13 * breath) * exp(-max(0.0, d - 1.0) / 0.8) + (0.016 + 0.030 * breath) * exp(-d / 5.0));
+}
 struct Flame { float4 place [[position]]; float size [[point_size]]; float wide; float r; float on; float bowl; float kind [[flat]]; float own [[flat]]; float sway; };
 vertex Flame lampPoint(uint id [[vertex_id]], constant Frame &c [[buffer(0)]], constant float2 &size [[buffer(1)]], constant Lamp *lamps [[buffer(2)]], constant Flight &fly [[buffer(3)]], constant float &near_ [[buffer(4)]]) {
     constant Lamp &l = lamps[id]; Flame out; out.place = float4(-9.0, -9.0, 0.0, 1.0); out.size = 1.0; out.wide = 1.0; out.kind = l.kind; out.own = l.own; out.on = alight(l, c) * l.power;
@@ -630,6 +701,8 @@ kernel void draw(texture2d<float> back [[texture(0)]], texture2d<float> middle [
     float2 b = found(backNear, flying ? (p - fly.at) / grown.x + fly.at : p, c, backDepth);
     float2 m = found(middleNear, flying ? (p - fly.at) / grown.y + fly.at : p, c, middleDepth);
     float2 f = found(frontNear, flying ? (p - fly.at) / grown.z + fly.at : p, c, frontDepth);
+    bool living = c.night < 0.0;
+    if (living) { b = swayed(b, 0.0, size, c, night, lamps); m = swayed(m, 1.0, size, c, night, lamps); f = swayed(f, 2.0, size, c, night, lamps); }
     float3 colour = sharp(back, b).rgb;
     float unit = max(size.x, size.y) / 1920.0;
     float4 things = sharp(middle, m), people = c.dusted <= 0.0 ? sharp(front, f) : dust(front, grains, f, id, c, film.anchor, size);
@@ -660,6 +733,13 @@ kernel void draw(texture2d<float> back [[texture(0)]], texture2d<float> middle [
         people.rgb = mix(relit(people.rgb, 1.7, lampglow(f, true, size, c, night, lamps), c, night), people.rgb, gilt * 0.8);
         lampsNear = nearLamps.read(id);
         airy *= mix(float3(1.0), float3(0.30, 0.38, 0.56), c.night); level *= 1.0 - 0.72 * c.night;
+    }
+    if (living) {
+        float2 sky = evenings.sample(smooth, b).rg;
+        colour = alive(playing(colour, b, 0.0, size, c, night, lamps), sky.r, sky.g, b, size, c, night);
+        things.rgb = playing(things.rgb, m, 1.0, size, c, night, lamps); people.rgb = playing(people.rgb, f, 2.0, size, c, night, lamps);
+        colour = coded(straight(colour) + moonlit(b, size, c, night) * mix(0.06, 1.0, sky.r));  // The land stays as dark as it is.
+        things.rgb = coded(straight(things.rgb) + moonlit(m, size, c, night) * (night.spare[1] > 0.5 ? 1.0 : evenings.sample(smooth, m).r));  // The sky at a leaf's edge is lit as the sky behind it.
     }
     float3 ground = colour;  // The scene as it is now, for what is left of it in a flight.
     if (c.mist > 0.0) {  // Thicker the farther away, drifting slowly, and never over what stands in front.

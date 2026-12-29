@@ -87,7 +87,7 @@ class Plan(unittest.TestCase):
         with tempfile.NamedTemporaryFile(suffix='.png') as photo:
             name = lambda **more: living.target_path(Path(photo.name), 5, 30, 'still', 1, 0, 0, **more)  # noqa: E731
             self.assertEqual(name(), name(day='none'))
-            self.assertEqual(len({name(day=day) for day in evening.DAYS}), 4)
+            self.assertEqual(len({name(day=day) for day in evening.DAYS}), len(evening.DAYS))
         self.assertEqual(living.choice_of({'move': 'still', 'strength': 1, 'dust': 0, 'mist': 0, 'day': 'to-night'})[9], 'to-night')
 
 

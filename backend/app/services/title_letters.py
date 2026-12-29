@@ -24,6 +24,7 @@ REACH = 0.3  # Of the title's size, in pixels at 720 wide: how far a glow or sha
 
 
 def _draw(item: Text, fmt: Format, letter_ids: list[int] | None, group=lambda number: number) -> np.ndarray:
+    from app.services import ass_masks
     from app.services.timeline_service import render_text_image, write_title
     from app.services.font_service import fonts_dir
     with tempfile.TemporaryDirectory() as folder:
@@ -32,6 +33,8 @@ def _draw(item: Text, fmt: Format, letter_ids: list[int] | None, group=lambda nu
             render_text_image(item, fmt, folder / 'out.png')
         else:
             write_title(folder / 'title.ass', item, fmt, letter_ids=letter_ids, letter_group=group)
+            if ass_masks.available():
+                return ass_masks.compose(ass_masks.masks((folder / 'title.ass').read_text(), fonts_dir(), (fmt.width, fmt.height)), (fmt.width, fmt.height))
             (folder / 'fonts').symlink_to(fonts_dir())
             result = subprocess.run([shutil.which('ffmpeg'), '-nostdin', '-v', 'error', '-y', '-f', 'lavfi', '-i', f'color=c=black@0:s={fmt.width}x{fmt.height}:r=30:d=0.5,format=rgba',
                                      '-vf', 'ass=filename=title.ass:shaping=complex:fontsdir=fonts:alpha=1', '-frames:v', '1', '-update', '1', 'out.png'],

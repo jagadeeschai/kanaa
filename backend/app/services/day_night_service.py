@@ -13,10 +13,10 @@ from pathlib import Path
 import numpy as np
 
 VERSION = 1
-DAYS = ('none', 'to-night', 'night', 'to-day')  # Evening falls, it is night all through, or morning comes.
+DAYS = ('none', 'to-night', 'night', 'to-day', 'alive')  # Evening falls, it is night all through, or morning comes; or a picture at night already comes alive (night_alive_service.py).
 DARK = 0.17  # The middle brightness of a picture that is at night already, whatever is in it,
 MOONLIT = (0.33, 0.32, 0.5)  # and of one by moonlight, whose upper part is dim, and brighter only as it is bluer.
-ALREADY = 'It is already dark in this picture. Choose one taken in daylight.'
+ALREADY = 'It is already dark in this picture. Choose one taken in daylight, or Night comes alive for this one.'
 FALLS = (0.08, 0.76)  # Shares of the shot between which it goes from day to night,
 LIGHTS = (0.44, 0.82)  # and between which the lights come on, one after another.
 MOST = 96  # Lights a picture can have, as in living_render.
@@ -39,6 +39,8 @@ def night(day: str, share: float) -> tuple[float, float]:
         return 0.0, 0.0
     if day == 'night':
         return 1.0, 1.0
+    if day == 'alive':
+        return -1.0, 1.0  # Below nothing: living_render keeps the picture's own night.
     share = share if day == 'to-night' else 1 - share
     ease = lambda t: t * t * (3 - 2 * t)  # noqa: E731
     part = lambda ends: min(1.0, max(0.0, (share - ends[0]) / (ends[1] - ends[0])))  # noqa: E731

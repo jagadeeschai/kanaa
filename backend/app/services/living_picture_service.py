@@ -25,7 +25,7 @@ from typing import Callable
 import numpy as np
 
 from app.core.config import settings
-from app.services import day_night_service, depth_motion_service, local_fill
+from app.services import day_night_service, depth_motion_service, local_fill, night_alive_service
 from app.services.cutout_service import SOURCE as PERSON_FINDER, helper
 from app.services.job_service import JobCancelled
 
@@ -503,7 +503,7 @@ def render(folder: Path, cameras: bytes, fps: float, target: Path | None, on_pro
     from app.services.lens_service import hardware_encoder
     facts = json.loads((folder / 'facts.json').read_text())
     each = fly_through.RECORD if onward else FRAME_BYTES
-    dark = [any(struct.unpack_from('<f', cameras, at + 112 + 128 * index)[0] > 0 for at in range(0, len(cameras), each)) for index in range(2 if onward else 1)]  # Which picture has a night.
+    nights = [{struct.unpack_from('<f', cameras, at + 112 + 128 * index)[0] for at in range(0, len(cameras), each)} - {0.0} for index in range(2 if onward else 1)]  # Which picture has a night, below nothing when it is its own.
     width, height, total = facts['width'], facts['height'], len(cameras) // each
     tool, ffmpeg = helper(RENDERER), shutil.which('ffmpeg')
     place = target or mask
@@ -531,8 +531,8 @@ def render(folder: Path, cameras: bytes, fps: float, target: Path | None, on_pro
                     pixels[..., 3] = wanted
                 pixels.tofile(place / f'{name}.rgba')
                 (cv2.imread(str(source / f'{name}-near.png'), cv2.IMREAD_UNCHANGED).astype(np.float32) / 65535).tofile(place / f'{name}.f32')
-            if dark[index]:
-                day_night_service.write(source, place)
+            if nights[index]:
+                (night_alive_service if min(nights[index]) < 0 else day_night_service).write(source, place)
             sources += [str(size['width']), str(size['height']), str(place)]
         draw = subprocess.Popen([str(tool), *sources], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=problems)
         write = subprocess.Popen([ffmpeg, '-nostdin', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', f'{width}x{height}', '-r', f'{fps}', '-i', '-',
@@ -584,7 +584,7 @@ def target_path(picture: Path, seconds: float, fps: int, move: str, strength: fl
     if energy != 'none':
         ident += ['energy', energy]
     if day != 'none':
-        ident += ['day', day, day_night_service.VERSION]
+        ident += ['day', day, night_alive_service.VERSION if day == 'alive' else day_night_service.VERSION]
     if fly:
         ident += fly_through.named(fly_through.resolved(fly))
     return settings.data_dir / 'media' / f'living-{hashlib.sha256(json.dumps(ident).encode()).hexdigest()[:16]}.mp4'
@@ -743,7 +743,7 @@ def make(picture: Path, seconds: float, fps: int = 30, move: str = 'orbit-right'
     if target.is_file():
         return target
     if day != 'none':
-        day_night_service.check(folder)
+        (night_alive_service if day == 'alive' else day_night_service).check(folder)
     cameras, onward = shot(folder, seconds, fps, move, strength, dust, mist, weather, amount, to_dust, fly, energy=energy, day=day)
     render(folder, cameras, fps, target, lambda done: on_progress(60 + done * 39 // 100), should_cancel, onward=onward)
     on_progress(100)

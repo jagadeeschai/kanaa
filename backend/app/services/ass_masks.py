@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ctypes
 import ctypes.util
+import re
 import threading
 from pathlib import Path
 
@@ -17,6 +18,7 @@ import numpy as np
 _LIBRARY_PATHS = ('/opt/homebrew/lib/libass.dylib', '/usr/local/lib/libass.dylib', ctypes.util.find_library('ass'))
 SHAPING_COMPLEX = 1
 FONT_PROVIDER_AUTODETECT = 1
+LINE_SPACING = 'Line spacing:'  # A comment in a title's script: pixels added between its lines, which ASS itself cannot say.
 
 
 class _Image(ctypes.Structure):
@@ -49,6 +51,7 @@ def _lib():
         lib.ass_set_fonts_dir.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
         lib.ass_set_extract_fonts.argtypes = [ctypes.c_void_p, ctypes.c_int]
         lib.ass_set_frame_size.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int]
+        lib.ass_set_line_spacing.argtypes = [ctypes.c_void_p, ctypes.c_double]
         lib.ass_set_shaper.argtypes = [ctypes.c_void_p, ctypes.c_int]
         lib.ass_set_fonts.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_int]
         lib.ass_read_memory.restype = ctypes.c_void_p
@@ -101,6 +104,8 @@ def masks(script: str, fonts: Path, size: tuple[int, int], at_ms: int = 0) -> li
         lib.ass_set_frame_size(renderer, size[0], size[1])
         lib.ass_set_shaper(renderer, SHAPING_COMPLEX)
         lib.ass_set_fonts(renderer, None, None, FONT_PROVIDER_AUTODETECT, None, 1)
+        apart = re.search(rf'^; {LINE_SPACING} (-?[\d.]+)$', script, re.M)
+        lib.ass_set_line_spacing(renderer, float(apart[1]) if apart else 0.0)
         track = lib.ass_read_memory(library, data, len(data), None)
         if not track:
             lib.ass_renderer_done(renderer)

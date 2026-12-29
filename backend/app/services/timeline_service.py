@@ -727,7 +727,9 @@ def write_title(path: Path, item: Text, fmt: Format, plain: bool = False, letter
         sub = line(item.subtitle, sub_size, item.subtitle_color or item.color, item.subtitle_spacing)
         lines = [sub, *lines] if item.subtitle_above else [*lines, sub]
     family = DEFAULT_LYRIC_FONT[0]
+    from app.services import ass_masks
     path.write_text(f"""[Script Info]
+; {ass_masks.LINE_SPACING} {item.line_spacing / 100 * title_size:.2f}
 ScriptType: v4.00+
 PlayResX: {width}
 PlayResY: {height}

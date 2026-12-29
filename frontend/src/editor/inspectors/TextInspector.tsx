@@ -57,10 +57,11 @@ export function TextInspector() {
     <Group title="Font" tab="style" summary={fontNames(text)} changed={Boolean(text.font || text.tamil_font)} keywords="font typeface lettering tamil english handwriting add your own">
       <FontsWithYours text={text} onChange={onChange}/>
     </Group>
-    <Group title="Position" tab="style" summary={t(PLACES[text.position])} keywords="position place top middle bottom align left right centre letter spacing depth behind skyline scene">
+    <Group title="Position" tab="style" summary={t(PLACES[text.position])} keywords="position place top middle bottom align left right centre letter line spacing gap between lines depth behind skyline scene">
     <Chips label="Position" options={[{ id: 'top', label: 'Top' }, { id: 'center', label: 'Middle' }, { id: 'bottom', label: 'Bottom' }]} value={text.position} onPick={(position) => onChange({ position })}/>
     <Chips label="Alignment" options={[{ id: 'left' as const, label: 'Left' }, { id: 'center' as const, label: 'Centre' }, { id: 'right' as const, label: 'Right' }]} value={text.align ?? 'center'} onPick={(align) => onChange({ align })}/>
     <ValueSlider label="Letter spacing" value={text.spacing ?? 0} min={0} max={30} step={1} defaultValue={0} onChange={(spacing, group) => onChange({ spacing: Math.round(spacing) }, group)}/>
+    {(text.text.includes('\n') || Boolean(text.line_spacing)) && <ValueSlider label="Space between lines" value={text.line_spacing ?? 0} min={-60} max={60} step={1} defaultValue={0} unit="%" onChange={(line_spacing, group) => onChange({ line_spacing: Math.round(line_spacing) }, group)}/>}
     <DepthPlacer text={text} placing={placing} onPlace={onPlace}/>
     </Group>
     <Group title="Karaoke" tab="style" startOpen={Boolean(text.karaoke)} changed={Boolean(text.karaoke)} keywords="karaoke highlight sing along words lyrics light up">

@@ -40,7 +40,7 @@ export const TEXT_SECONDS = 3;
 export const TEXT_TYPE_DELAY_MS = 250;
 export const CAPTION_FETCHES = 3;
 export const STYLE_NAMES: Record<string, string> = { size: 'Size', color: 'Colour', font: 'Font', tamil_font: 'Tamil font', style: 'Style', position: 'Position', enter: 'Enter', exit: 'Exit',
-  transform: 'Place and motion', align: 'Alignment', band_color: 'Band colour', design: 'Design', spacing: 'Letter spacing', subtitle_size: 'Subtitle size', subtitle_color: 'Subtitle colour',
+  transform: 'Place and motion', align: 'Alignment', band_color: 'Band colour', design: 'Design', spacing: 'Letter spacing', line_spacing: 'Space between lines', subtitle_size: 'Subtitle size', subtitle_color: 'Subtitle colour',
   look: 'Look', adjust: 'Colour adjustments', volume: 'Volume', muted: 'Mute', fade_in: 'Fade in', fade_out: 'Fade out' };
 export const BRAND_FOLDER = 'Brand';
 export const isBrandImage = (item: Photo) => item.media_type === 'image' && (/brand/i.test(item.folder ?? '') || /logo/i.test(item.filename));

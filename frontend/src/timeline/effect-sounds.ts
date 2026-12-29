@@ -133,7 +133,7 @@ export function soundCues(timeline: Timeline, madeLength: (mediaId: number) => n
 
   // Crickets, from when night has fallen in a picture until morning comes. Weather has a sound of its own.
   let dark: { id: string; from: number; to: number } | null = null;
-  const nights = [...main.filter((clip) => clip.living?.day && clip.living.day !== 'none' && !AIR[clip.living.weather ?? 'none']), null];
+  const nights = [...main.filter((clip) => clip.living?.day && clip.living.day !== 'none' && clip.living.day !== 'alive' && !AIR[clip.living.weather ?? 'none']), null];
   for (const clip of nights) {
     const day = clip?.living!.day, turns = clip ? clip.start + ((madeLength(clip.media_id) ?? clip.in + clip.out) * NIGHT_FALLS - clip.in) / clip.speed : 0, end = clip ? clip.start + clipLength(clip) : 0;
     const from = clip ? (day === 'to-night' ? Math.max(clip.start, turns) : clip.start) : Infinity, to = day === 'to-day' ? Math.min(end, turns) : end;

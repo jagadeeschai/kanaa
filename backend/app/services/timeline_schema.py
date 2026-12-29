@@ -198,7 +198,7 @@ class LivingShot(Strict):
     weather_amount: float = Field(default=0, ge=0, le=1)
     to_dust: Literal['none', 'away', 'away-gold', 'form', 'form-gold'] = 'none'  # The people turn to dust, or form out of it.
     energy: Literal['none', 'ribbons-gold', 'ribbons-blue', 'ribbons-rose', 'ribbons-fire', 'energy-gold', 'energy-blue', 'energy-rose', 'energy-fire'] = 'none'  # Light trails circling the people, or energy along their outline.
-    day: Literal['none', 'to-night', 'night', 'to-day'] = 'none'  # Evening falls over the picture, it is night, or morning comes.
+    day: Literal['none', 'to-night', 'night', 'to-day', 'alive'] = 'none'  # Evening falls over the picture, it is night, or morning comes.
 
 
 class Flight(Strict):
@@ -953,6 +953,7 @@ class Text(Strict):
     subtitle_color: Optional[str] = Field(default=None, pattern=r'^#[0-9a-fA-F]{6}$')
     subtitle_above: bool = False
     subtitle_spacing: int = Field(default=0, ge=0, le=30)  # Letter spacing, in points at 720 wide.
+    line_spacing: int = Field(default=0, ge=-60, le=60)  # Added between its lines, as a share of the title's size in %; below 0 brings them closer.
     spacing: int = Field(default=0, ge=0, le=30)  # The title's own letter spacing, same units — the wide-tracked cinematic look.
     align: Literal['left', 'center', 'right'] = 'center'
     band_color: Optional[str] = Field(default=None, pattern=r'^#[0-9a-fA-F]{6}$')  # The box behind a band title.
@@ -964,7 +965,7 @@ class Text(Strict):
 
     @property
     def designed(self) -> bool:
-        return bool(self.subtitle) or self.align != 'center' or self.band_color is not None or bool(self.font) or bool(self.tamil_font) or self.spacing > 0 or self.design is not None or self.karaoke is not None or self.style == 'plain' or self.layout is not None
+        return bool(self.subtitle) or self.align != 'center' or self.band_color is not None or bool(self.font) or bool(self.tamil_font) or self.spacing > 0 or self.line_spacing != 0 or self.design is not None or self.karaoke is not None or self.style == 'plain' or self.layout is not None
 
     @property
     def length(self) -> float:

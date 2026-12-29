@@ -155,7 +155,7 @@ function SimplePicture({ clip, onMore }: { clip: Clip; onMore: () => void }) {
     {isPicture && <Part title="Time of day">
       <div className="ez-tiles ez-pairs">{DAY_TURNS.map(({ id, label }) => <button key={id} className={`ez-tile${turn === id ? ' on' : ''}`} aria-pressed={turn === id} onClick={() => { if (id !== turn || making) remake('day', dayChoice(clip, id)); }}>
         <span className="ez-tile-picture"><i className={`ez-shot ez-day-${id}`} style={{ backgroundImage: `url("${thumb}")` }}/>{id !== 'none' && <i className={`ez-dark ez-dark-${id}`}/>}</span><span>{ez(label)}</span></button>)}</div>
-      {turn !== 'none' && !moving && <p className="ez-note">{ez(turn === 'to-night' ? 'The sky goes to dusk and then to stars, and lamps come on.' : turn === 'night' ? 'Stars and lamps from the first moment.' : 'The lamps go out and daylight comes back.')}</p>}
+      {turn !== 'none' && !moving && <p className="ez-note">{ez(turn === 'to-night' ? 'The sky goes to dusk and then to stars, and lamps come on.' : turn === 'night' ? 'Stars and lamps from the first moment.' : turn === 'alive' ? 'Stars twinkle, the moon glows and flames burn. For a picture taken at night.' : 'The lamps go out and daylight comes back.')}</p>}
       {asked === 'day' && progress}
     </Part>}
     {isPicture && <Part title="The people in it">
