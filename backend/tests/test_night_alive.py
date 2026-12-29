@@ -17,7 +17,7 @@ MOON, FLAME = (700, 110, 34), (240, 420)
 FACTS = {'width': WIDTH, 'height': HEIGHT, 'pivot': 0.6, 'centre': [0.5, 0.5], 'light': [1.0, 0.9, 0.7], 'rough': False}
 
 
-def scene(folder: Path, bright: float = 1.0, moon: bool = True, flame: bool = True) -> np.ndarray:
+def scene(folder: Path, bright: float = 1.0, moon: bool = True, flame: bool = True, bulb: bool = False) -> np.ndarray:
     """A night sky with a moon over dark ground, an oil lamp burning on it. Gives the nearness of the scene."""
     import cv2
     near = np.zeros((HEIGHT, WIDTH), np.float32)
@@ -32,8 +32,13 @@ def scene(folder: Path, bright: float = 1.0, moon: bool = True, flame: bool = Tr
         ys, xs = np.mgrid[:HEIGHT, :WIDTH]
         glow = np.exp(-np.hypot(xs - x, ys - y) / 26)[..., None]
         back = np.clip(back + glow * np.array([20, 80, 170]), 0, 255).astype(np.uint8)
-        cv2.ellipse(back, (x, y), (9, 24), 0, 0, 360, (60, 150, 250), -1, cv2.LINE_AA)
-        cv2.ellipse(back, (x, y + 2), (6, 18), 0, 0, 360, (240, 252, 255), -1, cv2.LINE_AA)
+        for grown, colour in ((1.45, (60, 150, 250)), (1.0, (240, 252, 255))):  # Widest low down, a point at the top.
+            side = [(x + way * grown * 8 * np.sin(np.pi * at ** 1.9) ** .8, y + grown * (at * 44 - 26)) for way in (-1, 1) for at in np.linspace(0, 1, 40)[::way]]
+            cv2.fillPoly(back, [np.round(np.array(side) * 16).astype(np.int32)], colour, cv2.LINE_AA, 4)
+    if bulb:
+        x, y = FLAME
+        cv2.ellipse(back, (x, y), (22, 28), 0, 0, 360, (70, 160, 225), -1, cv2.LINE_AA)
+        cv2.ellipse(back, (x, y), (8, 16), 0, 0, 360, (240, 252, 255), -1, cv2.LINE_AA)
     empty = np.zeros((HEIGHT, WIDTH), np.uint8)
     for name, cover, depth in (('back', np.full_like(empty, 255), near), ('middle', empty, near), ('front', empty, near)):
         cv2.imwrite(str(folder / f'{name}.png'), np.dstack([(back * bright).clip(0, 255).astype(np.uint8), cover]))
@@ -59,6 +64,19 @@ class Finds(unittest.TestCase):
         self.assertLess(abs(x * WIDTH - FLAME[0]) + abs(y * HEIGHT - FLAME[1]), 8)
         self.assertGreater(tall, 1.4)
         self.assertEqual((kind, layer), (alive.FLAME, 0))
+
+    def test_a_bulb_is_no_flame(self):
+        """It may flicker, but its glass never bends."""
+        with tempfile.TemporaryDirectory() as folder:
+            facts = studied(folder, flame=False, bulb=True)
+        self.assertEqual(facts['lights'], [])
+        self.assertGreater(facts['warm'], 0)
+
+    def test_the_moon_plays_only_on_water(self):
+        light = np.full((100, 200), .05)
+        self.assertFalse(alive.on_water(light, [.5, .2, .03], .6))
+        light[60:, 96:104] = .4
+        self.assertTrue(alive.on_water(light, [.5, .2, .03], .6))
 
     def test_a_picture_by_daylight_has_none_and_is_refused(self):
         with tempfile.TemporaryDirectory() as folder:

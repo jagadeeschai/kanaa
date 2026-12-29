@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
-VERSION = 1
+VERSION = 2
 MOST = 40  # Lights a picture can have.
 FLAME, FIRE = 4, 5  # A flame sways on its wick; a fire rolls upwards.
 SIDE = 1600  # The long side it is studied at.
@@ -97,8 +97,48 @@ def flames_in(rgb: np.ndarray, moon: list[float] | None = None) -> list[list[flo
     return out[:MOST]
 
 
+def burns(rgb: np.ndarray, light: list[float]) -> bool:
+    """Whether this really is a flame, looked at from close by: its heart comes to a point at the top and is widest low
+    down, in warm light. A bulb's narrows again to its neck or its foot, a reflection is as wide all the way, and skin or
+    a petal has no such light round it. One that is not sure stays still: a flame that only flickers looks right, a bulb
+    that bends does not."""
+    import cv2
+    height, width = rgb.shape[:2]
+    half = light[2] * max(height, width)
+    tall = half * light[3]
+    x, y = light[0] * width, light[1] * height
+    near = rgb[max(0, int(y - 2 * tall)):int(y + 2 * tall) + 1, max(0, int(x - 4 * half)):int(x + 4 * half) + 1]
+    row, column = y - max(0, int(y - 2 * tall)), x - max(0, int(x - 4 * half))
+    scale = 40 / max(half, 1)
+    near = cv2.resize(near, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC if scale > 1 else cv2.INTER_AREA)
+    row, column = min(near.shape[0] - 1, int(row * scale)), min(near.shape[1] - 1, int(column * scale))
+    grey = cv2.GaussianBlur(cv2.cvtColor(near, cv2.COLOR_RGB2GRAY), (0, 0), 2)
+    heart = grey[max(0, row - 30):row + 30, max(0, column - 20):column + 20].max()
+    _, labels = cv2.connectedComponents((grey > max(200, int(heart) - 18)).astype(np.uint8))
+    if heart < 236 or not labels[row, column]:
+        return False
+    core = labels == labels[row, column]
+    rows = np.flatnonzero(core.any(axis=1))
+    wide = core.sum(axis=1)[rows[0]:rows[-1] + 1].astype(np.float32)
+    most = float(np.percentile(wide, 95))
+
+    def share(top: float, bottom: float) -> float:
+        return float(wide[int(top * len(wide)):max(int(bottom * len(wide)), int(top * len(wide)) + 1)].mean()) / most
+    around = cv2.dilate(core.astype(np.uint8), np.ones((25, 25), np.uint8)) - cv2.dilate(core.astype(np.uint8), np.ones((9, 9), np.uint8))
+    warm = (near[..., 0].astype(np.float32) - near[..., 2])[around > 0]
+    return len(wide) > 1.45 * most and share(0, .1) < .31 and share(.1, .25) < .55 and share(.7, .85) > .86 and warm.size > 0 and float(warm.mean()) > 70
+
+
+def on_water(light: np.ndarray, moon: list[float], horizon: float) -> bool:
+    """Whether the moon lies on water: a bright path under it, darker to both sides."""
+    height, width = light.shape
+    across = np.abs((np.arange(width) + .5) / width - moon[0])
+    land = light[int(min(.95, horizon) * height):]
+    return bool(land.size) and float(land[:, across < .04].mean()) > 1.5 * float(land[:, (across > .11) & (across < .24)].mean())
+
+
 def study(folder: Path) -> dict:
-    """What there is to bring alive, beside the picture's layers: `alive-1.json`, and its sky and clouds in a picture."""
+    """What there is to bring alive, beside the picture's layers: `alive-2.json`, and its sky and clouds in a picture."""
     import cv2
     from app.services.day_night_service import clouds_of, sky_of
     from app.services.living_picture_service import nearness
@@ -121,7 +161,8 @@ def study(folder: Path) -> dict:
     stars = open_.mean() > .08 and float(np.median(light[open_ > .5])) < NIGHT
     moon = moon_in(small, open_)
     dark = float(np.median(light)) < .35 and (open_.mean() < .03 or float(np.median(light[open_ > .5])) < NIGHT)  # By daylight or before a sunset what is warm and bright is no fire.
-    lights = flames_in(small, moon) if dark else []
+    close = np.ascontiguousarray(whole.astype(np.uint8)[..., ::-1])
+    lights = [lamp for lamp in flames_in(small, moon) if lamp[4] == FIRE or burns(close, lamp)] if dark else []
     for lamp in lights:  # Which layer it stands in: 0 the scene, 1 what stands in it, 2 the people.
         row, column = min(height - 1, int(lamp[1] * height)), min(width - 1, int(lamp[0] * width))
         lamp.append(2 if covers[1][row, column] > .5 else 1 if covers[0][row, column] > .5 else 0)
@@ -129,22 +170,24 @@ def study(folder: Path) -> dict:
     warm = (light > .55) & (small[..., 0].astype(int) - small[..., 2] > 60)
     facts = {'stars': bool(stars), 'warm': round(float(warm.mean()), 5) if dark else 0.0, 'moon': moon, 'horizon': float(rows.max() / height) if rows.size else 0.0,
              'moon_in': int(covers[0][int(moon[1] * height), int(moon[0] * width)] > .5) if moon else 0,
+             'water': bool(moon and rows.size and on_water(light, moon, float(rows.max() / height))),
              'lights': [[round(float(value), 5) for value in lamp] for lamp in lights]}
-    cv2.imwrite(str(folder / f'alive-{VERSION}.png'), np.dstack([np.zeros_like(sky, np.uint8), (clouds * 255 + .5).astype(np.uint8), (sky * 255 + .5).astype(np.uint8)]), [cv2.IMWRITE_PNG_COMPRESSION, 2])
+    wide = cv2.GaussianBlur(sky.astype(np.float32), (0, 0), .018 * max(width, height)).clip(0, 1)  # Where moonlight spreads: no edge of the sky may show in it.
+    cv2.imwrite(str(folder / f'alive-{VERSION}.png'), np.dstack([(wide * 255 + .5).astype(np.uint8), (clouds * 255 + .5).astype(np.uint8), (sky * 255 + .5).astype(np.uint8)]), [cv2.IMWRITE_PNG_COMPRESSION, 2])
     kept.write_text(json.dumps(facts))
     return facts
 
 
 def write(folder: Path, into: Path) -> None:
     """For living_render, in the files a night has: its Night (tone unused, horizon, moon, how many lights, then whether
-    there are stars, which layer the moon is in and whether warm light plays), and a Lamp for each light: `near` holds its height over its width and `when` its layer."""
+    there are stars, which layer the moon is in, whether warm light plays and whether the moon lies on water), and a Lamp for each light: `near` holds its height over its width and `when` its layer."""
     import cv2
     from app.services.day_night_service import HEAD, LAMP
     facts = study(folder)
     cv2.cvtColor(cv2.imread(str(folder / f'alive-{VERSION}.png')), cv2.COLOR_BGR2RGBA).tofile(into / 'night.rgba')
     luck = np.random.default_rng(len(facts['lights']) + 7)
     lamps = b''.join(struct.pack(LAMP, x, y, tall, size, layer, kind, float(luck.random()), power) for x, y, size, tall, kind, power, layer in facts['lights'])
-    (into / 'night.f32').write_bytes(struct.pack(HEAD, 1, 1, 1, facts['horizon'], *(facts['moon'] or [0, 0, 0]), len(facts['lights']), float(facts['stars']), facts['moon_in'], float(facts['warm'] > 0), *[0.0] * 5) + lamps)
+    (into / 'night.f32').write_bytes(struct.pack(HEAD, 1, 1, 1, facts['horizon'], *(facts['moon'] or [0, 0, 0]), len(facts['lights']), float(facts['stars']), facts['moon_in'], float(facts['warm'] > 0), float(facts['water']), *[0.0] * 4) + lamps)
 
 
 def check(folder: Path) -> None:

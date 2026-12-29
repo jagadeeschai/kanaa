@@ -634,15 +634,16 @@ static float3 alive(float3 colour, float sky, float clouds, float2 b, float2 siz
         float breath = 0.5 + 0.5 * sin(c.seconds * 1.15 - 0.6); float3 shine = float3(1.0, 0.93, 0.78);
         // On the water under it: each glint by itself, in the scene alone, where the picture has light already.
         float away = abs(b.x - middle_.x) / size.x, below = smoothstep(0.98, 1.08, h) * smoothstep(0.24, 0.08, away), glint = smoothstep(0.045, 0.30, dot(own, float3(0.2126, 0.7152, 0.0722)));
-        if (below > 0.0) own *= 1.0 + below * glint * 1.5 * (drifting(b / unit / float2(26.0, 6.5) + 3.0, c.seconds * 2.6) - 0.46);
+        if (below > 0.0 && night.spare[3] > 0.5) own *= 1.0 + below * glint * 1.5 * (drifting(b / unit / float2(26.0, 6.5) + 3.0, c.seconds * 2.6) - 0.46);
         own *= 1.0 + 0.13 * breath * smoothstep(1.05, 0.95, d);
     }
     return coded(own);
 }
-static float3 moonlit(float2 q, float2 size, constant Frame &c, constant Night &night) {  // What the moon sheds round itself.
+static float3 moonlit(float3 colour, float2 q, float2 size, constant Frame &c, constant Night &night) {  // What the moon sheds round itself.
     float r = night.moon[2] * max(size.x, size.y); if (r <= 0.0) return 0.0;
     float d = distance(q, float2(night.moon[0], night.moon[1]) * size) / r, breath = 0.5 + 0.5 * sin(c.seconds * 1.15 - 0.6);
-    return float3(1.0, 0.93, 0.76) * smoothstep(0.7, 1.05, d) * ((0.06 + 0.13 * breath) * exp(-max(0.0, d - 1.0) / 0.8) + (0.016 + 0.030 * breath) * exp(-d / 5.0));
+    float3 own = straight(colour), air = own / max(0.004, max(own.r, max(own.g, own.b)));  // It takes the colour of the air it lights.
+    return float3(1.0, 0.95, 0.84) * mix(float3(1.0), air, 0.65) * smoothstep(0.7, 1.05, d) * ((0.06 + 0.13 * breath) * exp(-max(0.0, d - 1.0) / 0.8) + (0.016 + 0.030 * breath) * exp(-d / 5.0));
 }
 struct Flame { float4 place [[position]]; float size [[point_size]]; float wide; float r; float on; float bowl; float kind [[flat]]; float own [[flat]]; float sway; };
 vertex Flame lampPoint(uint id [[vertex_id]], constant Frame &c [[buffer(0)]], constant float2 &size [[buffer(1)]], constant Lamp *lamps [[buffer(2)]], constant Flight &fly [[buffer(3)]], constant float &near_ [[buffer(4)]]) {
@@ -735,11 +736,11 @@ kernel void draw(texture2d<float> back [[texture(0)]], texture2d<float> middle [
         airy *= mix(float3(1.0), float3(0.30, 0.38, 0.56), c.night); level *= 1.0 - 0.72 * c.night;
     }
     if (living) {
-        float2 sky = evenings.sample(smooth, b).rg;
+        float3 sky = evenings.sample(smooth, b).rgb;
         colour = alive(playing(colour, b, 0.0, size, c, night, lamps), sky.r, sky.g, b, size, c, night);
         things.rgb = playing(things.rgb, m, 1.0, size, c, night, lamps); people.rgb = playing(people.rgb, f, 2.0, size, c, night, lamps);
-        colour = coded(straight(colour) + moonlit(b, size, c, night) * mix(0.06, 1.0, sky.r));  // The land stays as dark as it is.
-        things.rgb = coded(straight(things.rgb) + moonlit(m, size, c, night) * (night.spare[1] > 0.5 ? 1.0 : evenings.sample(smooth, m).r));  // The sky at a leaf's edge is lit as the sky behind it.
+        colour = coded(straight(colour) + moonlit(colour, b, size, c, night) * mix(0.06, 1.0, smoothstep(0.42, 0.96, sky.b)));  // The land stays as dark as it is.
+        things.rgb = coded(straight(things.rgb) + moonlit(things.rgb, m, size, c, night) * (night.spare[1] > 0.5 ? 1.0 : evenings.sample(smooth, m).r * smoothstep(0.42, 0.96, evenings.sample(smooth, m).b)));  // The sky at a leaf's edge is lit as the sky behind it.
     }
     float3 ground = colour;  // The scene as it is now, for what is left of it in a flight.
     if (c.mist > 0.0) {  // Thicker the farther away, drifting slowly, and never over what stands in front.
