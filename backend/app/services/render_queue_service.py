@@ -141,6 +141,19 @@ def _finish(job_id: str, status: str, *, error: str | None = None, **fields: Any
     prune_finished_jobs()
 
 
+def _knows_its_number(target: Callable[..., Any]) -> None:
+    """Most work reports its progress under the number `enqueue_render` gives back, a name its own function closes over. On a
+    busy Mac this thread can get there before the caller has it, so it waits for what is still empty."""
+    until = time.monotonic() + 5
+    for cell in getattr(target, '__closure__', None) or ():
+        while time.monotonic() < until:
+            try:
+                cell.cell_contents
+                break
+            except ValueError:
+                time.sleep(0.002)
+
+
 def _work(lane: str, generation: int) -> None:
     while _generation[lane] == generation:
         try:
@@ -157,6 +170,7 @@ def _work(lane: str, generation: int) -> None:
         update_job(job_id, status='running', phase=None)
         _save(job_id, 'UPDATE render_jobs SET status = ? WHERE id = ?', ('running',))
         try:
+            _knows_its_number(target)
             _finish(job_id, 'done', **target(cancel.is_set))
         except JobCancelled:
             _finish(job_id, 'cancelled', error=CANCELLED_MESSAGE)

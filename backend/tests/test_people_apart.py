@@ -124,6 +124,18 @@ class TellingApart(unittest.TestCase):
         self.assertEqual(len(seen), 2)
         self.assertEqual(labels[10, 10, 31], labels[10, 20, 24])
 
+    def test_no_piece_of_them_is_left_behind(self):
+        everyone, others, region = np.zeros((60, 90), bool), np.zeros((60, 90), bool), np.zeros((60, 90), np.uint8)
+        everyone[5:55, 20:32] = True  # Them, of whom the finder saw all but the feet.
+        region[2:40, 16:40] = 255
+        everyone[5:55, 60:72] = others[5:55, 60:72] = True  # Somebody else.
+        everyone[45:55, 80:86] = True  # Something by itself, nobody's.
+        whole = apart.with_the_rest(region, everyone, others) > 127
+        self.assertTrue(whole[5:55, 20:32].all())
+        self.assertFalse(whole[:, 58:].any())
+        region[8:], region[:8, 20:32] = 0, 255  # Only the hair is in reach: it may well be somebody else.
+        self.assertTrue(np.array_equal(apart.with_the_rest(region, everyone, others), region))
+
     def test_nobody_is_nobody(self):
         labels, seen = apart.tell_apart(np.zeros((3, 20, 20, 3), np.uint8), [[], [], []], 3)
         self.assertEqual((labels.max(), seen), (0, {}))

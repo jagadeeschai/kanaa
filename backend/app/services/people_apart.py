@@ -25,7 +25,7 @@ import numpy as np
 from app.services.job_service import JobCancelled
 from app.services.media_probe import MediaFacts
 
-VERSION = 2
+VERSION = 3
 LOOKS, MOST_LOOKS = 10, 400  # Times a second people are looked for, and at most in a part.
 WIDE = 640  # The longer side of what the finder is given.
 HALF = 2  # Everything after the finder is worked out at half of that.
@@ -629,10 +629,27 @@ def with_the_missed(masks: np.ndarray, place: Path) -> None:
             np.maximum(mask, cv2.GaussianBlur(theirs, (0, 0), 1.2), out=mask)
 
 
-def regions(place: Path, who: Choice, start: float, near: np.ndarray | None = None) -> tuple[np.ndarray, int]:
+def with_the_rest(region: np.ndarray, everyone: np.ndarray, others: np.ndarray) -> np.ndarray:
+    """A figure mostly theirs is theirs altogether: a foot, a hem or a pair of shoes too far from what the finder saw of them
+    (a guitar on the back hides who carries it) would else be left standing by itself. `others`: where somebody else is."""
+    import cv2
+    free = (everyone & ~cv2.dilate(others.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool)).astype(np.uint8)
+    many, pieces = cv2.connectedComponents(free, connectivity=4)
+    if many < 2:
+        return region
+    whole = np.bincount(pieces.ravel(), minlength=many)
+    own = np.bincount(pieces.ravel(), weights=(region > 127).ravel(), minlength=many)
+    theirs = own >= 0.5 * whole
+    theirs[0] = False
+    rest = cv2.dilate(theirs[pieces].astype(np.uint8) * 255, np.ones((5, 5), np.uint8))
+    return np.where(others, region, np.maximum(region, rest))
+
+
+def regions(place: Path, who: Choice, start: float, near: np.ndarray | None = None, everyone: np.ndarray | None = None) -> tuple[np.ndarray, int]:
     """For every look, the part of the picture that is nearer to those chosen than to anybody else (0..255), and how many
     frames lie between two looks. Nothing when none of them is in this part. `near`: how near everything is in every frame, to
-    part two who were taken for one."""
+    part two who were taken for one. `everyone`: the cut-outs of all of them in every frame, so nobody chosen leaves a piece of
+    themselves behind."""
     import cv2
     known = json.loads((place / 'people.json').read_text())
     with np.load(place / 'labels.npz') as file:
@@ -650,6 +667,9 @@ def regions(place: Path, who: Choice, start: float, near: np.ndarray | None = No
         others = (here > 0) & ~mine
         away = cv2.distanceTransform((~others).astype(np.uint8), cv2.DIST_L2, 5) if others.any() else np.full(here.shape, 1e6, np.float32)
         out[index] = np.clip((np.minimum(away, reach) - own) * 60 + 127.5, 0, 255)
+        if everyone is not None:
+            cut = cv2.resize(everyone[min(index * known['every'], len(everyone) - 1)], here.shape[::-1], interpolation=cv2.INTER_AREA) > 127
+            out[index] = with_the_rest(out[index], cut, others)
     if len(out) > 2:  # One look that gave a sleeve to somebody else is voted out by those round it.
         out[1:-1] = np.median(np.stack([out[:-2], out[1:-1], out[2:]]), axis=0).astype(np.uint8)
     return out, known['every']

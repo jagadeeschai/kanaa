@@ -85,6 +85,21 @@ class RenderQueueTests(unittest.TestCase):
             wait_until_done(job)
         self.assertEqual((len(listed), listed[-1]), (render_queue.RECENT_JOB_LIMIT + 1, running))
 
+    def test_work_waits_until_the_caller_knows_its_number(self):
+        seen = []
+
+        def run(_):
+            seen.append(number)
+            return {}
+        with patch.object(render_queue, '_finish', wraps=render_queue._finish) as finish:
+            given = render_queue.enqueue_render('test', 'quick', run)
+            time.sleep(0.3)  # The work is taken up long before the next line.
+            number = given
+            until = time.monotonic() + 5
+            while not finish.called and time.monotonic() < until:
+                time.sleep(0.01)
+        self.assertEqual((seen, finish.call_args.args[:2]), ([given], (given, 'done')))
+
     def test_two_exports_still_take_turns(self):
         running, overlapped = [0], [False]
 

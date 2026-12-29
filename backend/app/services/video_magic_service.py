@@ -258,7 +258,7 @@ def only(kept: dict, known: dict, place: Path, who: list[list[float]], start: fl
     """Makes the light and the dust be for those chosen (people_apart), in place of the largest."""
     import cv2
     people_apart.with_the_missed(kept['masks'], place)
-    region, every = people_apart.regions(place, who, start, kept['near'])
+    region, every = people_apart.regions(place, who, start, kept['near'], kept['masks'])
     count, (height, width) = len(kept['masks']), kept['figure'].shape[1:]
     kept['region'], kept['every'] = region, every
     figure = np.zeros((count, height, width), bool)
@@ -951,7 +951,7 @@ def before_ring(kept: dict, known: dict, place: Path, who: list[list[float]] | N
         return None
     figure, chosen, out, every = kept['figure'], kept.get('region'), None, 1
     for each in people:
-        region, every = people_apart.regions(place, [[each['at'], each['x'], each['y']]], start, kept['near'])
+        region, every = people_apart.regions(place, [[each['at'], each['x'], each['y']]], start, kept['near'], kept['masks'])
         at = min(len(figure) - 1, max(0, round((each['at'] - start) * known['fps'])))
         x, y = min(figure.shape[2] - 1, int(each['x'] * figure.shape[2])), min(figure.shape[1] - 1, int(each['y'] * figure.shape[1]))
         if (chosen is not None and any(abs(a - each['at']) < 0.01 and abs(b - each['x']) < 0.01 and abs(c - each['y']) < 0.01 for a, b, c in who or [])) or (chosen is None and figure[at, y, x]):
