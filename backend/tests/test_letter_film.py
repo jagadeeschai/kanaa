@@ -62,6 +62,8 @@ class Plan(unittest.TestCase):
         self.assertLess(abs(track[-60][3]), .01, 'seen straight on')
         self.assertLess(letters.FAR / track[-1][2] * letters.WIDE, .95, 'and not grown off the frame')
         self.assertEqual(plan['lines'], ['உடனே விழி', 'தமிழா!'])
+        rush = lambda when: plan['frames'][round(when * 30)]['rush']  # noqa: E731
+        self.assertEqual((rush(1), rush(7.5), rush(8 + letters.BACK / 2)), (0, 1, 0), 'photos have their own light once they stop rushing')
 
     def test_what_cannot_be_made_is_refused(self):
         for count, words, seconds, style in ((2, 'x', 16, 'red'), (41, 'x', 16, 'red'), (5, ' ', 16, 'red'), (5, 'x', 9, 'red'), (5, 'x', 30, 'red'), (5, 'x', 16, 'lamps')):

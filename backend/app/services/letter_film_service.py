@@ -21,7 +21,7 @@ from app.core.config import settings
 from app.services.title_sequence_service import FONTS, _clean, _smooth, _step, film, rows
 
 SOURCE = Path(__file__).resolve().parents[2] / 'native' / 'letter_film.swift'
-VERSION = 1
+VERSION = 2
 STYLES = ('red', 'gold', 'silver')
 FEWEST, MOST = 3, 40
 VISITS = 24  # Photos it stops at; the others are seen on the wall.
@@ -145,7 +145,7 @@ def plan(photos: list[dict], words: str, seconds: float, fps: float, width: int,
         many = int(min(MOST_MOMENTS, max(MOMENTS, rush * 260)))
         frames.append({'cameras': [camera(when + SHUTTER / fps * (n / many - .5)) for n in range(many)], 'seconds': round(when, 4),
                        'written': round(float(np.interp(when, t, written)), 4), 'turned': round(float(np.interp(when, t, turned)), 4),
-                       'rush': round(float(np.clip((when - run * .35) / (run * .4), 0, 1)), 4),
+                       'rush': round(float(np.clip((when - run * .35) / (run * .4), 0, 1) * (1 - _step(run, run + BACK * .5, np.array(when)))), 4),
                        'fade': round(float(_step(0, .25, np.array(when + 1 / fps)) * (1 - _step(seconds - .7, seconds - 1 / fps, np.array(when)))), 4)})
     lines = rows(words) if width > height else words.split(' ')
     return {'width': width, 'height': height, 'seed': seed, 'style': style, 'fonts': [str(path) for path in sorted(FONTS.glob('*.ttf'))], 'latin': 'Inter-Bold', 'tamil': 'Catamaran-Bold',
