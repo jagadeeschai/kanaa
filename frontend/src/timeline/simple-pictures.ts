@@ -6,9 +6,9 @@
  */
 import type { LookName, TransitionKind } from './animation.ts';
 import { shiftKeys } from './keyframes.ts';
-import { livingChoice, livingSource, NO_LOOKS, removeLiving, extrasOf, weatherOf, withDay, withLight, withPeople, type LightId, type LivingChoice, type People } from './living.ts';
+import { livingChoice, livingSource, NO_LOOKS, removeLiving, extrasOf, weatherOf, withDay, withLight, withPeople, withWho, type LightId, type LivingChoice, type People } from './living.ts';
 import { HANDLE } from './living-all.ts';
-import { clipLength, type DayTurn, type LightHue, fillScale, findClip, fittedSize, mainLayer, markOwn, MAX_PHOTO_SECONDS, updateClip, type Clip, type LivingMove, type LivingWeather, type SourceFacts, type Timeline, type VideoLayer } from './model.ts';
+import { clipLength, type DayTurn, type LightHue, fillScale, findClip, fittedSize, mainLayer, markOwn, MAX_PHOTO_SECONDS, updateClip, type Clip, type LivingMove, type LivingWeather, type Place, type SourceFacts, type Timeline, type VideoLayer } from './model.ts';
 import { isSongVideo, replaceClips, type ReplaceResult } from './songSafe.ts';
 
 const round = (value: number) => Math.round(value * 1000) / 1000;
@@ -137,6 +137,8 @@ export const asItIs = (clip: Clip): LivingChoice => (clip.living ? livingChoice(
 export function peopleChoice(clip: Clip, people: People, gold: boolean): LivingChoice | null {
   return orPhoto(withPeople(asItIs(clip), people, gold));
 }
+/** The dust or the light for these people only; nobody chosen: for all of them. */
+export const whoChoice = (clip: Clip, who: Place[]): LivingChoice => withWho(asItIs(clip), who);
 /** Light circling the people, or energy along their outline. Null as above. */
 export const lightChoice = (clip: Clip, light: LightId, hue: LightHue): LivingChoice | null => orPhoto(withLight(asItIs(clip), light, hue));
 /** Evening, night or morning in it. Null as above. */

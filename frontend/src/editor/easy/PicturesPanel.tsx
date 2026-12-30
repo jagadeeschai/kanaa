@@ -12,12 +12,13 @@ import { SimpleContext, useShort } from '../layout';
 import { Inspector, type InspectorBindings } from '../inspectors/ClipInspector';
 import { GalleryNote } from '../gallery';
 import { dropLiving, orderLiving, useMaking } from '../living';
-import { clipLength, mainLayer, type Clip, type DayTurn, type LightHue, type SourceFacts, type Timeline } from '../../timeline/model';
+import { clipLength, mainLayer, type Clip, type DayTurn, type LightHue, type Place, type SourceFacts, type Timeline } from '../../timeline/model';
 import { DAY_TURNS, LIGHT_HUES, lightOf, LIGHTS, livingSource, PEOPLE, peopleOf, type LightId, type LivingChoice, type People } from '../../timeline/living';
-import { type Arrival, allPictures, arrivalOf, ARRIVALS, arrives, arrivingPictures, changePicture, COLOUR_LOOKS, colourOf, dayChoice, hasAir, isOnMain, lightChoice, moveChoice, moveOf, MOVES, movingSeconds, peopleChoice, setArrival, setColour, setStay, setWeather, stayOf, stopMoving, weatherIn, weatherPictures, WEATHERS, type HowMuch, type Move, type WeatherId } from '../../timeline/simple-pictures';
+import { type Arrival, allPictures, arrivalOf, ARRIVALS, arrives, arrivingPictures, changePicture, COLOUR_LOOKS, colourOf, dayChoice, hasAir, isOnMain, lightChoice, moveChoice, moveOf, MOVES, movingSeconds, peopleChoice, setArrival, setColour, setStay, setWeather, stayOf, stopMoving, weatherIn, weatherPictures, WEATHERS, whoChoice, type HowMuch, type Move, type WeatherId } from '../../timeline/simple-pictures';
 import { beforeIt, canFlyInto, flownInto } from '../../timeline/flights';
 import { orderFlights, stopFlights, useFlights } from '../flights';
 import { markMine } from '../../timeline/simple-feel';
+import { PhotoWho } from '../PhotoWho';
 import { makeFeelMoves, stopFeelMoves, useFeelMoves } from './feel-moves';
 import { t } from '../../i18n';
 import { ez } from './easy-words';
@@ -104,6 +105,7 @@ function SimplePicture({ clip, onMore }: { clip: Clip; onMore: () => void }) {
 
   const people = (who: People, gold: boolean) => remake('people', peopleChoice(clip, who, gold));
   const lit = (id: LightId, hue: LightHue) => remake('light', lightChoice(clip, id, hue));
+  const forWho = (chosen: Place[]) => { setTapped(chosen); remake(who === 'stay' ? 'light' : 'people', whoChoice(clip, chosen)); };
   const remake = (part: 'people' | 'light' | 'day', choice: LivingChoice | null) => {
     setAsked(part); setProblem(null);
     if (choice) { pause(); order(clip, source, choice); return; }
@@ -130,6 +132,7 @@ function SimplePicture({ clip, onMore }: { clip: Clip; onMore: () => void }) {
 
   const moving = making && 'progress' in making ? making : null;
   const outside = isVideo ? { id: magicOf(clip).weather, much: howMuch(magicOf(clip)) } : weatherIn(clip), filmsLeft = useMagicLeft(), everywhere = makingAll?.why === 'weather' ? makingAll : null, busy = all && Boolean(makingAll && 'done' in makingAll);
+  const [taps, setTapped] = useState<Place[] | null>(null), chosen = (making && taps) || (clip.living?.who ?? []);
   const { people: who, gold } = peopleOf(clip.living), { light, hue } = lightOf(clip.living), turn: DayTurn = clip.living?.day ?? 'none';
   const flights = useFlights(), flying = flights && 'done' in flights ? flights : null;
   const arrival = flownInto(timeline, clip.id) ? 'fly' : arrivalOf(clip), colour = colourOf(clip), now = moveOf(clip);
@@ -170,6 +173,7 @@ function SimplePicture({ clip, onMore }: { clip: Clip; onMore: () => void }) {
       {light !== 'none' && !moving && <p className="ez-note">{ez(light === 'ribbons' ? 'Light flies round them, behind and in front.' : 'Light burns along their outline.')}</p>}
       {asked === 'light' && progress}
     </Part>}
+    {isPicture && !all && (who !== 'stay' || light !== 'none') && <Part title="Who it is for"><PhotoWho picture={source} who={chosen} onPick={forWho}/></Part>}
     {isVideo && <VideoMagic clip={clip} weather={!all}/>}
     <div className="ez-scope"><Seg label="Change" options={[['one', 'Only this one'], ['all', 'All pictures']]} value={scope} onPick={setScope}/></div>
     {(isPicture || all) && <Part title="Weather">

@@ -31,9 +31,10 @@ from app.services.job_service import JobCancelled
 
 logger = logging.getLogger(__name__)
 FACE_FINDER = Path(__file__).resolve().parents[2] / 'native' / 'focus_points.swift'
+JOINT_FINDER = Path(__file__).resolve().parents[2] / 'native' / 'body_joints.swift'
 RENDERER = Path(__file__).resolve().parents[2] / 'native' / 'living_render.swift'
 VERSION = 2  # Of the finished videos.
-LAYERS = 5  # Of the saved layers.
+LAYERS = 6  # Of the saved layers.
 SIDES = (2560, 2560)  # The video's long side, least and most: a close shot shows half of it, so 1920 looked soft.
 DEPTH_SIDE = 770  # The depth model's long side here: finer than the glide's 518, so outlines sit closer.
 LOOKS = (960, 1280)  # The sizes a picture is looked at in for whole figures.
@@ -47,6 +48,8 @@ SMALLEST_FACE = 0.018  # Faces smaller than this share of the picture's height a
 CROWD = 4  # So many faces left in the scene make it a crowd: its depth changes slowly all over.
 SCRAP = 0.008  # Beside people left in the scene, a thing must be this much of the picture to move by itself: a fist or half a drum is theirs.
 WHOLE = 0.93  # A face this much in one layer is whole there; one less than 1 minus this in it is not in it at all.
+ARM = 0.012  # A joint is cut out when the cut comes within this share of the picture's long side of it.
+MOST_CHOSEN = 8  # People who can be chosen to turn to dust, or for the light.
 FAR = 0.18  # The farthest scene still moves this share of the nearest thing's move.
 FPS = (24, 25, 30, 50, 60)
 STRENGTH = (0.3, 1.6)
@@ -77,6 +80,9 @@ DAYS = day_night_service.DAYS  # Whether it is day or night in the picture.
 FRAME = '<32f'  # living_render's Frame.
 FRAME_BYTES = struct.calcsize(FRAME)
 _making = threading.Lock()  # One picture's layers at a time: two at once fight for the processor and take far longer.
+
+
+Who = tuple[tuple[float, float], ...]  # Places on the people who are chosen, as shares of the picture.
 
 
 def available() -> bool:
@@ -139,6 +145,22 @@ def faces_in(rgb: np.ndarray) -> list[tuple[float, float, float, float]]:
     return kept
 
 
+def joints_in(rgb: np.ndarray) -> list[dict[str, list[tuple[float, float]]]]:
+    """Where each person's body, left arm and right arm are (pixels), with Apple's Vision. Empty where it is not here."""
+    import cv2
+    height, width = rgb.shape[:2]
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            shot = Path(folder) / 'picture.png'
+            cv2.imwrite(str(shot), rgb[..., ::-1], [cv2.IMWRITE_PNG_COMPRESSION, 1])
+            answer = subprocess.run([str(helper(JOINT_FINDER)), str(shot)], capture_output=True, text=True, timeout=60, check=True).stdout
+        found = json.loads(answer)
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+        logger.warning('Could not look for arms: %s', exc)
+        return []
+    return [{part: [(x * width, y * height) for name, x, y, _ in person if name == part] for part in ('body', 'left', 'right')} for person in found]
+
+
 def head_far(face: tuple[float, float, float, float], xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
     """How far each pixel is from the middle of a face's head: 1 at its outline, forehead and chin included."""
     left, top, right, bottom = face
@@ -177,6 +199,76 @@ def whole_only(cover: np.ndarray, faces: list[tuple[float, float, float, float]]
         return cover
     whose = spread(labels, labels > 0)  # The soft edge goes with the piece it belongs to.
     return np.where(np.isin(whose, list(torn)), 0, cover).astype(np.float32)
+
+
+def with_arms(cover: np.ndarray, bodies: list[dict[str, list[tuple[float, float]]]]) -> tuple[np.ndarray, list[tuple[float, float]]]:
+    """What was cut out, without anybody whose arm is not: hands that stay on what they hold while the body moves come off
+    at the shoulder. Those people stay whole in the scene. Also where the joints are of everybody who is left in it."""
+    import cv2
+    if not bodies:
+        return cover, []
+    height, width = cover.shape
+    reach = max(2, round(ARM * max(height, width)))
+    count, labels, facts, _ = cv2.connectedComponentsWithStats((cover > 0.3).astype(np.uint8), connectivity=8)
+
+    def pieces(point: tuple[float, float]) -> set[int]:
+        x, y = int(np.clip(point[0], 0, width - 1)), int(np.clip(point[1], 0, height - 1))
+        return set(np.unique(labels[max(0, y - reach):y + reach + 1, max(0, x - reach):x + reach + 1]).tolist()) - {0}
+    torn: set[int] = set()
+    for body in bodies:
+        own = set().union(*(pieces(point) for point in body['body'])) if body['body'] else set()
+        if own and any(not pieces(point) for arm in ('left', 'right') for point in body[arm] if 0 <= point[0] < width and 0 <= point[1] < height):
+            torn |= own
+    if torn:
+        torn |= {k for k in range(1, count) if facts[k, cv2.CC_STAT_AREA] < MIN_AREA * cover.size}
+        cover = np.where(np.isin(spread(labels, labels > 0), list(torn)), 0, cover).astype(np.float32)
+    left = [point for body in bodies for points in body.values() for point in points
+            if cover[int(np.clip(point[1], 0, height - 1)), int(np.clip(point[0], 0, width - 1))] <= 0.5]
+    return cover, left
+
+
+def without(cover: np.ndarray, points: list[tuple[float, float]]) -> np.ndarray:
+    """The things cut out of the scene, but none that has an arm or a body of somebody who stays in it."""
+    import cv2
+    if not points:
+        return cover
+    height, width = cover.shape
+    _, labels = cv2.connectedComponents((cover > 0.3).astype(np.uint8), connectivity=8)
+    held = {int(labels[int(np.clip(y, 0, height - 1)), int(np.clip(x, 0, width - 1))]) for x, y in points} - {0}
+    return np.where(np.isin(spread(labels, labels > 0), list(held)), 0, cover).astype(np.float32) if held else cover
+
+
+def chosen(rgb: np.ndarray, who: Who) -> np.ndarray:
+    """How much of each pixel is one of the people pointed at (`who`: places on them, as shares)."""
+    import cv2
+    from app.services import click_select
+    if not click_select.available():
+        raise ValueError('Choosing people in a photo needs the click-to-choose model, which is not on this Mac.')
+    height, width = rgb.shape[:2]
+    cover = np.zeros((height, width), np.float32)
+    with tempfile.TemporaryDirectory() as folder:
+        for number, (x, y) in enumerate(who):
+            # Looked at twice: in the whole picture for how large they are, then from close by for their hands.
+            place = Path(folder) / f'{number}.png'
+            cv2.imwrite(str(place), rgb[..., ::-1], [cv2.IMWRITE_PNG_COMPRESSION, 1])
+            rough_ = cv2.resize(click_select.mask_at(place, [{'x': x, 'y': y}]).astype(np.uint8), (width, height), interpolation=cv2.INTER_NEAREST)
+            down, across = np.flatnonzero(rough_.any(axis=1)), np.flatnonzero(rough_.any(axis=0))
+            if not down.size:
+                raise ValueError('Nobody was found there. Tap the middle of the person.')
+            wide = max(across[-1] - across[0], down[-1] - down[0], 64)
+            x0, x1 = max(0, int(across[0] - 0.25 * wide)), min(width, int(across[-1] + 0.25 * wide))
+            y0, y1 = max(0, int(down[0] - 0.25 * wide)), min(height, int(down[-1] + 0.25 * wide))
+            near = rgb[y0:y1, x0:x1]
+            close = Path(folder) / f'{number}-close.png'
+            cv2.imwrite(str(close), near[..., ::-1], [cv2.IMWRITE_PNG_COMPRESSION, 1])
+            mask = click_select.mask_at(close, [{'x': (x * width - x0) / (x1 - x0), 'y': (y * height - y0) / (y1 - y0)}])
+            mask = cv2.resize(mask.astype(np.float32), (x1 - x0, y1 - y0), interpolation=cv2.INTER_LINEAR)
+            wrong = (mask > 0.5).sum() < 0.5 * rough_[y0:y1, x0:x1].sum()  # Only a coat, or a face.
+            mask = rough_[y0:y1, x0:x1].astype(np.float32) if wrong else mask
+            seen = outlined(np.ascontiguousarray(near))  # Vision's edge is softer, wherever it saw them too.
+            body = cv2.dilate((mask > 0.5).astype(np.uint8), disc(0.02 * wide)) > 0
+            cover[y0:y1, x0:x1] = np.maximum(cover[y0:y1, x0:x1], np.where(body, np.maximum(cv2.GaussianBlur(mask, (0, 0), 1.2), seen), 0))
+    return cover
 
 
 def steady_heads(near: np.ndarray, faces: list[tuple[float, float, float, float]]) -> np.ndarray:
@@ -433,21 +525,27 @@ def lift(rgb: np.ndarray, near: np.ndarray, cover: np.ndarray, flat: bool) -> tu
     return colour, cover, own, plate
 
 
-def layers(rgb: np.ndarray, on_progress: Callable[[int], None] = lambda _: None, notes: dict | None = None) -> dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]]:
+def layers(rgb: np.ndarray, on_progress: Callable[[int], None] = lambda _: None, notes: dict | None = None, who: Who = ()) -> dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]]:
     """back, middle and front, each (colours, cover 0..1, nearness 0..1). The back is whole, so its cover says instead
-    which things count as in front of words laid in the scene. `notes` gets `rough`: whether someone was missed."""
+    which things count as in front of words laid in the scene. `notes` gets `rough`: whether someone was missed.
+    `who`: only these are cut out as people; everybody else stays in the scene."""
     import cv2
     unit = max(rgb.shape[:2]) / 1920
     near = nearness(rgb)
     on_progress(18)
-    seen = people(rgb)
-    faces = faces_in(rgb)
-    people_cover = whole_only(people_edge(seen, whole_people(near, seen > 0.5)), faces)
+    faces, bodies = faces_in(rgb), joints_in(rgb)
+    if who:
+        people_cover = chosen(rgb, who)
+    else:
+        seen = people(rgb)
+        people_cover = whole_only(people_edge(seen, whole_people(near, seen > 0.5)), faces)
+    whole, arms = with_arms(people_cover, bodies)
+    people_cover = people_cover if who else whole
     left_behind = [face for face in faces if (lambda head, place: (people_cover[place][head] > 0.5).mean() < 0.5)(*share_of(people_cover, face))]
     on_progress(26)
     people_colour, people_cover, people_near, scene = lift(rgb, near, people_cover, True)
     if notes is not None:
-        notes['rough'] = missed(rgb, people_cover, scene)
+        notes['rough'] = not who and missed(rgb, people_cover, scene)
     on_progress(38)
     # What is behind people is as near as what is beside them.
     gone = cv2.dilate((people_cover > 0.02).astype(np.uint8), disc(13 * unit)) > 0
@@ -460,7 +558,7 @@ def layers(rgb: np.ndarray, on_progress: Callable[[int], None] = lambda _: None,
         scene_near = near * (1 - soft) + np.clip(again * fit[0] + fit[1], 0, 1) * soft
         scene_near = np.where(gone, np.clip(again * fit[0] + fit[1], 0, 1), scene_near).astype(np.float32)
     on_progress(44)
-    things = whole_only(things_of(scene, scene_near), left_behind, any_face=True)
+    things = without(whole_only(things_of(scene, scene_near), left_behind, any_face=True), arms)
     things_colour, things, things_near, back = lift(scene, scene_near, things, False)
     away = (cv2.dilate((things > 0.02).astype(np.uint8), disc(16 * unit)) == 0) | ((things <= 0.02) & ~steps(scene_near, 16))
     back_near = spread(scene_near, away)
@@ -492,9 +590,21 @@ def read_picture(path: Path) -> np.ndarray:
     return np.asarray(sized)
 
 
-def layers_folder(picture: Path, version: int = LAYERS) -> Path:
+def picked(who: object) -> Who:
+    """The people chosen in a photo, as places on them (shares of the picture). Raises when they are not places."""
+    try:
+        places = tuple((round(float(x), 3), round(float(y), 3)) for x, y in (who or ()))  # type: ignore[attr-defined]
+    except (TypeError, ValueError) as exc:
+        raise ValueError('Tap the people you mean.') from exc
+    if len(places) > MOST_CHOSEN or any(not (0 <= x <= 1 and 0 <= y <= 1) for x, y in places):
+        raise ValueError(f'Choose up to {MOST_CHOSEN} people in the picture.')
+    return places
+
+
+def layers_folder(picture: Path, version: int = LAYERS, who: Who = ()) -> Path:
     from app.services.asset_service import content_key, folder_for
-    return folder_for(content_key(picture)) / f'living-{version}'
+    chosen_ = f"-{hashlib.sha256(json.dumps(who).encode()).hexdigest()[:10]}" if who else ''
+    return folder_for(content_key(picture)) / f'living-{version}{chosen_}'
 
 
 def rough(picture: Path) -> bool | None:
@@ -512,17 +622,17 @@ def light_of(rgb: np.ndarray) -> list[float]:
     return [round(float(value), 4) for value in 0.8 * colour + 0.2]
 
 
-def prepare(picture: Path, on_progress: Callable[[int], None] = lambda _: None) -> Path:
+def prepare(picture: Path, on_progress: Callable[[int], None] = lambda _: None, who: Who = ()) -> Path:
     """The picture's layers, as living_render reads them, made once and kept with its other prepared files."""
     import cv2
-    folder = layers_folder(picture)
+    folder = layers_folder(picture, who=who)
     with _making:
         if (folder / 'facts.json').is_file():
             return folder
         rgb = read_picture(picture)
         on_progress(5)
         notes: dict = {'rough': False}
-        made = layers(rgb, on_progress, notes)
+        made = layers(rgb, on_progress, notes, who)
         front_cover, front_near = made['front'][1], made['front'][2]
         near = np.where(made['middle'][1] > 0.5, made['middle'][2], made['back'][2])
         height, width = near.shape
@@ -538,7 +648,7 @@ def prepare(picture: Path, on_progress: Callable[[int], None] = lambda _: None) 
             cv2.imwrite(str(folder / f'{name}.png'), cv2.cvtColor(pixels, cv2.COLOR_RGBA2BGRA), [cv2.IMWRITE_PNG_COMPRESSION, 2])
             cv2.imwrite(str(folder / f'{name}-near.png'), (np.clip(depth, 0, 1) * 65535).astype(np.uint16), [cv2.IMWRITE_PNG_COMPRESSION, 2])
         # Written last: its presence says the layers are whole.
-        (folder / 'facts.json').write_text(json.dumps({'width': width, 'height': height, 'pivot': max(0.01, pivot), 'centre': centre, 'light': light_of(rgb), **notes}))
+        (folder / 'facts.json').write_text(json.dumps({'width': width, 'height': height, 'pivot': max(0.01, pivot), 'centre': centre, 'light': light_of(rgb), **({'who': len(who)} if who else {}), **notes}))
     return folder
 
 
@@ -679,7 +789,7 @@ def render(folder: Path, cameras: bytes, fps: float, target: Path | None, on_pro
 
 
 def target_path(picture: Path, seconds: float, fps: int, move: str, strength: float, dust: float, mist: float, weather: str = 'none', amount: float = 0.0,
-                to_dust: str = 'none', fly: str = '', energy: str = 'none', day: str = 'none', version: int = LAYERS) -> Path:
+                to_dust: str = 'none', fly: str = '', energy: str = 'none', day: str = 'none', who: Who = (), version: int = LAYERS) -> Path:
     from app.services import fly_through
     from app.services.asset_service import content_key
     ident = [VERSION, version, content_key(picture), round(seconds, 2), fps, move, round(strength, 2), round(dust, 2), round(mist, 2)]
@@ -691,6 +801,8 @@ def target_path(picture: Path, seconds: float, fps: int, move: str, strength: fl
         ident += ['energy', energy]
     if day != 'none':
         ident += ['day', day, night_alive_service.VERSION if day == 'alive' else day_night_service.VERSION]
+    if who and (to_dust != 'none' or energy != 'none'):
+        ident += ['who', who]
     if fly:
         ident += fly_through.named(fly_through.resolved(fly))
     return settings.data_dir / 'media' / f'living-{hashlib.sha256(json.dumps(ident).encode()).hexdigest()[:16]}.mp4'
@@ -698,10 +810,11 @@ def target_path(picture: Path, seconds: float, fps: int, move: str, strength: fl
 
 def choice_of(link: dict) -> tuple:
     """A clip's `living` link as version_of and target_path take it: move, strength, dust, mist, weather, how much, to dust,
-    the flight on into the next picture as JSON ('' for none), the light round the people, and whether day turns to night."""
+    the flight on into the next picture as JSON ('' for none), the light round the people, whether day turns to night, and who is chosen for the dust and the light."""
     return (str(link['move']), float(link.get('strength', 1)), float(link.get('dust', 0)), float(link.get('mist', 0)),
             str(link.get('weather') or 'none'), float(link.get('weather_amount') or 0), str(link.get('to_dust') or 'none'),
-            json.dumps(link['fly'], sort_keys=True) if link.get('fly') else '', str(link.get('energy') or 'none'), str(link.get('day') or 'none'))
+            json.dumps(link['fly'], sort_keys=True) if link.get('fly') else '', str(link.get('energy') or 'none'), str(link.get('day') or 'none'),
+            picked(link.get('who')) if (link.get('to_dust') or 'none') != 'none' or (link.get('energy') or 'none') != 'none' else ())
 
 
 def level_of(folder: Path) -> float:
@@ -776,7 +889,7 @@ def recipe_of(video: Path, seconds: float, fps: float) -> dict | None:
             continue
         version = version_of(video, picture, seconds, fps, choice[1:])
         if version:
-            return {'picture': picture, 'move': choice[1], 'strength': choice[2], 'to_dust': choice[7], 'fly': choice[8], 'version': version}
+            return {'picture': picture, 'move': choice[1], 'strength': choice[2], 'to_dust': choice[7], 'fly': choice[8], 'who': choice[11], 'version': version}
     return None
 
 
@@ -785,7 +898,7 @@ def person_mask(video: Path, seconds: float, fps: float, mask: Path, on_progress
     """The people in a living picture, from the layer they were moved on: exact, where finding them again in the
     finished video misses small or dark figures. False when it can't be told how the video was made."""
     recipe = recipe_of(video, seconds, fps)
-    folder = layers_folder(recipe['picture'], recipe['version']) if recipe else None
+    folder = layers_folder(recipe['picture'], recipe['version'], recipe['who']) if recipe else None
     if not recipe or not folder or not (folder / 'facts.json').is_file():
         return False
     marks = figures(folder)
@@ -809,13 +922,13 @@ def shot(folder: Path, seconds: float, fps: float, move: str, strength: float, d
         glow = 'none' if for_mask else choice[8]
         falling = 'none' if for_mask else choice[9]
         if dusty != 'none' or glow != 'none':
-            facts['box'] = people_box(place, main=dusty == 'none')
+            facts['box'] = people_box(place, main=dusty == 'none' and not facts.get('who'))
         return frames(MOVES[which], max(2, round(length * fps)), fps, facts, much, specks, haze, seed_of(place), people_only=people, weather=falls, amount=how_much, to_dust=dusty, ends=ends, energy=glow, day=falling), facts
     onto = fly_through.resolved(fly) if fly else None
     here, facts = own(folder, seconds, people_only, (move, strength, dust, mist, weather, amount, to_dust, '', energy, day), onto and onto['at'] - onto['lasts'])
     if not onto:
         return here, None
-    onward = prepare(onto['picture'])
+    onward = prepare(onto['picture'], who=onto['choice'][10])
     marks = figures(onward) if for_mask else None
     theirs, _ = own(onward, onto['length'], for_mask and marks is None, onto['choice'])
     return fly_through.records(here, theirs, FRAME_BYTES, onto, fps, facts, folder), (onward, marks)
@@ -823,9 +936,10 @@ def shot(folder: Path, seconds: float, fps: float, move: str, strength: float, d
 
 def make(picture: Path, seconds: float, fps: int = 30, move: str = 'orbit-right', strength: float = 1.0, dust: float = 0.0, mist: float = 0.0,
          on_progress: Callable[[int], None] = lambda _: None, should_cancel: Callable[[], bool] = lambda: False, clean_only: bool = False,
-         weather: str = 'none', amount: float = 0.0, to_dust: str = 'none', fly: str = '', energy: str = 'none', day: str = 'none') -> Path:
+         weather: str = 'none', amount: float = 0.0, to_dust: str = 'none', fly: str = '', energy: str = 'none', day: str = 'none', who: Who = ()) -> Path:
     """The picture as a silent `seconds`-long shot. Made once for each set of choices. `clean_only`: refused when someone in
-    it could not be cut out whole, for builds that make many at once and keep a plain zoom there instead."""
+    it could not be cut out whole, for builds that make many at once and keep a plain zoom there instead.
+    `who`: places on the people the dust and the light are for (shares of the picture); left out, all of them."""
     if move not in MOVES:
         raise ValueError('Choose one of the camera moves.')
     if weather not in WEATHERS:
@@ -836,10 +950,11 @@ def make(picture: Path, seconds: float, fps: int = 30, move: str = 'orbit-right'
         raise ValueError('Choose one of the lights.')
     if day not in day_night_service.DAYS:
         raise ValueError('Choose the time of day.')
-    target = target_path(picture, seconds, fps, move, strength, dust, mist, weather, amount, to_dust, fly, energy, day)
+    who = picked(who) if to_dust != 'none' or energy != 'none' else ()
+    target = target_path(picture, seconds, fps, move, strength, dust, mist, weather, amount, to_dust, fly, energy, day, who)
     if target.is_file() and not clean_only:
         return target
-    folder = prepare(picture, on_progress)
+    folder = prepare(picture, on_progress, who)
     if should_cancel():
         raise JobCancelled()
     on_progress(60)

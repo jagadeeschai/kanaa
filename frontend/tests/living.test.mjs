@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { livingChoice, livingSeconds, LIVING_START, removeLiving, setLiving } from '../src/timeline/living.ts';
+import { extrasOf, livingChoice, livingSeconds, LIVING_START, removeLiving, setLiving, tapped, withWho } from '../src/timeline/living.ts';
 import { asShot } from '../src/editor/hooks/usePreviewCompare.ts';
 
 const REST = { x: 0.5, y: 0.5, scale: 1.4, opacity: 1, rotation: 0 };
@@ -41,4 +41,15 @@ test('back to the still photo keeps the length; comparing shows the photo', () =
 test('a length is kept to what can be made', () => {
   assert.equal(livingSeconds(photo('x', 0, 0.4)), 1);
   assert.equal(livingSeconds(photo('x', 0, 400)), 60);
+});
+
+test('the dust is for the people tapped, and a tap on a mark takes it off', () => {
+  const one = tapped([], 0.21239, 0.5);
+  assert.deepEqual(one, [[0.212, 0.5]]);
+  assert.deepEqual(tapped(tapped(one, 0.8, 1.4), 0.22, 0.51), [[0.8, 1]]);
+  const eight = Array.from({ length: 8 }, (_, n) => [n / 10, 0.1]);
+  assert.equal(tapped(eight, 0.5, 0.9), eight);
+  assert.deepEqual(extrasOf({ to_dust: 'away', who: one }), { to_dust: 'away', who: one });
+  assert.deepEqual(extrasOf({ who: one }), {}, 'without dust or light there is nobody to choose');
+  assert.equal('who' in withWho({ ...choice, who: one }, []), false);
 });

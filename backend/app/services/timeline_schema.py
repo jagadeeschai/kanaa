@@ -199,6 +199,7 @@ class LivingShot(Strict):
     to_dust: Literal['none', 'away', 'away-gold', 'form', 'form-gold'] = 'none'  # The people turn to dust, or form out of it.
     energy: Literal['none', 'ribbons-gold', 'ribbons-blue', 'ribbons-rose', 'ribbons-fire', 'energy-gold', 'energy-blue', 'energy-rose', 'energy-fire'] = 'none'  # Light trails circling the people, or energy along their outline.
     day: Literal['none', 'to-night', 'night', 'to-day', 'alive'] = 'none'  # Evening falls over the picture, it is night, or morning comes.
+    who: List[Tuple[Annotated[float, Field(ge=0, le=1)], Annotated[float, Field(ge=0, le=1)]]] = Field(default_factory=list, max_length=8)  # Places on the people the dust and the light are for; empty: all of them.
 
 
 class Flight(Strict):

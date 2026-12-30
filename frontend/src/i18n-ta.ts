@@ -3,6 +3,14 @@
  * one sentence. Names (YouTube, VHS, LUT, font names) stay as they are. A label missing here simply shows in English.
  */
 export const TAMIL: Record<string, string> = {
+  'The picture: tap the people you mean': 'படம்: யாரைக் குறிப்பிடுகிறீர்களோ அவர்களைத் தட்டுங்கள்',
+  'Take off person {number}': '{number}-ஆம் நபரை நீக்கு',
+  'That is as many as can be chosen.': 'இதற்கு மேல் தேர்ந்தெடுக்க முடியாது.',
+  'Only those you tapped. The others stay as they are.': 'நீங்கள் தட்டியவர்கள் மட்டும். மற்றவர்கள் அப்படியே இருப்பார்கள்.',
+  'Everyone. To choose, tap people in the picture.': 'எல்லோரும். தேர்ந்தெடுக்க, படத்தில் இருப்பவர்களைத் தட்டுங்கள்.',
+  'Tap the people the dust and the light are for. Everybody you leave out stays in the scene as they are.': 'தூசியும் ஒளியும் யாருக்கு வேண்டுமோ அவர்களைத் தட்டுங்கள். மற்றவர்கள் காட்சியில் அப்படியே இருப்பார்கள்.',
+  'Nobody was found there. Tap the middle of the person.': 'அங்கே யாரும் இல்லை. நபரின் நடுவில் தட்டுங்கள்.',
+  'Who it is for': 'யாருக்கு',
   'Easy': 'எளிது', 'All tools': 'எல்லா வசதிகளும்', 'Show all tools': 'எல்லா வசதிகளையும் காட்டு', 'Back to the easy editor': 'எளிய திரைக்குத் திரும்பு',
   'Check': 'சரிபார்', 'Check the video': 'வீடியோவைச் சரிபார்', 'Run the check': 'சரிபார்ப்பைத் தொடங்கு', 'Checking…': 'சரிபார்க்கிறது…', 'Check again': 'மீண்டும் சரிபார்',
   'Nothing found: no gaps, nothing off the picture, nothing covering anything.': 'எதுவும் இல்லை: இடைவெளி இல்லை, படத்துக்கு வெளியே எதுவும் இல்லை, எதுவும் எதையும் மறைக்கவில்லை.',

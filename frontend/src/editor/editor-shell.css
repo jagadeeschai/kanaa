@@ -628,5 +628,9 @@
 .who-note{align-self:center;flex:1;min-width:120px;color:var(--muted);font-size:12px;line-height:17px}
 .ed-cinematic-card .who{gap:8px 4px;margin:10px 0 4px}.ed .ed-cinematic-card .who-one{width:50px}.ed-cinematic-card .who-face{width:42px;height:42px}.ed-cinematic-card .who-one:not(.on) .who-face{background:var(--panel)}
 .who-looking .who-face{animation:who-looking 1.2s ease-in-out infinite alternate}
+/* The same for a photo: tap the people in the picture itself (PhotoWho). */
+.photo-who-frame{position:relative;border-radius:8px;overflow:hidden;cursor:crosshair;line-height:0}.photo-who-frame.off{cursor:default;opacity:.6}.photo-who-frame img{width:100%;height:auto;user-select:none}
+.ed .photo-who .photo-who-mark{position:absolute;display:grid;place-items:center;width:24px;height:24px;min-height:0;margin:0;padding:0;transform:translate(-50%,-50%);border:2px solid #fff;border-radius:50%;background:var(--accent);color:#fff;box-shadow:0 1px 6px rgba(0,0,0,.6)}
+.photo-who-mark:focus-visible{outline:2px solid #fff;outline-offset:2px}.photo-who-note{margin:7px 0 0;color:var(--muted);font-size:12px;line-height:17px}
 @keyframes who-looking{to{opacity:.45}}
 @media (prefers-reduced-motion:reduce){.who-looking .who-face{animation:none}}

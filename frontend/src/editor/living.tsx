@@ -8,10 +8,11 @@ import { LoaderCircle, Sparkles } from 'lucide-react';
 import { getPhoto, requestJson, waitForJob } from '../api/client';
 import { t } from '../i18n';
 import { findClip, type Clip } from '../timeline/model';
-import { LIVING_MOVES, LIVING_SECONDS, LIVING_WEATHER, LIGHTS, LIGHT_HUES, lightOf, withLight, DAY_TURNS, withDay, PEOPLE, peopleOf, WEATHER_AMOUNT, withPeople, livingChoice, livingSeconds, livingSource, removeLiving, setLiving, type LivingChoice } from '../timeline/living';
+import { LIVING_MOVES, LIVING_SECONDS, LIVING_WEATHER, LIGHTS, LIGHT_HUES, lightOf, withLight, DAY_TURNS, withDay, PEOPLE, peopleOf, WEATHER_AMOUNT, withPeople, withWho, forPeople, livingChoice, livingSeconds, livingSource, removeLiving, setLiving, type LivingChoice } from '../timeline/living';
 import { flownInto, pairFrom } from '../timeline/flights';
 import { startMoving } from '../timeline/simple-pictures';
 import { markMine } from '../timeline/simple-feel';
+import { PhotoWho } from './PhotoWho';
 import { ValueSlider } from './controls';
 import { FeelMovesHost } from './easy/feel-moves';
 import { LyricDepthHost } from './easy/lyric-depth';
@@ -120,6 +121,7 @@ export function LivingGroup({ clip, fps }: { clip: Clip; fps: number }) {
     <InfoHead info={t('Ribbons of light fly round them, behind and in front. Energy burns along their outline. With several people it goes to the largest, and whoever is close beside them.')}>{t('Light around them')}</InfoHead>
     <div className="ed-chips" role="group" aria-label={t('Light around them')}>{LIGHTS.map(({ id, label }) => <button key={id} className={light === id ? 'on' : ''} aria-pressed={light === id} disabled={Boolean(busy)} onClick={() => setChoice(withLight(choice, id, hue))}>{t(label)}</button>)}</div>
     {light !== 'none' && <div className="ed-chips" role="group" aria-label={t('Its colour')}>{LIGHT_HUES.map(({ id, label }) => <button key={id} className={hue === id ? 'on' : ''} aria-pressed={hue === id} disabled={Boolean(busy)} onClick={() => setChoice(withLight(choice, light, id))}>{t(label)}</button>)}</div>}
+    {forPeople(choice) && <><InfoHead info={t('Tap the people the dust and the light are for. Everybody you leave out stays in the scene as they are.')}>{t('Who it is for')}</InfoHead><PhotoWho picture={livingSource(clip)} who={choice.who ?? []} disabled={Boolean(busy)} onPick={(who) => setChoice(withWho(choice, who))}/></>}
     {pair && <><InfoHead info={t('At the end the camera flies on past the people, and the distance opens onto the next picture. If that picture changes later, the flight is made again.')}>{t('At the end')}</InfoHead>
       <label className="ed-check"><input type="checkbox" checked={flies} disabled={Boolean(busy || flying)} onChange={(event) => orderFlights(timeline, new Map([[clip.id, event.target.checked]]), true)}/> {t('Fly on into the next picture')}</label>
       {flying && !flying.quiet && <p className="ed-tip" role="status"><LoaderCircle className="spin" size={13}/> {t('Making the flight…')} {Math.round((100 * flying.done + flying.part) / Math.max(1, flying.total))}% <button className="ed-link" onClick={stopFlights}>{t('Stop')}</button></p>}

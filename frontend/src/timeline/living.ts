@@ -1,6 +1,6 @@
 /** Living pictures on the timeline: a photo clip plays a made video of the camera moving through it
  *  (living_picture_service.py). Changing the move swaps the video; Remove puts the photo back; ⌘Z undoes either. */
-import { clipLength, findClip, updateClip, type Clip, type DayTurn, type LightHue, type LivingLink, type LivingMove, type LivingWeather, type ToDust, type Timeline } from './model.ts';
+import { clipLength, findClip, updateClip, type Clip, type DayTurn, type LightHue, type LivingLink, type LivingMove, type LivingWeather, type Place, type ToDust, type Timeline } from './model.ts';
 
 export const LIVING_MOVES: { id: LivingMove; label: string; about: string }[] = [
   { id: 'orbit-right', label: 'Orbit right', about: 'The people stay put while the scene swings behind them.' },
@@ -23,8 +23,17 @@ export const LIVING_SECONDS: [number, number] = [1, 60];
 export const livingChoice = (clip: Clip): LivingChoice => (clip.living ? { move: clip.living.move, strength: clip.living.strength, dust: clip.living.dust, mist: clip.living.mist, ...extrasOf(clip.living) } : LIVING_START);
 /** The weather as it is asked for; nothing at all when there is none, so a picture without any is the same as before there was weather. */
 export const weatherOf = (link: Partial<LivingLink> | null | undefined): Pick<LivingLink, 'weather' | 'weather_amount'> => (link?.weather && link.weather !== 'none' && (link.weather_amount ?? 0) > 0 ? { weather: link.weather, weather_amount: link.weather_amount } : {});
+/** The dust or the light, which can be for some of the people only. */
+export const forPeople = (link: Partial<LivingLink>) => (link.to_dust ?? 'none') !== 'none' || (link.energy ?? 'none') !== 'none';
+export const MOST_WHO = 8, SAME_PLACE = 0.03;
+/** The people chosen after a tap at `x`, `y`: one more, or one less when the tap is on a mark. */
+export function tapped(who: Place[], x: number, y: number): Place[] {
+  const to = (value: number) => Math.round(Math.min(1, Math.max(0, value)) * 1000) / 1000, left = who.filter(([a, b]) => Math.hypot(a - x, b - y) > SAME_PLACE);
+  return left.length < who.length ? left : who.length >= MOST_WHO ? who : [...who, [to(x), to(y)]];
+}
+export function withWho(choice: LivingChoice, who: Place[]): LivingChoice { const { who: _, ...rest } = choice; return who.length ? { ...rest, who } : rest; }
 /** Weather, dust and the flight on into the next picture: all there is besides its camera, dust in the air and mist. */
-export const extrasOf = (link: Partial<LivingLink> | null | undefined): Pick<LivingLink, 'weather' | 'weather_amount' | 'to_dust' | 'energy' | 'day' | 'fly'> => ({ ...weatherOf(link), ...(link?.to_dust && link.to_dust !== 'none' ? { to_dust: link.to_dust } : {}), ...(link?.energy && link.energy !== 'none' ? { energy: link.energy } : {}), ...(link?.day && link.day !== 'none' ? { day: link.day } : {}), ...(link?.fly ? { fly: link.fly } : {}) });
+export const extrasOf = (link: Partial<LivingLink> | null | undefined): Pick<LivingLink, 'weather' | 'weather_amount' | 'to_dust' | 'energy' | 'day' | 'who' | 'fly'> => ({ ...weatherOf(link), ...(link?.to_dust && link.to_dust !== 'none' ? { to_dust: link.to_dust } : {}), ...(link?.energy && link.energy !== 'none' ? { energy: link.energy } : {}), ...(link?.day && link.day !== 'none' ? { day: link.day } : {}), ...(link?.who?.length && forPeople(link) ? { who: link.who } : {}), ...(link?.fly ? { fly: link.fly } : {}) });
 
 export type People = 'stay' | 'away' | 'form';
 export const PEOPLE: { id: People; label: string }[] = [{ id: 'stay', label: 'Stay' }, { id: 'away', label: 'Blow away' }, { id: 'form', label: 'Appear' }];

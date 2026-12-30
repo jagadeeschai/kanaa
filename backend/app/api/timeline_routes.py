@@ -1372,6 +1372,7 @@ def living_picture(identifier: int, body: dict):
     """A living picture: the camera moving through a still picture (living_picture_service.py), as a silent video.
     `seconds`, `fps`, `move`, `strength` (0.3 to 1.6), `dust` and `mist` (0 to 1), `weather` (living.WEATHERS)
     and `weather_amount` (0 to 1), `to_dust` (living.TO_DUST), `energy` (living.ENERGY), `day` (day_night_service.DAYS), `fly` (Flight: on into the next picture at the end). Ready at once when made before.
+    `who`: [[x, y]...], places on the people the dust and the light are for (shares of the picture).
     `clean_only`: refused when someone in the picture could not be cut out whole."""
     from app.db.database import get_connection
     from app.services import living_picture_service as living
@@ -1389,6 +1390,7 @@ def living_picture(identifier: int, body: dict):
         weather = str(body.get('weather') or 'none')
         amount = float(body.get('weather_amount') or 0) if weather != 'none' else 0.0
         to_dust, energy, day = (str(body.get(name) or 'none') for name in ('to_dust', 'energy', 'day'))
+        who = living.picked(body.get('who')) if to_dust != 'none' or energy != 'none' else ()
         fly = json.dumps(Flight.model_validate(body['fly']).model_dump(), sort_keys=True) if body.get('fly') else ''
     except (KeyError, ValueError, TypeError) as exc:
         raise HTTPException(400, 'Choose a camera move and how long it lasts.') from exc
@@ -1399,7 +1401,7 @@ def living_picture(identifier: int, body: dict):
     picture = Path(item['absolute_path'])
     if not picture.is_file():
         raise HTTPException(404, 'This picture is missing.')
-    target = living.target_path(picture, seconds, fps, move, strength, dust, mist, weather, amount, to_dust, fly, energy, day)
+    target = living.target_path(picture, seconds, fps, move, strength, dust, mist, weather, amount, to_dust, fly, energy, day, who)
 
     def known():
         with get_connection() as conn:
@@ -1411,7 +1413,7 @@ def living_picture(identifier: int, body: dict):
     holder: dict = {}
 
     def run(should_cancel):
-        made = living.make(picture, seconds, fps, move, strength, dust, mist, lambda value: update_job(holder['id'], progress=value), should_cancel, clean_only, weather, amount, to_dust, fly, energy, day)
+        made = living.make(picture, seconds, fps, move, strength, dust, mist, lambda value: update_job(holder['id'], progress=value), should_cancel, clean_only, weather, amount, to_dust, fly, energy, day, who)
         return {'progress': 100, 'output_photo_id': known() or index_media(made, made_name(identifier, 'living picture'), folder=item['folder'])['id']}
     job_id = enqueue_render('living', f"Living picture: {item['filename']}", run, reserve=lambda job: holder.update(id=job), total=100)
     return {'status': 'preparing', 'job_id': job_id}

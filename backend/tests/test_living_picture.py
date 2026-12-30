@@ -202,6 +202,47 @@ class Layers(unittest.TestCase):
         self.assertIs(living.whole_only(kept, [whole, behind]), kept)
         self.assertEqual(living.whole_only(kept, [whole], any_face=True).max(), 0, 'nobody is moved as a thing')
 
+    def test_nobody_is_cut_out_without_their_arms(self):
+        cover = np.zeros((400, 700), np.float32)
+        cover[100:380, 60:160] = 1  # Somebody whole, and somebody whose raised arm stayed in the scene.
+        cover[100:380, 400:500] = 1
+        whole = {'body': [(110, 150), (110, 300)], 'left': [(150, 200), (150, 260)], 'right': []}
+        torn = {'body': [(450, 150), (450, 300)], 'left': [(520, 60), (560, 20)], 'right': [(410, 200)]}
+        kept, left = living.with_arms(cover, [whole, torn])
+        self.assertTrue((kept[100:380, 60:160] == 1).all())
+        self.assertEqual(kept[:, 380:].max(), 0, 'they stay in the scene with their hands')
+        self.assertIn((520, 60), left)
+        self.assertNotIn((110, 150), left)
+        out_of_it = {**whole, 'left': [(150, 200), (-30, 260)]}
+        self.assertEqual(living.with_arms(cover, [out_of_it])[0][:, 60:160].max(), 1, 'a hand outside the picture is not missed')
+        self.assertIs(living.with_arms(cover, [])[0], cover)
+
+    def test_a_thing_that_holds_an_arm_of_somebody_in_the_scene_stays_with_them(self):
+        cover = np.zeros((200, 300), np.float32)
+        cover[20:80, 20:80] = cover[20:80, 200:280] = 1
+        kept = living.without(cover, [(240, 50)])
+        self.assertEqual((kept[50, 50], kept[:, 190:].max()), (1, 0))
+        self.assertIs(living.without(cover, []), cover)
+
+    def test_only_the_chosen_leave_the_scene(self):
+        picture = np.random.default_rng(5).integers(60, 120, (180, 320, 3)).astype(np.uint8)
+        near, mine = np.full((180, 320), 0.1, np.float32), np.zeros((180, 320), np.float32)
+        near[40:170, 40:220] = 0.8
+        mine[40:170, 40:100] = 1
+        with patch.object(living, 'nearness', return_value=near), patch.object(living, 'people', side_effect=AssertionError('nobody else is looked for')), \
+                patch.object(living.local_fill, 'fill', side_effect=lambda image, mask: image), patch.object(living, 'chosen', return_value=mine), \
+                patch.object(living, 'faces_in', return_value=[]), patch.object(living, 'joints_in', return_value=[]):
+            made = living.layers(picture, who=((0.2, 0.5),))
+        self.assertGreater(made['front'][1][100, 70], 0.9)
+        self.assertEqual(made['front'][1][:, 130:].max(), 0)
+
+    def test_places_on_people_are_checked(self):
+        self.assertEqual(living.picked([[0.12345, 0.5]]), ((0.123, 0.5),))
+        self.assertEqual(living.picked(None), ())
+        for wrong in ([[1.2, 0.5]], [[0.5]], 'me', [[0.1, 0.1]] * 9):
+            with self.assertRaises(ValueError):
+                living.picked(wrong)
+
     def test_a_face_in_a_crowd_moves_as_one_solid_thing(self):
         near = np.full((360, 640), 0.2, np.float32)
         near[:, 330:] = 0.8  # The depth steps right through the first face, and between the two.
@@ -223,7 +264,7 @@ class Layers(unittest.TestCase):
         seen[40:170, 100:160] = 1  # The finder saw one and a half of the two.
         fill = lambda image, mask: image
         with patch.object(living, 'nearness', return_value=near), patch.object(living, 'people', return_value=seen), patch.object(living.local_fill, 'fill', side_effect=fill), \
-                patch.object(living, 'missed', return_value=False), patch.object(living, 'faces_in', return_value=[(140, 60, 180, 110)]):
+                patch.object(living, 'missed', return_value=False), patch.object(living, 'faces_in', return_value=[(140, 60, 180, 110)]), patch.object(living, 'joints_in', return_value=[]):
             made = living.layers(picture)
         self.assertEqual(made['front'][1].max(), 0)
         self.assertEqual(made['middle'][1].max(), 0)
@@ -435,7 +476,7 @@ class Recipe(unittest.TestCase):
                 conn.__enter__.return_value.execute.return_value = [(json.dumps(recipe),) for recipe in recipes]
                 with mock.patch('app.db.database.get_connection', return_value=conn), mock.patch('app.services.media_service.get_media', return_value={'absolute_path': str(photo)}):
                     return living.recipe_of(video, 5.3667, 30)
-            self.assertEqual(found(link('rise'), link('push-in')), {'picture': photo, 'move': 'push-in', 'strength': 1.3, 'to_dust': 'none', 'fly': '', 'version': living.LAYERS})
+            self.assertEqual(found(link('rise'), link('push-in')), {'picture': photo, 'move': 'push-in', 'strength': 1.3, 'to_dust': 'none', 'fly': '', 'who': (), 'version': living.LAYERS})
             rainy = link('push-in')
             rainy['layers'][0]['items'][0]['living'].update(weather='rain', weather_amount=0.6)
             self.assertIsNone(found(rainy), 'the same move in the rain is another video')
@@ -448,6 +489,13 @@ class Recipe(unittest.TestCase):
             self.assertIsNone(found(link('push-in')))
             self.assertEqual(found(lit)['move'], 'push-in')
             self.assertEqual(dry, living.target_path(photo, 5.38, 30, 'push-in', 1.3, 0.0, 0.0, energy='none'), 'videos from before keep their names')
+            some = link('push-in')
+            some['layers'][0]['items'][0]['living'].update(to_dust='away', who=[[0.2, 0.5]])
+            everyone = living.target_path(photo, 5.38, 30, 'push-in', 1.3, 0.0, 0.0, to_dust='away')
+            video = living.target_path(photo, 5.38, 30, 'push-in', 1.3, 0.0, 0.0, to_dust='away', who=((0.2, 0.5),))
+            self.assertNotEqual(everyone, video)
+            self.assertEqual(found(some)['who'], ((0.2, 0.5),))
+            self.assertNotEqual(living.layers_folder(photo, who=((0.2, 0.5),)), living.layers_folder(photo))
             video = dry
             older = living.target_path(photo, 5.38, 30, 'push-in', 1.3, 0.0, 0.0, version=2)  # Made before the layers got better.
             self.assertNotEqual(older, video)

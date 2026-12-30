@@ -39,6 +39,11 @@ describe('The simple panel for pictures', () => {
     expect(orders[0].detail).toMatchObject({ clipId: 'b', picture: 2, seconds: 6.2, shot: true, choice: { move: 'push-in' } });
   });
 
+  it('asks whom the dust is for only when there is some', () => {
+    panel('b');
+    expect(screen.queryByAltText('The picture: tap the people you mean')).toBeNull();
+  });
+
   it('changes how all pictures arrive, and says so with Undo', async () => {
     const { pictures, undo } = panel('b');
     await userEvent.click(screen.getByRole('button', { name: 'All pictures' }));
