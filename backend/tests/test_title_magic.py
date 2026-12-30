@@ -198,6 +198,29 @@ class TheEngine(unittest.TestCase):
         self.assertTrue(red > green + 60)
         self.assertLess(np.ptp(colours['jasmine']), 40)
 
+    def test_the_lightnings_flash_shows_no_box_round_a_title_out_of_the_middle(self):
+        import cv2
+        from PIL import Image
+        from app.services import gpu_render
+        from app.services.cutout_service import helper
+        from app.services.media_probe import MediaFacts
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            Image.new('RGB', (1280, 720), (12, 14, 18)).save(folder / 'flat.png')
+            facts = lambda _: MediaFacts(path=folder / 'flat.png', media_type='image', width=1280, height=720)
+            words = title('lightning', length=3).model_dump() | {'id': 't', 'start': .2}
+            words['transform'] = {'x': .8, 'y': .3, 'scale': .6}
+            work = Timeline.model_validate({'format': FMT.model_dump(), 'layers': [
+                {'id': 'm', 'kind': 'video', 'items': [{'id': 'c', 'media_id': 1, 'start': 0, 'in': 0, 'out': 2.4}]}, {'id': 'w', 'kind': 'text', 'items': [words]}]})
+            gpu_render.render(work, facts, folder / 'gpu.mp4', bitrate=40_000_000, tool=helper(gpu_render.SOURCE))
+            film, steps, lit = cv2.VideoCapture(str(folder / 'gpu.mp4')), [], 0
+            while (read := film.read())[0]:
+                frame = read[1].astype(float)  # The title's own frame begins at x 640 and ends at y 432.
+                steps.append(max(frame[60:420, 646:654].mean() - frame[60:420, 626:634].mean(), frame[418:426, 700:1270].mean() - frame[438:446, 700:1270].mean()))
+                lit = max(lit, frame[300:360, 900:1100].mean())
+        self.assertGreater(lit, 20, 'the air is lit')
+        self.assertLess(max(steps), 2, 'no edge')
+
 
 if __name__ == '__main__':
     unittest.main()

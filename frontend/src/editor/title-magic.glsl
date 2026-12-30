@@ -368,7 +368,8 @@ vec4 finished(All all, vec2 p, TEX words, TEX field, TEX air, TEX near, TEX wide
       // The great stroke lights the air of the whole frame for a moment, most where it falls. One soft pulse, not a flicker.
       float since = all.t - all.strike.x, flash = since < 0.0 ? 0.0 : exp(-since / 0.16) * smoothstep(0.0, 0.02, since);
       vec2 o = (p - all.strike.yz) / all.frame.y;
-      light += vec3(0.50, 0.62, 1.0) * flash * (0.16 + 0.42 * exp(-1.6 * abs(o.x) - 0.7 * abs(o.y)));
+      vec2 rim = min(p, all.frame - p) / all.frame.y;  // Gone before the title's own edge, or a title out of the middle shows it as a box.
+      light += vec3(0.50, 0.62, 1.0) * flash * smoothstep(0.0, 0.32, min(rim.x, rim.y)) * (0.16 + 0.42 * exp(-1.6 * abs(o.x) - 0.7 * abs(o.y)));
     }
   }
   c = own.rgb * (1.0 - bits.a) + bits.rgb + light * (1.0 - 0.8 * bits.a);
