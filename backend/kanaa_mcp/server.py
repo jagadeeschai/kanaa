@@ -501,7 +501,8 @@ def build_server(api: KanaaApi) -> MCPServer:
         strokes, word by word as sung when the title has karaoke times; give it 1.2-2.5 s), molten-gold (liquid gold is
         poured into the letters and sets; the title stays gold), lightning (bolts strike the words alight and they stay
         charged), marigold, roses, jasmine (flowers fly in on the wind and the words stay made of them; as an exit they
-        blow away); give these 1.6-2.6 s and big words, flat titles only, rise-behind, push-through, ground-rise. clear=true removes both."""
+        blow away), paint (a brush sweeps a stroke behind the words, or behind each word as it is sung; band_color is
+        the paint's colour, 0.6-1.2 s); give the others 1.6-2.6 s and big words, flat titles only, rise-behind, push-through, ground-rise. clear=true removes both."""
         before = timeline_of(project_id)
         after = copy.deepcopy(before)
         _, item = find(after, item_id)

@@ -183,7 +183,7 @@ float struck(float since) { return since < 0.0 ? 0.0 : 1.35 * exp(-since / 0.055
 vec3 bitAt(All all, vec4 r0, vec4 r1, vec4 r2, vec2 corner) {
   float kind = r2.x, age = all.t - r1.x;
   vec2 from = vec2(0.0), to = vec2(0.0);
-  bool seen = false, over = kind > 5.5;  // Flowers in two turns: those that lie still, then those in the air over them.
+  bool seen = false, over = kind > 5.5 && kind < 7.5;  // Flowers in two turns: those that lie still, then those in the air over them.
   if (kind < 0.5) {
     vec2 ends = pouring(all, r0, r1);
     seen = age > 0.0 && ends.y < ends.x && all.stage < 0.5;
@@ -202,12 +202,44 @@ vec3 bitAt(All all, vec4 r0, vec4 r1, vec4 r2, vec2 corner) {
     flying(all, r0, r1, r2, at, more);
     seen = more.x > 0.0 && (more.z > 0.0) == (all.stage > 0.5);
     from = at.xy - 1.45 * at.z; to = at.xy + 1.45 * at.z;
+  } else if (kind > 8.5) {
+    seen = (age >= 0.0 || all.leaving > 0.5) && all.stage < 0.5; from = r0.xy - 1.6 * r1.z; to = r0.xy + 1.6 * r1.z;
+  } else if (kind > 7.5) {
+    seen = age > 0.0 && all.stage < 0.5; from = min(r0.xy, r0.zw) - 1.3 * r1.z; to = max(r0.xy, r0.zw) + 1.3 * r1.z;
+    if (all.leaving > 0.5) seen = age < r1.y && all.stage < 0.5;  // There until it is wiped away.
   } else {
     vec4 at = drifting(all, r0, r1, r2);
     seen = age >= 0.0 && age < r1.y && all.stage > 0.5; from = at.xy - 1.5 * r1.z; to = at.xy + 1.5 * r1.z;
   }
   if (!over && all.stage > 0.5) seen = false;
   return vec3(mix(from, to, corner), seen ? 1.0 : 0.0);
+}
+
+/** A brush's stroke behind the words: its bristles leave lines, start and end raggedly, and run dry towards the end. */
+vec4 strokeDrawn(All all, vec4 r0, vec4 r1, vec4 r2, vec2 p) {
+  vec2 e = r0.zw - r0.xy, o = p - r0.xy; float len = max(length(e), 1.0); vec2 u = e / len;
+  float s = dot(o, u) / r1.z, whole = len / r1.z, d = (o.y * u.x - o.x * u.y) / r1.z, luck = 60.0 * r1.w;  // Both in half widths of the brush.
+  float at = clamp(s / whole, 0.0, 1.0), q = clamp((all.t - r1.x) / r1.y, 0.0, 1.0), soft = 1.2 * all.px / r1.z;
+  d += r2.z * 4.0 * at * (1.0 - at);
+  float thick = noise(vec2(d * 5.0 + luck, 0.22 * s + luck)), fine = noise(vec2(d * 24.0 + luck, 0.30 * s + 3.0 * luck)), hair = 0.6 * thick + 0.4 * fine;
+  float begins = 0.05 + 0.42 * hair, ends = whole - 0.04 - 0.62 * (1.0 - hair), front = (1.0 - (1.0 - q) * (1.0 - q)) * (whole + 0.6) - 0.5 * hair;
+  float width = 0.96 - 0.10 * noise(vec2(1.1 * s + luck, step(0.0, d) * 9.0 + luck)) - 0.22 * exp(-3.0 * max(0.0, s)) - 0.10 * smoothstep(0.6, 1.0, at);
+  float here = smoothstep(width + soft, width - soft, abs(d)) * smoothstep(begins - soft, begins + 0.05 + soft, s) * smoothstep(ends + soft, ends - 0.05 - soft, s);
+  here *= all.leaving > 0.5 ? smoothstep(front - 0.04 - soft, front + soft, s) : smoothstep(front + soft, front - 0.06 - soft, s);
+  float dry = smoothstep(0.62, 1.0, at) * 0.52 + 0.20 * smoothstep(0.55, 1.0, abs(d));  // Where the brush leaves gaps.
+  here *= smoothstep(dry - 0.10, dry + 0.05, 0.35 * thick + 0.65 * fine + 0.10);
+  vec3 c = all.strike.xyz * (0.90 + 0.24 * (fine - 0.5) + 0.12 * (thick - 0.5) - 0.10 * d);
+  c *= 1.0 - 0.16 * smoothstep(0.16, 0.0, width - abs(d));  // Paint gathers at the rim, and is wet where the brush is now.
+  if (all.leaving < 0.5) c += 0.16 * exp(-6.0 * abs(front - s)) * (1.0 - q);
+  return vec4(clamp(c, vec3(0.0), vec3(1.0)), 1.0) * here;
+}
+/** A drop that flew off the brush and stays where it fell. */
+vec4 splashDrawn(All all, vec4 r0, vec4 r1, vec2 p) {
+  vec2 o = turned(p - r0.xy, 6.283 * r1.w); float age = all.t - r1.x, soft = 1.2 * all.px / r1.z;
+  float far = length(o * vec2(1.0, 0.8 + 0.4 * r1.w)) / r1.z + 0.16 * noise(o / r1.z * 1.7 + 40.0 * r1.w), grown = smoothstep(0.0, 1.0, age / r1.y);
+  float here = all.leaving > 0.5 ? 1.0 - grown : smoothstep(grown + soft, grown - soft, far) * step(0.01, grown);
+  if (all.leaving > 0.5) here *= smoothstep(1.0 + soft, 1.0 - soft, far);
+  return vec4(all.strike.xyz * (0.96 - 0.10 * o.y / r1.z), 1.0) * here;
 }
 
 /** One bit at a point of the frame: its colour times how solid it is, and how solid. Light alone is not solid at all. */
@@ -257,6 +289,8 @@ vec4 bitDrawn(All all, vec4 r0, vec4 r1, vec4 r2, vec2 p, TEX field) {
     float shade = 0.34 * smoothstep(1.35, 0.55, length(dark)) * (1.0 - smoothstep(0.0, 0.25, more.z)), alpha = f.a + shade * (1.0 - f.a);
     return vec4(f.rgb * f.a, alpha) * more.x;
   }
+  if (kind > 8.5) return splashDrawn(all, r0, r1, p);
+  if (kind > 7.5) return strokeDrawn(all, r0, r1, r2, p);
   vec4 at = drifting(all, r0, r1, r2);
   float q = age / r1.y, far = smoothstep(9.0 * all.unit, 24.0 * all.unit, r1.z);
   vec2 o = turned(p - at.xy, -at.z) / r1.z;
@@ -325,6 +359,8 @@ void lettered(All all, vec2 p, vec4 words, vec4 f, OUT(vec4) own, OUT(vec3) hot)
     c = mix(c, mix(vec3(0.42, 0.62, 1.0), min(hued(all) + 0.28, vec3(1.0)), much), 0.75 * edge * still * step(0.12, most(plain)) * (1.0 - heat));
     own = vec4(c * words.a, words.a) * cover;
     hot = (vec3(0.75, 0.86, 1.0) * 1.5 * heat + charge(all, vec3(0.16, 0.30, 1.0), much) * (0.55 + 0.5 * edge) * pulse * still) * ink * cover;
+  } else if (all.kind > 4.5) {  // Painted: the letters as they are, left behind by the brush as it passes.
+    own = words * (all.leaving > 0.5 ? 1.0 - smoothstep(-0.02, 0.05, age) : smoothstep(-0.01, 0.06, age));
   } else {
     // Under the flowers the words are dark leaves, so the shape of every letter holds.
     vec3 leaf = all.kind > 3.5 ? vec3(0.05, 0.19, 0.08) : all.kind > 2.5 ? vec3(0.07, 0.15, 0.05) : vec3(0.10, 0.20, 0.03);
@@ -357,6 +393,7 @@ vec4 finished(All all, vec2 p, TEX words, TEX field, TEX air, TEX near, TEX wide
   vec2 uv = SPOT(p / all.frame);
   vec4 f = fieldAt(all, field, p), own, bits = SEE(air, uv); vec3 hot;
   lettered(all, p, WORDS(words, uv), f, own, hot);
+  if (all.kind > 4.5) return own + bits * (1.0 - own.a);
   vec3 light = hot, c;
   if (all.kind > 1.5) light = vec3(0.0);
   else {

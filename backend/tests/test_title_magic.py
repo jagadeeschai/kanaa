@@ -11,7 +11,7 @@ from app.services import ass_masks, title_letters, title_magic
 from app.services.timeline_schema import Format, Text, Timeline
 
 FMT = Format(width=1280, height=720, fps=30)
-STARTS = {'molten-gold': (title_magic.STREAM, 5), 'lightning': (title_magic.BOLT, 5), 'marigold': (title_magic.FLOWER, 4), 'roses': (title_magic.FLOWER, 4), 'jasmine': (title_magic.FLOWER, 4)}
+STARTS = {'molten-gold': (title_magic.STREAM, 5), 'lightning': (title_magic.BOLT, 5), 'marigold': (title_magic.FLOWER, 4), 'roses': (title_magic.FLOWER, 4), 'jasmine': (title_magic.FLOWER, 4), 'paint': (title_magic.STROKE, 4)}
 
 
 def title(kind='molten-gold', text='வெண்ணிலவே', seconds=2.2, **more) -> Text:
@@ -45,7 +45,7 @@ class ThePlan(unittest.TestCase):
                 item = title(kind)
                 table = title_magic.writing(item, FMT)['enter']
                 self.assertTrue(np.isfinite(table['bits']).all() and np.isfinite(table['field']).all())
-                self.assertGreater(len(of(table, sort)), 5)
+                self.assertGreater(len(of(table, sort)), 0 if kind == 'paint' else 5)
                 when = reached(table, ink_of(item))
                 self.assertLess(np.quantile(when, .99), 2.2 * 1.05)
                 self.assertGreater(np.ptp(when), .3)
@@ -115,6 +115,27 @@ class ThePlan(unittest.TestCase):
                     own = np.isin(marks, [k + 1 for k, word in enumerate(numbers) if word == number])
                     self.assertGreater(np.quantile(when[own], .05), at - .1)
                     self.assertLess(np.quantile(when[own], .95), at + title_magic.SUNG_MOST + .1)
+
+    def test_the_brush_takes_each_sung_word_from_left_to_right_in_the_titles_own_paint(self):
+        item = title('paint', 'வா வா வெண்ணிலவே', karaoke={'words': [.4, 1.5, 2.6], 'color': '#ffffff'}, band_color='#0f9a9a', size=36)
+        table = title_magic.writing(item, FMT)['enter']
+        strokes = of(table, title_magic.STROKE)
+        np.testing.assert_allclose(strokes[:, 4], [.4, 1.5, 2.6], atol=1e-4)
+        self.assertTrue((strokes[:, 2] > strokes[:, 0]).all() and (np.diff(strokes[:, 0]) > 0).all())
+        np.testing.assert_allclose(table['set'][16:19], [15 / 255, 154 / 255, 154 / 255], atol=1e-6)
+        self.assertEqual(len(of(title_magic.writing(title('paint', 'வா வா\nவெண்ணிலவே'), FMT)['enter'], title_magic.STROKE)), 2)  # One for each line.
+        left, top, width, height = (int(n) for n in table['set'][12:16])
+        for x0, y0, x1, y1, _, _, half, *_ in strokes:  # The picture has room for the whole stroke.
+            self.assertTrue(left <= x0 and x1 <= left + width and top <= min(y0, y1) - half and max(y0, y1) + half <= top + height)
+
+    def test_a_look_at_a_moment_long_after_it_was_painted_still_shows_the_paint(self):
+        from app.services import render_window
+        item = title('paint', length=8).model_dump(by_alias=True)
+        work = Timeline.model_validate({'format': FMT.model_dump(), 'layers': [
+            {'id': 'm', 'kind': 'video', 'items': [{'id': 'c', 'media_id': 1, 'start': 0, 'in': 0, 'out': 8}]}, {'id': 'w', 'kind': 'text', 'items': [item]}]})
+        cut, _ = render_window.cut(work, 6, 6.5)
+        kept = [item for layer in cut.layers if layer.kind == 'text' for item in layer.items]
+        self.assertEqual([item.enter.preset for item in kept], ['paint'])
 
     def test_an_exit_ends_with_nothing_and_its_clock_starts_with_it(self):
         for kind in STARTS:
@@ -197,6 +218,7 @@ class TheEngine(unittest.TestCase):
         red, green, blue = colours['roses']
         self.assertTrue(red > green + 60)
         self.assertLess(np.ptp(colours['jasmine']), 40)
+        self.assertGreater(colours['paint'].min(), 200, 'the letters stay white on their paint')
 
     def test_the_lightnings_flash_shows_no_box_round_a_title_out_of_the_middle(self):
         import cv2

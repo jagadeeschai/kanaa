@@ -44,7 +44,7 @@ export function changeWords(timeline: Timeline, ids: string[], changesFor: (text
 }
 
 /** `seconds` is the longest the entrance takes; a short line gets a third of its time, or half when it is made before our eyes. */
-export type Entrance = 'softly' | 'rise' | 'words' | 'mist' | 'far' | 'light' | 'dust' | 'glass' | 'gold' | 'lightning' | 'flowers' | 'at-once';
+export type Entrance = 'softly' | 'rise' | 'words' | 'mist' | 'far' | 'light' | 'dust' | 'glass' | 'gold' | 'lightning' | 'flowers' | 'paint' | 'at-once';
 export type Flower = 'marigold' | 'roses' | 'jasmine';
 export const FLOWERS: [Flower, string][] = [['marigold', 'Marigold'], ['roses', 'Rose'], ['jasmine', 'Jasmine']];
 export const ENTRANCES: { id: Entrance; label: string; preset: Preset | null; seconds: number }[] = [
@@ -55,7 +55,7 @@ export const ENTRANCES: { id: Entrance; label: string; preset: Preset | null; se
   { id: 'dust', label: 'Out of gold dust', preset: 'dust', seconds: 1.4 },
   { id: 'glass', label: 'Broken glass', preset: 'shatter', seconds: 1.2 },
   { id: 'gold', label: 'Liquid gold', preset: 'molten-gold', seconds: 2.4 }, { id: 'lightning', label: 'Lightning', preset: 'lightning', seconds: 1.6 },
-  { id: 'flowers', label: 'Flowers', preset: 'marigold', seconds: 2.4 }, { id: 'at-once', label: 'At once', preset: null, seconds: 0 },
+  { id: 'flowers', label: 'Flowers', preset: 'marigold', seconds: 2.4 }, { id: 'paint', label: 'Painted', preset: 'paint', seconds: 0.9 }, { id: 'at-once', label: 'At once', preset: null, seconds: 0 },
 ];
 /** Which flowers the words are made of, if they are. */
 export const flowerOf = (text: TextItem): Flower | null => FLOWERS.find(([id]) => id === text.enter?.preset)?.[0] ?? null;
@@ -81,7 +81,7 @@ export function setEntrance(timeline: Timeline, ids: string[], entrance: Entranc
   const { preset: usual, seconds } = ENTRANCES.find((item) => item.id === entrance)!, preset: Preset | null = entrance === 'flowers' ? flower : usual;
   return changeWords(timeline, ids, (text) => ({
     enter: preset ? { preset, duration: round(Math.min(seconds, Math.max(0.3, text.length / (TAKES_TIME.has(entrance) ? 2 : 3)))) } : null,
-    exit: preset === 'dust' || preset === 'shatter' || preset === flower ? { preset, duration: round(Math.min(1.2, text.length / 3)) } : preset ? { preset: 'fade', duration: round(Math.min(0.5, text.length / 4)) } : null,
+    exit: preset === 'dust' || preset === 'shatter' || preset === 'paint' || preset === flower ? { preset, duration: round(Math.min(1.2, text.length / 3)) } : preset ? { preset: 'fade', duration: round(Math.min(0.5, text.length / 4)) } : null,
     transform: settled(text),
   }));
 }

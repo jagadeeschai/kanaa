@@ -72,9 +72,10 @@ def _trim(item: dict, by: float, gone: float | None = None) -> dict[str, list[di
     much of its length is cut off, so it still ends when it did. Returns _shift_keys's moves to put back."""
     gone = by if gone is None else gone
     from app.services.gpu_title import REVEALS
+    from app.services.title_magic import KINDS  # These stay made of it until they leave, long after they came in.
     if ((item.get('graphic') or {}).get('kind') == 'visualizer' or (item.get('enter') or {}).get('preset') == 'write-on' or
             (item.get('depth') or {}).get('sweep') or
-            any((item.get(side) or {}).get('preset') in REVEALS for side in ('enter', 'exit'))):
+            any((item.get(side) or {}).get('preset') in {*REVEALS, *KINDS} for side in ('enter', 'exit'))):
         raise _Whole()  # Preserve the title clock, including an in-progress reveal or highlight.
     if any(item.get(key) for key in UNSAFE):
         raise _Whole()
