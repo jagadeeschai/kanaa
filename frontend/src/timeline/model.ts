@@ -44,7 +44,7 @@ export type SequenceLink = { title: string; roles: { label: string; name: string
 export type LightHue = 'gold' | 'blue' | 'rose' | 'fire';
 export type Energy = 'none' | `ribbons-${LightHue}` | `energy-${LightHue}`;
 /** A memory gallery, photos hanging in the night air (memory_gallery_service.py), or a storybook (storybook_service.py): the style says which. */
-export type GalleryLink = { photos: number[]; words: string; style: 'lamps' | 'moon' | 'rose' | 'classic' | 'wedding' | 'playful' | 'red' | 'gold' | 'silver'; /** Handwritten under each photo, '' for none. */ captions?: string[]; /** Scenes in the letters: the song's beats, in seconds from its start, and how long the title stays. */ beats?: number[] | null; hold?: number | null };
+export type GalleryLink = { photos: number[]; words: string; style: 'lamps' | 'moon' | 'rose' | 'classic' | 'wedding' | 'playful' | 'red' | 'gold' | 'silver'; /** Handwritten under each photo, '' for none. */ captions?: string[]; /** Scenes in the letters: the song's beats, in seconds from its start, and how long the title stays. */ beats?: number[] | null; hold?: number | null; /** And how long the camera takes to draw back, and a picture with a clear ground painted on the wall meanwhile. */ back?: number | null; over?: number | null };
 /** Evening falls over the picture, it is night all through, or morning comes (day_night_service.py). */
 export type DayTurn = 'none' | 'to-night' | 'night' | 'to-day' | 'alive';
 /** What movie magic puts into a video (video_magic_service.py): the same effects a living picture has. */

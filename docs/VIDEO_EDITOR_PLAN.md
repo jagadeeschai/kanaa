@@ -30,7 +30,7 @@ Motion runs at `http://localhost:5190` with its API on `127.0.0.1:8010`. It's Re
 | Render queue with cancel and restart recovery | `render_queue_service.py` |
 | Export: color handling, HDR tone mapping, GPS stripping, disk check | `video_edit_service.py` |
 | Tamil and Indic text: complex shaping, bundled Noto fonts | `write_lyrics()`, `backend/app/assets/fonts` |
-| Beat detection, lyric sync, LRC and SRT | `beat_service.py`, `lyric_sync_service.py`, `frontend/src/utils/lyrics.ts` |
+| Beat detection (what is struck, led by the low drum, tracked over the whole song at once; December 2026: checked on the separated drums of ten songs, where the old way sat between the drums in three), lyric sync, LRC and SRT | `beat_service.py`, `lyric_sync_service.py`, `frontend/src/utils/lyrics.ts` |
 | Crossfades and Ken Burns motion on image slides | `prepare_slideshow()`, `frontend/src/utils/slides.ts` |
 | AI lyric image generation | `lyric_image_service.py` |
 

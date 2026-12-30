@@ -48,3 +48,5 @@
 .ed-gallery-chip{top:98px}
 @media(max-width:760px){.gal .gal-body{grid-template-columns:1fr;overflow:auto}.gal-photos,.gal-settings{overflow:visible}.gal-foot{flex-direction:column;align-items:stretch}}
 @media(prefers-reduced-motion:reduce){.gal-making i,.gal-card i{animation:none!important;transition:none}}
+
+.gal-portrait{display:flex;align-items:center;gap:12px}.gal-portrait img{height:72px;border-radius:8px;background:#d9bd90;padding:4px}

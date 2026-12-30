@@ -10,12 +10,12 @@ import MetalPerformanceShaders
 
 func fail(_ why: String) -> Never { FileHandle.standardError.write((why + "\n").data(using: .utf8)!); exit(1) }
 struct Photo: Decodable { let path: String, focus: [Double] }
-struct Moment: Decodable { let cameras: [[Double]], seconds, written, turned, rush, fade: Double }
+struct Moment: Decodable { let cameras: [[Double]], seconds, written, turned, painted, rush, fade: Double }
 struct Spec: Decodable {
     let width, height: Int, seed: Double, style: String
     let fonts: [String], latin, tamil: String
     let photos: [Photo], near: Int, wall: [[Int]]
-    let lines: [String], far: Double, room: [Double], frames: [Moment]
+    let lines: [String], far: Double, room: [Double], over: String, overAt: [Double], frames: [Moment]
 }
 guard CommandLine.arguments.count == 2, let raw = FileManager.default.contents(atPath: CommandLine.arguments[1]) else { fail("usage: letter_film SPEC.json") }
 let decoded: Spec
@@ -26,7 +26,7 @@ let source = """
 #include <metal_stdlib>
 using namespace metal;
 struct Cam { float4 at; /* x y away yaw */ float4 turn; /* pitch roll share first */ };
-struct Whole { float4 size; /* w h aspect seconds */ float4 light; /* written turned rush fade */ float4 more; /* style near side far */ float4 title; /* half w, half h in frame heights, seed */ };
+struct Whole { float4 size; /* w h aspect seconds */ float4 light; /* written turned rush fade */ float4 more; /* style near side far */ float4 title; /* half w, half h in frame heights, seed */ float4 over; /* middle x y, half w, half h on the wall */ float4 paint; /* how much of it is there */ };
 constexpr sampler smooth(filter::linear, mip_filter::linear, max_anisotropy(8), address::clamp_to_edge);
 constexpr sampler clear(filter::linear, mip_filter::linear, address::clamp_to_zero);
 static float hash(float n) { return fract(sin(n * 127.1) * 43758.5453); }
@@ -57,7 +57,7 @@ static float3 onWall(float2 at, float2 dx, float2 dy, constant Whole &w, texture
     return linear(colour) * mix(1.0, held[photo], w.light.z) * mix(0.06, 1.0, gap);
 }
 
-kernel void draw(texture2d<float, access::read_write> sum [[texture(0)]], texture2d_array<float> near [[texture(1)]], texture2d_array<float> all [[texture(2)]], texture2d<ushort> hung [[texture(3)]], texture2d<float> shape [[texture(4)]],
+kernel void draw(texture2d<float, access::read_write> sum [[texture(0)]], texture2d_array<float> near [[texture(1)]], texture2d_array<float> all [[texture(2)]], texture2d<ushort> hung [[texture(3)]], texture2d<float> shape [[texture(4)]], texture2d<float> over [[texture(5)]], texture2d<float> behind [[texture(6)]],
                  constant Whole &w [[buffer(0)]], constant Cam *cams [[buffer(1)]], constant uint &many [[buffer(2)]], constant float *held [[buffer(3)]], uint2 id [[thread_position_in_grid]]) {
     float2 size = w.size.xy;
     float4 total = 0.0;
@@ -70,6 +70,14 @@ kernel void draw(texture2d<float, access::read_write> sum [[texture(0)]], textur
         float away = c.at.z;
         float2 at = c.at.xy + r.xy / r.z * away, ax = c.at.xy + rx.xy / rx.z * away, ay = c.at.xy + ry.xy / ry.z * away;
         float3 scene = onWall(at, ax - at, ay - at, w, near, all, hung, held);
+        if (w.paint.x > 0.0005) {  // Painted on the wall: warm light where the picture is, the scenes still seen through it, then its own lines.
+            float2 o = float2(at.x - w.over.x, w.over.y - at.y) / (2.0 * w.over.zw) + 0.5;
+            float body = behind.sample(clear, o).r * w.paint.x;
+            float4 ink = over.sample(clear, o, gradient2d(float2((ax - at).x, -(ax - at).y) / (2.0 * w.over.zw), float2((ay - at).x, -(ay - at).y) / (2.0 * w.over.zw)));
+            scene *= mix(1.0, 0.42, w.paint.x);  // The wall steps back for it.
+            scene = mix(scene, scene * 1.5 + float3(0.34, 0.215, 0.105), body);
+            scene = scene * (1.0 - ink.a * w.paint.x) + pow(ink.rgb, 2.2) * w.paint.x;
+        }
         if (written < 0.0005) { total += float4(scene, 0.0); continue; }
         // The letters stand before the wall, as large as they are read at, whatever is behind them.
         float near_ = w.more.w, scale = away / near_;
@@ -93,7 +101,7 @@ kernel void draw(texture2d<float, access::read_write> sum [[texture(0)]], textur
         float gleam = pow(saturate(dot(nrm, normalize(float3(-0.45, 0.75, 0.62)))), 3.0), streak = exp(-pow((nrm.x * 0.8 + nrm.y * 0.5 - slide * 0.55 + 0.1) / 0.16, 2.0)) * (1.0 - nrm.z) * 3.0;
         float rim = saturate((1.0 - nrm.z) * 2.4);
         float3 metal = tint * (0.52 + 0.62 * gleam + 0.25 * (1.0 - uvL.y)) + tint * light * 2.0 + mix(tint, float3(1.0, 0.82, 0.70), 0.55) * streak * 0.8;
-        float3 window = scene * 1.5 + glow * rim * (0.30 + 0.5 * gleam);
+        float3 window = scene * 1.5 / (1.0 + 1.6 * light) + glow * rim * (0.30 + 0.5 * gleam);
         float3 letter = mix(window, metal, sweep) + mix(glow, float3(1.0), 0.6) * lamp * 1.4;
         float3 wallNow = scene * pow(1.0 - written, 2.2);
         float3 dark = tint * 0.17 * (1.0 - 0.7 * depth);
@@ -103,6 +111,15 @@ kernel void draw(texture2d<float, access::read_write> sum [[texture(0)]], textur
         total += float4(colour, front * written);
     }
     sum.write(total / float(many), id);
+}
+kernel void covered(texture2d<float> flat [[texture(0)]], texture2d<float, access::write> out [[texture(1)]], uint2 id [[thread_position_in_grid]]) {
+    // The figure, from its lines: whatever has a line to its left, to its right and above it.
+    uint2 size = uint2(flat.get_width(), flat.get_height()), step_ = max(uint2(1), size / 300);
+    bool left = false, right = false, above = false;
+    for (int x = int(id.x); x >= 0 && !left; x -= int(step_.x) / 2 + 1) left = flat.read(uint2(uint(x), id.y)).a > 0.3;
+    for (uint x = id.x; x < size.x && !right; x += step_.x / 2 + 1) right = flat.read(uint2(x, id.y)).a > 0.3;
+    for (int y = int(id.y); y >= 0 && !above; y -= int(step_.y) / 2 + 1) above = flat.read(uint2(id.x, uint(y))).a > 0.3;
+    out.write(float4(left && right && above ? 1.0 : 0.0), id);
 }
 kernel void brights(texture2d<float> sum [[texture(0)]], texture2d<float, access::write> out [[texture(1)]], constant Whole &w [[buffer(0)]], uint2 id [[thread_position_in_grid]]) {
     float3 c = sum.sample(clear, (float2(id) + 0.5) / float2(out.get_width(), out.get_height()), level(0.0)).rgb;
@@ -129,7 +146,7 @@ guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeComman
 var kernels: [String: MTLComputePipelineState] = [:]
 do {
     let library = try device.makeLibrary(source: source, options: nil)
-    for name in ["draw", "brights", "finish", "rounded"] { kernels[name] = try device.makeComputePipelineState(function: library.makeFunction(name: name)!) }
+    for name in ["covered", "draw", "brights", "finish", "rounded"] { kernels[name] = try device.makeComputePipelineState(function: library.makeFunction(name: name)!) }
 } catch { fail("Could not set up the GPU: \(error)") }
 
 func texture(_ format: MTLPixelFormat, _ width: Int, _ height: Int, _ usage: MTLTextureUsage, layers: Int = 0, mips: Bool = false, shared: Bool = false) -> MTLTexture {
@@ -249,6 +266,26 @@ let (shape, halfWide, halfTall) = title()
 
 // ---- The film -------------------------------------------------------------------------------------------------------
 
+/// A picture with a clear ground, and a soft shape of where it is.
+func painting() -> (MTLTexture, MTLTexture, Double) {
+    let usage: MTLTextureUsage = [.shaderRead, .shaderWrite]
+    guard !spec.over.isEmpty else { return (texture(.rgba8Unorm, 2, 2, usage), texture(.rgba16Float, 2, 2, usage), 1) }
+    guard let from = CGImageSourceCreateWithURL(URL(fileURLWithPath: spec.over) as CFURL, nil), let image = CGImageSourceCreateImageAtIndex(from, 0, nil) else { fail("The portrait could not be read.") }
+    let k = min(1, 2400 / Double(max(image.width, image.height))), edge = 0.12  // Room round it for the light.
+    let iw = Double(image.width) * k, ih = Double(image.height) * k, room = edge * ih, w = Int(iw + 2 * room), h = Int(ih + 2 * room)
+    guard let canvas = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { fail("The portrait could not be read.") }
+    canvas.interpolationQuality = .high
+    canvas.draw(image, in: CGRect(x: room, y: room, width: iw, height: ih))
+    let flat = texture(.rgba8Unorm, w, h, usage, mips: true, shared: true), seen = texture(.rgba16Float, w, h, usage), soft = texture(.rgba16Float, w, h, usage)
+    flat.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: canvas.data!, bytesPerRow: w * 4)
+    let buffer = queue.makeCommandBuffer()!, blit = buffer.makeBlitCommandEncoder()!
+    blit.generateMipmaps(for: flat); blit.endEncoding()
+    run("covered", [flat, seen], seen, buffer); blurred(seen, soft, Float(ih) * 0.018, buffer)
+    buffer.commit(); buffer.waitUntilCompleted()
+    return (flat, soft, Double(w) / Double(h))
+}
+let (over, behind, overShape) = painting(), overTall = spec.overAt[2] * 1.24 / 2
+
 let style: Float = ["red": 0, "gold": 1, "silver": 2][spec.style] ?? 0
 let both: MTLTextureUsage = [.shaderRead, .shaderWrite], quarter = (max(1, width / 4), max(1, height / 4))
 let sum = texture(.rgba16Float, width, height, both), hot = texture(.rgba16Float, quarter.0, quarter.1, both), glow = texture(.rgba16Float, quarter.0, quarter.1, both), out = texture(.rgba8Unorm, width, height, both, shared: true)
@@ -256,9 +293,9 @@ var pixels = Data(count: width * height * 4)
 for frame in spec.frames {
     autoreleasepool {
         guard let buffer = queue.makeCommandBuffer() else { fail("The GPU stopped.") }
-        let whole = [Double(width), Double(height), aspect, frame.seconds, frame.written, frame.turned, frame.rush, frame.fade, Double(style), Double(spec.near), Double(side), spec.far, halfWide, halfTall, spec.seed, 0].map(Float.init)
+        let whole = [Double(width), Double(height), aspect, frame.seconds, frame.written, frame.turned, frame.rush, frame.fade, Double(style), Double(spec.near), Double(side), spec.far, halfWide, halfTall, spec.seed, 0, spec.overAt[0], spec.overAt[1], overTall * overShape, overTall, frame.painted, 0, 0, 0].map(Float.init)
         let cameras = frame.cameras.flatMap { [$0[0], $0[1], $0[2], $0[3], $0[4], $0[5], 0, 0].map(Float.init) }
-        run("draw", [sum, near, all, hung, shape], sum, buffer, [whole, cameras, held], many: UInt32(frame.cameras.count))
+        run("draw", [sum, near, all, hung, shape, over, behind], sum, buffer, [whole, cameras, held], many: UInt32(frame.cameras.count))
         run("brights", [sum, hot], hot, buffer, [whole])
         blurred(hot, glow, Float(height) / 4 * 0.022, buffer)
         run("finish", [sum, glow, out], out, buffer, [whole])

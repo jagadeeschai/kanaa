@@ -14,7 +14,7 @@ import { isSongVideo } from './songSafe.ts';
 
 export const FEWEST = 3, MOST = 20, MOST_LETTERS = 40;
 const OPENING = 2.2, OPENING_WORDS = 3.8, LEAST_EACH = 2.2, MOST_EACH = 6;
-const BOOK_OPENING = 3.2, BOOK_WORDS = 4.4, BOOK_CLOSING = 5.2, TURNS = 1.55, RUNS = 1.5, SHUTS = 1.35, LOOKS = 0.62, LETTERS_ENDING = 7.8, RUNS_FOR = 2.4, LEAST_RUN = 3, MOST_RUN = 14, TITLE_STAYS = 2.3;
+const BOOK_OPENING = 3.2, BOOK_WORDS = 4.4, BOOK_CLOSING = 5.2, TURNS = 1.55, RUNS = 1.5, SHUTS = 1.35, LOOKS = 0.62, LETTERS_ENDING = 7.8, RUNS_FOR = 2.4, LEAST_RUN = 3, MOST_RUN = 14, TITLE_STAYS = 2.3, DRAWS_BACK = 2.6;
 export const CAPTION = 40;
 const NEAR = 0.5;  // Seconds from a change of picture that count as at it, so no sliver of a picture is left.
 export type GalleryStyle = GalleryLink['style'];
@@ -39,7 +39,8 @@ export function bookTimes({ photos, words }: GalleryLink, seconds: number): { tu
 }
 
 /** When the camera is on its way back from the scenes, in one `seconds` long. */
-export const pullsBack = ({ hold }: GalleryLink, seconds: number) => seconds - LETTERS_ENDING + TITLE_STAYS - (hold ?? TITLE_STAYS) + 1;
+const more = ({ hold, back }: Pick<GalleryLink, 'hold' | 'back'>) => (hold ?? TITLE_STAYS) - TITLE_STAYS + (back ?? DRAWS_BACK) - DRAWS_BACK;
+export const pullsBack = (link: GalleryLink, seconds: number) => seconds - LETTERS_ENDING - more(link) + 1;
 
 export type GalleryPlan = GalleryLink & { start: number; length: number; /** The gallery this one takes the place of. */ replaces: string | null };
 export type NoGallery = 'few' | 'many' | 'short' | 'fixed' | 'words';
@@ -58,10 +59,10 @@ export function planGallery(timeline: Timeline, link: GalleryLink, each: number,
   if (kind === 'letters' && !link.words.trim()) return 'words';
   const words = link.words.trim().slice(0, 80), letters = kind === 'letters';
   // It reaches its scenes on the song's beats, and its title stays as long as it did.
-  const run = (length: number) => length - LETTERS_ENDING + TITLE_STAYS - (link.hold ?? TITLE_STAYS), heard = (start: number, length: number) => beats.filter((beat) => beat >= start && beat <= start + run(length)).slice(0, 80).map((beat) => Math.round((beat - start) * 1000) / 1000);
+  const run = (length: number) => length - LETTERS_ENDING - more(link), heard = (start: number, length: number) => beats.filter((beat) => beat >= start && beat <= start + run(length)).slice(0, 80).map((beat) => Math.round((beat - start) * 1000) / 1000);
   const plan = (start: number, length: number) => { const { beats: _, ...rest } = link, own = letters ? heard(start, length) : []; return { ...rest, words, start, length: Math.round(length * 1000) / 1000, replaces, ...(own.length > 1 ? { beats: own } : {}) }; };
   const fits = (length: number) => { if (letters) return run(length) >= LEAST_RUN && run(length) <= MOST_RUN; const own = eachIn(count, words, length, kind); return own >= LEAST_EACH && own <= MOST_EACH; };
-  const wanted = Math.round((galleryLength(count, words, each, kind) + (letters ? (link.hold ?? TITLE_STAYS) - TITLE_STAYS : 0)) * fps) / fps, song = isSongVideo(timeline), was = findClip(timeline, replaces);
+  const wanted = Math.round((galleryLength(count, words, each, kind) + (letters ? more(link) : 0)) * fps) / fps, song = isSongVideo(timeline), was = findClip(timeline, replaces);
   if (was) {
     // With a song the pictures after it must not move, so the photos share the time it had.
     if (!song) return plan(was.start, wanted);
@@ -89,7 +90,7 @@ const part = (clip: Clip, from: number, to: number, id: string): Clip | null => 
 };
 
 /** What the clip keeps of it, and what this Mac is asked for. */
-export const linkOf = ({ photos, words, style, captions, beats, hold }: GalleryLink): GalleryLink => ({ photos, words, style, ...(kindOf(style) === 'letters' ? { ...(beats?.length ? { beats } : {}), ...(hold === undefined || hold === null ? {} : { hold }) } : {}), ...(captions?.some((caption) => caption.trim()) ? { captions: photos.map((_, n) => (captions[n] ?? '').trim().slice(0, CAPTION)) } : {}) });
+export const linkOf = ({ photos, words, style, captions, beats, hold, back, over }: GalleryLink): GalleryLink => ({ photos, words, style, ...(kindOf(style) === 'letters' ? { ...(beats?.length ? { beats } : {}), ...(hold === undefined || hold === null ? {} : { hold }), ...(back === undefined || back === null ? {} : { back }), ...(over === undefined || over === null ? {} : { over }) } : {}), ...(captions?.some((caption) => caption.trim()) ? { captions: photos.map((_, n) => (captions[n] ?? '').trim().slice(0, CAPTION)) } : {}) });
 
 /** The made video in its place, as one change. */
 export function layGallery(timeline: Timeline, plan: GalleryPlan, mediaId: number, newId: () => string): Timeline {

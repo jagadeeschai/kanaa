@@ -10,6 +10,7 @@ from unittest.mock import patch
 import numpy as np
 from fastapi.testclient import TestClient
 
+from app.db.database import init_db
 from app.services import letter_film_service as letters
 from app.services.timeline_schema import GalleryLink
 
@@ -65,6 +66,24 @@ class Plan(unittest.TestCase):
         rush = lambda when: plan['frames'][round(when * 30)]['rush']  # noqa: E731
         self.assertEqual((rush(1), rush(7.5), rush(8 + letters.BACK / 2)), (0, 1, 0), 'photos have their own light once they stop rushing')
 
+    def test_drawing_back_can_be_slow_past_a_portrait_painted_on_the_wall(self):
+        run, slow = 5.0, 8.6
+        seconds = letters.length_for(run, 3, slow)
+        self.assertAlmostEqual(letters.run_for(seconds, 3, slow), run)
+        plan = letters.plan(photos(30), 'தமிழ்', seconds, 30, *WIDE, hold=3, back=slow, over='/p/poet.png')
+        away = [frame['cameras'][len(frame['cameras']) // 2][2] for frame in plan['frames']]
+        self.assertGreater(away[round((run + 2) * 30)], 2.3, 'most of the way at once')
+        self.assertLess(away[round((run + 6) * 30)], letters.FAR * .9, 'and the rest slowly')
+        painted, written = [frame['painted'] for frame in plan['frames']], [frame['written'] for frame in plan['frames']]
+        self.assertEqual((painted[round(run * 30)], max(painted)), (0, 1))
+        self.assertLess(max(min(one, two) for one, two in zip(painted, written)), .05, 'gone before the words are lit')
+        middle = plan['frames'][round((run + slow / 2) * 30)]['cameras'][0]
+        x, y = letters.on_wall(middle, .5, .43, 16 / 9)
+        self.assertLess(math.hypot(x - plan['overAt'][0], y - plan['overAt'][1]), .05, 'in the middle of the frame')
+        self.assertFalse(any(frame['painted'] for frame in letters.plan(photos(30), 'x', seconds, 30, *WIDE, hold=3, back=slow)['frames']))
+        with self.assertRaises(ValueError):
+            letters.plan(photos(30), 'x', 30, 30, *WIDE, back=20)
+
     def test_what_cannot_be_made_is_refused(self):
         for count, words, seconds, style in ((2, 'x', 16, 'red'), (41, 'x', 16, 'red'), (5, ' ', 16, 'red'), (5, 'x', 9, 'red'), (5, 'x', 30, 'red'), (5, 'x', 16, 'lamps')):
             with self.assertRaises(ValueError):
@@ -76,7 +95,7 @@ class Plan(unittest.TestCase):
     def test_each_has_a_video_of_its_own(self):
         name = lambda *more, **how: letters.target_path(['a', 'b', 'c'], 'x', 16, 30, 1920, 1080, 'red', *more, **how).name  # noqa: E731
         self.assertEqual(name(), name([], letters.HELD))
-        self.assertEqual(len({name(), name([1.0]), name(None, 5.0)}), 3)
+        self.assertEqual(len({name(), name([1.0]), name(None, 5.0), name(back=8.0), name(over='d')}), 5)
         self.assertTrue(name().startswith('letters-'), 'Media keeps it with what Kanaa makes')
 
 
@@ -84,10 +103,10 @@ class Plan(unittest.TestCase):
 class Alike(unittest.TestCase):
     def test_the_page_and_the_maker_agree_on_the_lengths(self):
         page = Path(__file__).resolve().parents[2] / 'frontend' / 'src' / 'timeline' / 'gallery.ts'
-        code = f"const g = await import('{page.as_uri()}'); console.log(JSON.stringify([g.galleryLength(30, 'x', 0, 'letters'), g.pullsBack({{ hold: 5 }}, 20)]))"
+        code = f"const g = await import('{page.as_uri()}'); console.log(JSON.stringify([g.galleryLength(30, 'x', 0, 'letters'), g.pullsBack({{ hold: 5, back: 4 }}, 20)]))"
         ending, back = [float(value) for value in subprocess.run(['node', '--input-type=module', '-e', code], capture_output=True, text=True, check=True).stdout.strip().strip('[]').split(',')]
         self.assertAlmostEqual(ending, letters.ENDING)
-        self.assertAlmostEqual(back, letters.run_for(20, 5) + 1)
+        self.assertAlmostEqual(back, letters.run_for(20, 5, 4) + 1)
 
 
 @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('swiftc'), 'needs FFmpeg and Swift')
@@ -122,6 +141,7 @@ class Drawn(unittest.TestCase):
 class Route(unittest.TestCase):
     def test_it_is_asked_for_as_the_galleries_are(self):
         from app.main import app
+        init_db()
         client = TestClient(app)
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'a.jpg'

@@ -2269,20 +2269,21 @@ def start_depth_motion(identifier: int, body: dict):
 def start_memory_gallery(body: dict):
     """A memory gallery (memory_gallery_service.py: `style` lamps, moon or rose) or a storybook (storybook_service.py:
     classic, wedding or playful) or scenes in the letters of a title (letter_film_service.py: red, gold or silver, with
-    the song's `beats` and how long the title stays, `hold`) of the photos `photos` (media ids, in order), `seconds` long, at the size and rate of
-    `format`, with `words` and a caption for each photo in `captions`. Ready at once when made before, else a job whose
+    the song's `beats` and how long the title stays, `hold`,
+    and the camera takes to draw back, `back`, past a portrait with a clear ground painted on the wall, `over`) of the
+    photos `photos` (media ids, in order), `seconds` long, at the size and rate of `format`, with `words` and a caption for each photo in `captions`. Ready at once when made before, else a job whose
     result has the video's `media_id`."""
     from app.services import letter_film_service, memory_gallery_service, storybook_service
     from app.services.timeline_schema import GalleryLink
     holder: dict = {}
     try:
-        link, size, seconds = GalleryLink.model_validate({key: body[key] for key in ('photos', 'words', 'style', 'captions', 'beats', 'hold') if key in body}), Format.model_validate(body['format']), float(body['seconds'])
+        link, size, seconds = GalleryLink.model_validate({key: body[key] for key in ('photos', 'words', 'style', 'captions', 'beats', 'hold', 'back', 'over') if key in body}), Format.model_validate(body['format']), float(body['seconds'])
     except (KeyError, TypeError, ValueError) as exc:
         raise HTTPException(400, 'Choose 3 to 20 photos.') from exc
     letters, book = link.style in letter_film_service.STYLES, link.style in storybook_service.STYLES
     gallery = storybook_service if book else memory_gallery_service
     if letters:
-        run = letter_film_service.run_for(seconds, link.hold)
+        run = letter_film_service.run_for(seconds, link.hold, link.back)
         if not link.words.strip():
             raise HTTPException(400, 'Write the title first.')
         if not letter_film_service.LEAST_RUN - 1e-3 <= run <= letter_film_service.MOST_RUN + 1e-3:
@@ -2295,8 +2296,14 @@ def start_memory_gallery(body: dict):
         if item['media_type'] != 'image' or not Path(item['absolute_path']).is_file():
             raise HTTPException(400, 'It is made of photos, and one of these is missing or is not a photo.')
         photos.append({'path': item['absolute_path'], 'width': item['width'], 'height': item['height']})
+    over = None
+    if letters and link.over is not None:
+        item = get_media(link.over)
+        if item['media_type'] != 'image' or not Path(item['absolute_path']).is_file():
+            raise HTTPException(400, 'The portrait is missing or is not a picture.')
+        over = item['absolute_path']
     contents = [content_key(Path(photo['path'])) for photo in photos]
-    target = letter_film_service.target_path(contents, link.words, seconds, size.fps, size.width, size.height, link.style, link.beats, link.hold) if letters else gallery.target_path(contents, link.words, seconds, size.fps, size.width, size.height, link.style, link.captions)
+    target = letter_film_service.target_path(contents, link.words, seconds, size.fps, size.width, size.height, link.style, link.beats, link.hold, link.back, content_key(Path(over)) if over else None) if letters else gallery.target_path(contents, link.words, seconds, size.fps, size.width, size.height, link.style, link.captions)
 
     def known():
         with get_connection() as conn:
@@ -2316,7 +2323,7 @@ def start_memory_gallery(body: dict):
                     continue
                 if found.get('x') is not None:
                     photo['focus'] = [found['x'], found['y']]
-        made = letter_film_service.make(target, photos, link.words, seconds, size.fps, size.width, size.height, link.style, lambda progress: update_job(holder['id'], progress=progress), should_cancel, link.beats, link.hold) if letters else gallery.make(target, photos, link.words, seconds, size.fps, size.width, size.height, link.style, lambda progress: update_job(holder['id'], progress=progress), should_cancel, link.captions)
+        made = letter_film_service.make(target, photos, link.words, seconds, size.fps, size.width, size.height, link.style, lambda progress: update_job(holder['id'], progress=progress), should_cancel, link.beats, link.hold, link.back, over) if letters else gallery.make(target, photos, link.words, seconds, size.fps, size.width, size.height, link.style, lambda progress: update_job(holder['id'], progress=progress), should_cancel, link.captions)
         return {'progress': 100, 'media_id': known() or index_media(made, f'{name}.mp4')['id']}
 
     job_id = enqueue_render('memory_gallery', name, run, reserve=lambda job: holder.update(id=job), total=100)

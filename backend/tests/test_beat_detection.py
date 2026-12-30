@@ -29,6 +29,24 @@ class BeatDetectionTests(unittest.TestCase):
                 offsets = [abs(expected - beat).min() for beat in beats]
                 self.assertLess(np.median(offsets), 0.04)
 
+    def test_the_drum_leads_and_not_what_swells_up_between(self):
+        # A drum on each beat, and a louder, brighter note that swells up a sixth of a second before every one, as a voice or
+        # strings do; the song starts without the drum.
+        seconds, beat, rate = 40, 60 / 129, SAMPLE_RATE
+        samples = np.random.default_rng(1).normal(0, .002, seconds * rate).astype(np.float32)
+        ring = np.arange(int(.25 * rate)) / rate
+        drum = 1.0 * np.exp(-ring / .06) * np.sin(2 * np.pi * 65 * ring)
+        note = .5 * np.minimum(1, ring / .02) * np.exp(-ring / .09) * sum(np.sin(2 * np.pi * 392 * k * ring) / k for k in range(1, 9))
+        expected = np.arange(.5, seconds - .5, beat)
+        for n, when in enumerate(expected):
+            for sound, at in ((note, when - .16), *(((drum, when),) if n > 12 else ())):
+                start = int(at * rate)
+                samples[start:start + len(sound)] += sound.astype(np.float32)
+        beats, bpm = beats_from_strength(onset_strength(samples))
+        self.assertAlmostEqual(bpm, 129, delta=1.5)
+        after = [each for each in beats if 10 < each < expected[-1]]
+        self.assertLess(max(abs(expected - each).min() for each in after), .04)
+
     def test_silence_has_no_beats(self):
         self.assertEqual(beats_from_strength(onset_strength(np.zeros(SAMPLE_RATE * 10, dtype=np.float32))), ([], 0.0))
 

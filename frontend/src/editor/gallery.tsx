@@ -30,6 +30,7 @@ const WHY: Record<NoGallery, string> = {
   fixed: 'With these photos it would be longer or shorter, and the pictures after it would leave the song. Choose about as many as before.',
 };
 /** What each kind calls itself and its parts. */
+const SLOWLY = 7;  // Seconds for the camera to draw back over the wall.
 const SAID: Record<GalleryKind, { name: string; change: string; lead: string; doing: string; where: string; look: string; words: string; placeholder: string; make: string; first: GalleryStyle; styles: typeof GALLERY_STYLES; icon: typeof BookOpen; speed: number }> = {
   air: { name: 'Memory gallery', change: 'Change the memory gallery', lead: 'Your photos hang in the night air among lamps, and the camera flies from one to the next.', doing: 'Hanging your photos', where: 'In the night air', look: 'The night', words: 'Words in the air', placeholder: 'A name, a date, a few words', make: 'Make the gallery', first: 'lamps', styles: GALLERY_STYLES, icon: GalleryHorizontalEnd, speed: 1.2 },
   book: { name: 'Storybook', change: 'Change the storybook', lead: 'Your photos are on the pages of a book that opens and turns by itself.', doing: 'Making your storybook', where: 'In a storybook', look: 'The book', words: 'Words on the cover', placeholder: 'A name, a date, a few words', make: 'Make the storybook', first: 'classic', styles: BOOK_STYLES, icon: BookOpen, speed: 1.9 },
@@ -99,12 +100,13 @@ function GalleryWindow({ clipId, asked, doing, part, note, onMake, onStop, onClo
   const [captions, setCaptions] = useState(() => new Map<number, string>((before?.captions ?? []).map((caption, n) => [before!.photos[n], caption])));
   const [pace, setPace] = useState(() => { if (!was || !before) return 'easy'; const each = eachIn(before.photos.length, before.words, clipLength(was), kindOf(before.style)); return PACES.reduce((best, one) => (Math.abs(one.each - each) < Math.abs(best.each - each) ? one : best)).id; });
   const [place, setPlace] = useState<GalleryPlace>(asked === 'letters' ? 'end' : 'here');
+  const [back, setBack] = useState<number | null>(before?.back ?? null), [over, setOver] = useState<number | null>(before?.over ?? null);
   const [query, setQuery] = useState(''), [most, setMost] = useState(SHOWN);
   const [adding, setAdding] = useState<string | null>(null), [problem, setProblem] = useState<string | null>(null);
   const [dragged, setDragged] = useState<number | null>(null);
   const song = isSongVideo(timeline), making = part !== null;
   const each = PACES.find((one) => one.id === pace)!.each;
-  const plan = planGallery(timeline, { photos: picked, words, style, captions: picked.map((id) => captions.get(id) ?? ''), ...(before?.hold ? { hold: before.hold } : {}) }, each, place, store.now, was?.id ?? null, beats ?? []);
+  const plan = planGallery(timeline, { photos: picked, words, style, captions: picked.map((id) => captions.get(id) ?? ''), ...(before?.hold ? { hold: before.hold } : {}), ...(back ? { back } : {}), ...(over !== null ? { over } : {}) }, each, place, store.now, was?.id ?? null, beats ?? []);
   const why = typeof plan === 'string' ? plan : null, seconds = typeof plan === 'string' ? galleryLength(picked.length, words, each, kind) : plan.length;
   const minutes = Math.max(1, Math.round(seconds * (timeline.format.width * timeline.format.height / 2073600) * (timeline.format.fps / 30) * said.speed / 60));
   const library = useMemo(() => {
@@ -124,6 +126,12 @@ function GalleryWindow({ clipId, asked, doing, part, note, onMake, onStop, onClo
     }
     setAdding(null);
     if (failed.length) setProblem(failed.join('\n'));
+  };
+  const paint = async ([file]: File[]) => {
+    if (!file) return;
+    setProblem(null); setAdding('');
+    try { const item = await uploadMedia(file); store.addMedia(item); setOver(item.id); setBack((now) => now ?? SLOWLY); } catch (error) { setProblem(`${file.name}: ${(error as Error).message}`); }
+    setAdding(null);
   };
   const cover = known.get(picked[0]) ? `url("${photoThumbUrl(picked[0])}")` : undefined;
 
@@ -158,6 +166,10 @@ function GalleryWindow({ clipId, asked, doing, part, note, onMake, onStop, onClo
           <span className={`gal-look gal-${one.id}`}><i style={{ backgroundImage: cover }}/><i style={{ backgroundImage: cover }}/></span>{t(one.label)}</button>)}</div></div>
         <label className="gal-choice"><h3>{t(said.words)}{kind !== 'letters' && <> <small>{t('if you like')}</small></>}</h3><input className="gal-words" data-keep-language value={words} maxLength={80} placeholder={t(said.placeholder)} onChange={(event) => setWords(event.target.value)}/></label>
         {!(was && song) && <Choice  label={kind === 'letters' ? 'How fast' : 'Time with each photo'} value={pace} choices={PACES} pick={setPace}/>}
+        {kind === 'letters' && <Choice label="Looking at the whole wall" value={back ? 'slow' : 'short'} choices={[{ id: 'short', label: 'Short' }, { id: 'slow', label: 'Slow and long' }]} pick={(id) => setBack(id === 'slow' ? back ?? SLOWLY : null)}/>}
+        {kind === 'letters' && <div className="gal-choice"><h3>{t('A portrait on the wall')} <small>{t('if you like')}</small></h3>
+          {over !== null ? <div className="gal-portrait"><img src={photoThumbUrl(over)} alt={known.get(over)?.filename ?? ''}/><button className="gal-quiet" onClick={() => setOver(null)}>{t('Take it out')}</button></div>
+            : <FileButton label={t('Choose a drawing with a clear background')} icon={<ImagePlus size={15}/>} accept="image/png,image/webp" disabled={adding !== null} onFiles={(files) => { void paint(files); }}/>}</div>}
         {!was && mainLayer(timeline).items.length > 0 && <Choice<GalleryPlace> label="Where in the video" value={place} choices={[{ id: 'start', label: 'At the start' }, { id: 'here', label: 'Where the line is' }, { id: 'end', label: 'At the end' }]} pick={setPlace}/>}
         <p className="gal-note">{song && !was ? t('It takes the place of the pictures there, so your lyrics stay with the song.') : song ? t('It keeps its place and length, so your lyrics stay with the song.') : t('Your other pictures stay, before and after it.')}</p>
       </section>

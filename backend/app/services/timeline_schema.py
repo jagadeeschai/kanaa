@@ -242,6 +242,8 @@ class GalleryLink(Strict):
     captions: List[Annotated[str, Field(max_length=40)]] = Field(default_factory=list, max_length=20)  # Handwritten under each photo, '' for none.
     beats: Optional[List[Annotated[float, Field(ge=0, le=60)]]] = Field(default=None, max_length=80)  # In the letters: the song's, from its start.
     hold: Optional[float] = Field(default=None, ge=1, le=30)  # In the letters: seconds the title stays.
+    back: Optional[float] = Field(default=None, ge=2.6, le=12)  # In the letters: seconds the camera takes to draw back.
+    over: Optional[int] = None  # In the letters: a picture with a clear ground, a portrait, painted on the wall meanwhile.
 
     @model_validator(mode='after')
     def _fits(self):
