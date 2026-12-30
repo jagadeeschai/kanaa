@@ -57,7 +57,7 @@ static float3 onWall(float2 at, float2 dx, float2 dy, constant Whole &w, texture
     return linear(colour) * mix(1.0, held[photo], w.light.z) * mix(0.06, 1.0, gap);
 }
 
-kernel void draw(texture2d<float, access::read_write> sum [[texture(0)]], texture2d_array<float> near [[texture(1)]], texture2d_array<float> all [[texture(2)]], texture2d<ushort> hung [[texture(3)]], texture2d<float> shape [[texture(4)]], texture2d<float> over [[texture(5)]], texture2d<float> behind [[texture(6)]],
+kernel void draw(texture2d<float, access::read_write> sum [[texture(0)]], texture2d_array<float> near [[texture(1)]], texture2d_array<float> all [[texture(2)]], texture2d<ushort> hung [[texture(3)]], texture2d<float> shape [[texture(4)]], texture2d<float> over [[texture(5)]],
                  constant Whole &w [[buffer(0)]], constant Cam *cams [[buffer(1)]], constant uint &many [[buffer(2)]], constant float *held [[buffer(3)]], uint2 id [[thread_position_in_grid]]) {
     float2 size = w.size.xy;
     float4 total = 0.0;
@@ -70,12 +70,13 @@ kernel void draw(texture2d<float, access::read_write> sum [[texture(0)]], textur
         float away = c.at.z;
         float2 at = c.at.xy + r.xy / r.z * away, ax = c.at.xy + rx.xy / rx.z * away, ay = c.at.xy + ry.xy / ry.z * away;
         float3 scene = onWall(at, ax - at, ay - at, w, near, all, hung, held);
-        if (w.paint.x > 0.0005) {  // Painted on the wall: the scenes are seen through it, a little lighter there, then its own lines.
+        if (w.paint.x > 0.0005) {  // Painted on the wall: a soft round light, the scenes seen through it, and on it the picture's own lines.
             float2 o = float2(at.x - w.over.x, w.over.y - at.y) / (2.0 * w.over.zw) + 0.5;
-            float body = behind.sample(clear, o).r * w.paint.x;
             float4 ink = over.sample(clear, o, gradient2d(float2((ax - at).x, -(ax - at).y) / (2.0 * w.over.zw), float2((ay - at).x, -(ay - at).y) / (2.0 * w.over.zw)));
+            float2 off = float2(at.x - w.over.x, at.y - w.over.y) / (w.over.w * float2(1.02, 0.98));
+            float lit = exp(-1.35 * dot(off, off) * (0.55 + 0.45 * dot(off, off))) * w.paint.x;
             scene *= mix(1.0, 0.42, w.paint.x);  // The wall steps back for it.
-            scene = mix(scene, sqrt(scene) * 0.62 + 0.05, body);  // The scenes themselves, lighter where the face is.
+            scene = mix(scene, sqrt(scene) * mix(0.26, 0.02, lit) + float3(0.27, 0.185, 0.078), lit);
             scene = scene * (1.0 - ink.a * w.paint.x) + pow(ink.rgb, 2.2) * w.paint.x;
         }
         if (written < 0.0005) { total += float4(scene, 0.0); continue; }
@@ -112,15 +113,6 @@ kernel void draw(texture2d<float, access::read_write> sum [[texture(0)]], textur
     }
     sum.write(total / float(many), id);
 }
-kernel void covered(texture2d<float> flat [[texture(0)]], texture2d<float, access::write> out [[texture(1)]], uint2 id [[thread_position_in_grid]]) {
-    // The figure, from its lines: whatever has a line to its left, to its right and above it.
-    uint2 size = uint2(flat.get_width(), flat.get_height()), step_ = max(uint2(1), size / 300);
-    bool left = false, right = false, above = false;
-    for (int x = int(id.x); x >= 0 && !left; x -= int(step_.x) / 2 + 1) left = flat.read(uint2(uint(x), id.y)).a > 0.3;
-    for (uint x = id.x; x < size.x && !right; x += step_.x / 2 + 1) right = flat.read(uint2(x, id.y)).a > 0.3;
-    for (int y = int(id.y); y >= 0 && !above; y -= int(step_.y) / 2 + 1) above = flat.read(uint2(id.x, uint(y))).a > 0.3;
-    out.write(float4(left && right && above ? 1.0 : 0.0), id);
-}
 kernel void brights(texture2d<float> sum [[texture(0)]], texture2d<float, access::write> out [[texture(1)]], constant Whole &w [[buffer(0)]], uint2 id [[thread_position_in_grid]]) {
     float3 c = sum.sample(clear, (float2(id) + 0.5) / float2(out.get_width(), out.get_height()), level(0.0)).rgb;
     out.write(float4(max(c - 0.75, 0.0) * w.light.x, 1.0), id);
@@ -146,7 +138,7 @@ guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeComman
 var kernels: [String: MTLComputePipelineState] = [:]
 do {
     let library = try device.makeLibrary(source: source, options: nil)
-    for name in ["covered", "draw", "brights", "finish", "rounded"] { kernels[name] = try device.makeComputePipelineState(function: library.makeFunction(name: name)!) }
+    for name in ["draw", "brights", "finish", "rounded"] { kernels[name] = try device.makeComputePipelineState(function: library.makeFunction(name: name)!) }
 } catch { fail("Could not set up the GPU: \(error)") }
 
 func texture(_ format: MTLPixelFormat, _ width: Int, _ height: Int, _ usage: MTLTextureUsage, layers: Int = 0, mips: Bool = false, shared: Bool = false) -> MTLTexture {
@@ -266,25 +258,24 @@ let (shape, halfWide, halfTall) = title()
 
 // ---- The film -------------------------------------------------------------------------------------------------------
 
-/// A picture with a clear ground, and a soft shape of where it is.
-func painting() -> (MTLTexture, MTLTexture, Double) {
+/// A picture with a clear ground, and its shape.
+func painting() -> (MTLTexture, Double) {
     let usage: MTLTextureUsage = [.shaderRead, .shaderWrite]
-    guard !spec.over.isEmpty else { return (texture(.rgba8Unorm, 2, 2, usage), texture(.rgba16Float, 2, 2, usage), 1) }
+    guard !spec.over.isEmpty else { return (texture(.rgba8Unorm, 2, 2, usage), 1) }
     guard let from = CGImageSourceCreateWithURL(URL(fileURLWithPath: spec.over) as CFURL, nil), let image = CGImageSourceCreateImageAtIndex(from, 0, nil) else { fail("The portrait could not be read.") }
-    let k = min(1, 2400 / Double(max(image.width, image.height))), edge = 0.12  // Room round it for the light.
+    let k = min(1, 2400 / Double(max(image.width, image.height))), edge = 0.12  // Nothing touches its edge.
     let iw = Double(image.width) * k, ih = Double(image.height) * k, room = edge * ih, w = Int(iw + 2 * room), h = Int(ih + 2 * room)
     guard let canvas = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { fail("The portrait could not be read.") }
     canvas.interpolationQuality = .high
     canvas.draw(image, in: CGRect(x: room, y: room, width: iw, height: ih))
-    let flat = texture(.rgba8Unorm, w, h, usage, mips: true, shared: true), seen = texture(.rgba16Float, w, h, usage), soft = texture(.rgba16Float, w, h, usage)
+    let flat = texture(.rgba8Unorm, w, h, usage, mips: true, shared: true)
     flat.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: canvas.data!, bytesPerRow: w * 4)
     let buffer = queue.makeCommandBuffer()!, blit = buffer.makeBlitCommandEncoder()!
     blit.generateMipmaps(for: flat); blit.endEncoding()
-    run("covered", [flat, seen], seen, buffer); blurred(seen, soft, Float(ih) * 0.018, buffer)
     buffer.commit(); buffer.waitUntilCompleted()
-    return (flat, soft, Double(w) / Double(h))
+    return (flat, Double(w) / Double(h))
 }
-let (over, behind, overShape) = painting(), overTall = spec.overAt[2] * 1.24 / 2
+let (over, overShape) = painting(), overTall = spec.overAt[2] * 1.24 / 2
 
 let style: Float = ["red": 0, "gold": 1, "silver": 2][spec.style] ?? 0
 let both: MTLTextureUsage = [.shaderRead, .shaderWrite], quarter = (max(1, width / 4), max(1, height / 4))
@@ -295,7 +286,7 @@ for frame in spec.frames {
         guard let buffer = queue.makeCommandBuffer() else { fail("The GPU stopped.") }
         let whole = [Double(width), Double(height), aspect, frame.seconds, frame.written, frame.turned, frame.rush, frame.fade, Double(style), Double(spec.near), Double(side), spec.far, halfWide, halfTall, spec.seed, 0, spec.overAt[0], spec.overAt[1], overTall * overShape, overTall, frame.painted, 0, 0, 0].map(Float.init)
         let cameras = frame.cameras.flatMap { [$0[0], $0[1], $0[2], $0[3], $0[4], $0[5], 0, 0].map(Float.init) }
-        run("draw", [sum, near, all, hung, shape, over, behind], sum, buffer, [whole, cameras, held], many: UInt32(frame.cameras.count))
+        run("draw", [sum, near, all, hung, shape, over], sum, buffer, [whole, cameras, held], many: UInt32(frame.cameras.count))
         run("brights", [sum, hot], hot, buffer, [whole])
         blurred(hot, glow, Float(height) / 4 * 0.022, buffer)
         run("finish", [sum, glow, out], out, buffer, [whole])
