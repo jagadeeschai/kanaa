@@ -85,8 +85,8 @@ kernel void draw(texture2d<float, access::read_write> sum [[texture(0)]], textur
             float lit = exp(-1.25 * far * (0.55 + 0.45 * far)) * w.paint.x;
             scene *= mix(1.0, 0.46, w.paint.x);  // The wall steps back for it.
             float bright = dot(scene, float3(0.3, 0.55, 0.15)), seen = mix(0.55, 0.20, lit * lit);
-            float3 fire = mix(float3(0.30, 0.125, 0.030), float3(0.42, 0.270, 0.105), lit);
-            float3 wall = sqrt(scene) * seen * float3(1.0, 0.86, 0.66) + fire * (0.80 + 0.40 * sqrt(bright)) * (0.86 + 0.28 * grain);
+            float3 fire = mix(float3(0.30, 0.095, 0.018), float3(0.50, 0.225, 0.060), lit);
+            float3 wall = sqrt(scene) * seen * float3(1.0, 0.74, 0.48) + fire * (0.80 + 0.40 * sqrt(bright)) * (0.86 + 0.28 * grain);
             scene = mix(scene, wall, lit);
             float ends = 1.0 - smoothstep(0.60, 0.90, o.y + (grain - 0.5) * 0.18);  // The shoulders wear away into the scenes.
             float soaked = ink.a * there * ends * (0.80 + 0.20 * smoothstep(0.25, 0.60, grain));

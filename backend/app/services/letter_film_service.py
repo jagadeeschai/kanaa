@@ -21,7 +21,7 @@ from app.core.config import settings
 from app.services.title_sequence_service import FONTS, _clean, _smooth, _step, film, rows
 
 SOURCE = Path(__file__).resolve().parents[2] / 'native' / 'letter_film.swift'
-VERSION = 3
+VERSION = 4
 STYLES = ('red', 'gold', 'silver')
 FEWEST, MOST = 3, 40
 VISITS = 24  # Photos it stops at; the others are seen on the wall.
