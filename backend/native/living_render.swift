@@ -714,7 +714,7 @@ static float2 carried(float2 p, constant float *w, constant float *d, float seco
     float q = length(p - head) / far;
     go += turned(p, neck, d[2]) * (1 - smoothstep(0.85, 1.55, q));
     float hair = smoothstep(0.62, 1.05, q) * (1 - smoothstep(1.3, 2.3, q)) * (1 - smoothstep(0.2, 1.3, (p.y - neck.y) / far));
-    go.x += 0.045 * far * wind * hair * sin(6.2832 * 1.2 * seconds + p.y / (0.30 * far) + own);
+    go.x += 0.012 * far * wind * hair * sin(6.2832 * 0.45 * seconds + p.y / (0.55 * far) + own);
     for (int k = 0; k < 2; k++) {
         if (w[20 + k] < 0.5 || k == free) continue;
         float2 elbow = at2(w, 12 + 4 * k), wrist = at2(w, 14 + 4 * k); float reach = length(wrist - elbow);
@@ -723,8 +723,8 @@ static float2 carried(float2 p, constant float *w, constant float *d, float seco
     if (w[10] > 0.5) {
         float c = smoothstep(0.05, 0.75, (p.y - root.y) / (foot.y - root.y));
         for (int k = 0; k < 2; k++) c *= smoothstep(0.13 * tall, 0.27 * tall, length(p - float2(w[34 + k], foot.y - 0.03 * tall)));
-        go.x += wind * c * tall * (0.017 * sin(4.71 * seconds - p.y / (0.127 * tall) + p.x / (0.2 * tall) + own) + 0.0085 * sin(8.17 * seconds + p.x / (0.095 * tall)));
-        go.y += wind * c * tall * 0.0064 * sin(4.71 * seconds + p.x / (0.117 * tall) + own);
+        go.x += wind * c * tall * 0.0045 * sin(2.2 * seconds - p.y / (0.25 * tall) + p.x / (0.35 * tall) + own);
+        go.y += wind * c * tall * 0.0015 * sin(2.2 * seconds + p.x / (0.3 * tall) + own);
     }
     return go;
 }

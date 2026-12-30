@@ -36,7 +36,7 @@ NEARER = (1, .45, .22)  # Shares of the picture looked at round a place, until s
 JOINT_FINDER = Path(__file__).resolve().parents[2] / 'native' / 'body_joints.swift'
 RENDERER = Path(__file__).resolve().parents[2] / 'native' / 'living_render.swift'
 VERSION = 2  # Of the finished videos.
-LAYERS = 7  # Of the saved layers.
+LAYERS = 8  # Of the saved layers.
 SIDES = (2560, 2560)  # The video's long side, least and most: a close shot shows half of it, so 1920 looked soft.
 DEPTH_SIDE = 770  # The depth model's long side here: finer than the glide's 518, so outlines sit closer.
 LOOKS = (960, 1280)  # The sizes a picture is looked at in for whole figures.
@@ -500,6 +500,43 @@ def things_of(rgb: np.ndarray, near: np.ndarray) -> np.ndarray:
     return edged(rgb, keep.astype(np.float32))
 
 
+def cut_straight(rgb: np.ndarray, near: np.ndarray, cover: np.ndarray) -> np.ndarray:
+    """0..1: the rest of what the people's outline cuts along a ruler. Each figure is looked at close up inside a box, and
+    what is on their back can reach out of it: the top of a globe stayed in the scene while its lower half moved with the
+    man who carries it. Nothing in a picture ends in a level line, with the same colours on both sides, but at such a box."""
+    import cv2
+    unit = max(rgb.shape[:2]) / 1920
+    theirs, found = (cover > 0.5).astype(np.uint8), np.zeros_like(cover)
+    rim = cv2.dilate(theirs, np.ones((2 * round(4 * unit) + 1,) * 2, np.uint8)) - theirs
+    edge = theirs - cv2.erode(theirs, np.ones((3, 3), np.uint8))
+    if not any(cv2.morphologyEx(edge, cv2.MORPH_OPEN, np.ones(shape, np.uint8))[4:-4, 4:-4].any() for shape in ((1, round(70 * unit)), (round(70 * unit), 1))):  # Nearly always, and quickly known.
+        return found
+    count, labels, facts, _ = cv2.connectedComponentsWithStats(((things_of(rgb, near) > 0.5) & (theirs == 0)).astype(np.uint8), 8)
+    colours = cv2.cvtColor(cv2.GaussianBlur(rgb, (0, 0), 1.2 * unit), cv2.COLOR_RGB2LAB).astype(np.float32)
+    height, width = cover.shape
+    for k in range(1, count):
+        if not MIN_AREA * labels.size < facts[k, cv2.CC_STAT_AREA] < 0.12 * labels.size:
+            continue
+        ys, xs = np.nonzero((labels == k) & (rim > 0))
+        for along, across, level in ((xs, ys, True), (ys, xs, False)):
+            if not len(ys):
+                break
+            at = int(np.median(across))
+            on = np.abs(across - at) <= 5 * unit
+            if on.mean() < 0.7 or len(np.unique(along[on])) < 70 * unit:
+                continue
+            places = np.unique(along[on])
+            step = lambda away: colours[np.full(len(places), int(np.clip(at + away * unit, 0, height - 1))), places] if level else colours[places, np.full(len(places), int(np.clip(at + away * unit, 0, width - 1)))]
+            jump = np.linalg.norm(step(8) - step(-8), axis=1)
+            beside = (np.linalg.norm(step(24) - step(8), axis=1) + np.linalg.norm(step(-24) - step(-8), axis=1)) / 2
+            if np.median(jump) < 1.5 * np.median(beside) + 6:
+                found[labels == k] = 1
+    if not found.any():
+        return found
+    whole = cv2.morphologyEx(np.maximum(found, theirs).astype(np.uint8), cv2.MORPH_CLOSE, disc(6 * unit)) * cv2.dilate(found.astype(np.uint8), disc(8 * unit))
+    return np.clip((cv2.GaussianBlur(whole.astype(np.float32), (0, 0), 1.2 * unit) - 0.1) / 0.8, 0, 1)
+
+
 def spread(values: np.ndarray, known: np.ndarray) -> np.ndarray:
     """`values` where `known`, and the nearest known value everywhere else."""
     import cv2
@@ -624,6 +661,7 @@ def layers(rgb: np.ndarray, on_progress: Callable[[int], None] = lambda _: None,
     else:
         seen = people(rgb)
         people_cover = whole_only(people_edge(seen, whole_people(near, seen > 0.5)), faces)
+        people_cover = np.maximum(people_cover, whole_only(cut_straight(rgb, near, people_cover), faces, any_face=True))
     whole, arms = with_arms(people_cover, bodies)
     people_cover = people_cover if who else whole
     # Few enough to look after one by one; a crowd is held by its heads.
@@ -909,7 +947,7 @@ def target_path(picture: Path, seconds: float, fps: int, move: str, strength: fl
     if who and (to_dust != 'none' or energy != 'none'):
         ident += ['who', who]
     if act:
-        ident += ['act', people_moves.VERSION, act]
+        ident += ['act', people_moves.MOVES, act]
     if fly:
         ident += fly_through.named(fly_through.resolved(fly))
     if not starry_rain and (clouded(weather, amount, day) or fly and clouded(*(fly_through.resolved(fly)['choice'][place] for place in (4, 5, 9)))):

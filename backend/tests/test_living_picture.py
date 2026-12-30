@@ -43,6 +43,22 @@ class Camera(unittest.TestCase):
 
 
 class Layers(unittest.TestCase):
+    def test_a_thing_cut_along_a_ruler_is_one_again(self):
+        # A globe on somebody's back: its top was outside the box they were looked at in.
+        ys, xs = np.mgrid[:540, :960].astype(np.float32)
+        rgb = np.full((540, 960, 3), (90, 150, 90), np.uint8)
+        globe, tree = np.hypot(xs - 480, ys - 230) < 130, (np.abs(xs - 800) < 60) & (ys < 330)
+        rgb[globe], rgb[tree] = (40, 90, 200), (120, 80, 40)
+        near = np.where(globe | tree, 0.8, 0.3).astype(np.float32)
+        whole = (globe | (np.abs(xs - 480) < 60) & (ys > 300) & (ys < 500)).astype(np.float32)
+        cut = whole * (ys > 170)
+        with patch.object(living, 'things_of', return_value=(near > 0.5).astype(np.float32)):
+            joined = np.maximum(cut, living.cut_straight(rgb, near, cut))
+            self.assertGreater((joined[globe] > 0.5).mean(), 0.99)
+            self.assertEqual((joined[tree] > 0.5).sum(), 0)
+            rgb[globe & (ys <= 170)] = (230, 220, 60)  # Another thing altogether, which only happens to end level.
+            self.assertEqual(living.cut_straight(rgb, near, cut).max(), 0)
+
     def test_people_keep_an_almost_flat_nearness(self):
         near = np.tile(np.linspace(0.2, 0.8, 300, dtype=np.float32), (200, 1))
         core = np.zeros((200, 300), bool)

@@ -19,7 +19,8 @@ from pathlib import Path
 import numpy as np
 
 logger = logging.getLogger(__name__)
-VERSION = 1
+VERSION = 1  # Of what is known about a picture (people-1.json, held-1-...).
+MOVES = 2  # Of how they move. All of it is small: at three times this, faces and clothes swam like something under water.
 STYLES = ('gentle', 'beat', 'pull')
 AMOUNT = (0.3, 1.6)
 MOST_PEOPLE, MOST_HELD, MOST_BEATS = 8, 4, 300
@@ -351,7 +352,7 @@ def plan(people: list[dict], held: list[dict], style: str, amount: float, beats:
     part = np.clip(since / each, 0, 1)
     # Even and odd beats are counted from the first of the song's own, so the sway never jumps.
     number = at - int(np.searchsorted(marks, (sorted(beats) or [0.0])[0] - 1e-6))
-    hit, swing = struck(since), number + part
+    swing = number + part
     raised = np.sin(np.pi * np.clip((part - 0.35) / 0.65, 0, 1)) ** 1.5  # Up before each beat, down on it.
     out = np.zeros((count, len(people), DRIVE), np.float32)
     leaning = np.sign(sum(person['neck'][0] - person['foot'][0] for person in people)) or 1.0
@@ -360,26 +361,26 @@ def plan(people: list[dict], held: list[dict], style: str, amount: float, beats:
         alone = person['neck'][0] - person['foot'][0]
         side = float(np.sign(alone)) if abs(alone) > 0.18 * tall else float(leaning)
         lift = [-float(np.sign(arm[1][0] - arm[0][0]) or 1.0) if arm else 0.0 for arm in person['arms']]  # The way that brings the hand up.
-        out[:, n, 5] = 0.005 * tall * np.sin(2 * np.pi * times / 3.4 + own)
+        out[:, n, 5] = 0.0032 * tall * np.sin(2 * np.pi * times / 3.8 + own)
         out[:, n, 6] = blinks(times, n) if person.get('eyes') else 0
         out[:, n, 7] = 1.0
         if style == 'gentle':
-            out[:, n, 1] = 0.009 * np.sin(2 * np.pi * 0.21 * times + own)
-            out[:, n, 2] = 0.032 * np.sin(2 * np.pi * 0.27 * times + 1.3 * own)
-            arms = [0.020 * np.sin(2 * np.pi * 0.24 * times + own + k) for k in (0.0, 2.0)]
+            out[:, n, 1] = 0.0035 * np.sin(2 * np.pi * 0.14 * times + own)
+            out[:, n, 2] = 0.014 * np.sin(2 * np.pi * 0.17 * times + 1.3 * own)
+            arms = [0.006 * np.sin(2 * np.pi * 0.15 * times + own + k) for k in (0.0, 2.0)]
         elif style == 'beat':
             turn = np.pi * swing + (np.pi if n % 2 else 0)
-            out[:, n, 0] = 0.022 * tall * (hit + 0.25 * (1 + np.cos(2 * np.pi * part)) / 2)
-            out[:, n, 1] = 0.020 * np.sin(turn)
-            out[:, n, 2] = 0.080 * np.sin(turn + 0.5) + 0.05 * hit * side
-            arms = [0.055 * raised * way for way in lift]
+            out[:, n, 0] = 0.0065 * tall * (1 + np.cos(2 * np.pi * part)) / 2  # Down on the beat and up between, never a jolt.
+            out[:, n, 1] = 0.006 * np.sin(turn)
+            out[:, n, 2] = 0.024 * np.sin(turn + 0.5)
+            arms = [0.016 * raised * way for way in lift]
         else:
             step = np.maximum(0, swing - 0.05 * (n % 3))
             pair = (step % 2) / 2
-            heave = _ease(pair, 0, 0.16) * (1 - _ease(pair, 0.5, 0.98))  # A hard pull on one beat, held, a breath on the next.
-            out[:, n, 1] = side * 0.075 * heave + 0.010 * np.sin(2 * np.pi * 0.5 * times + own)
-            out[:, n, 2] = side * 0.085 * heave + 0.045 * np.sin(2 * np.pi * 1.1 * times + own)
-            out[:, n, 0] = 0.018 * tall * heave
+            heave = _ease(pair, 0, 0.30) * (1 - _ease(pair, 0.5, 0.98))  # A hard pull on one beat, held, a breath on the next.
+            out[:, n, 1] = side * 0.026 * heave
+            out[:, n, 2] = side * 0.022 * heave + 0.006 * np.sin(2 * np.pi * 0.3 * times + own)
+            out[:, n, 0] = 0.005 * tall * heave
             arms = [np.zeros(count), np.zeros(count)]
         for k, turn in enumerate(arms):
             out[:, n, 3 + k] = turn
