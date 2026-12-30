@@ -236,6 +236,31 @@ class Layers(unittest.TestCase):
         self.assertGreater(made['front'][1][100, 70], 0.9)
         self.assertEqual(made['front'][1][:, 130:].max(), 0)
 
+    def test_a_tap_means_the_whole_person_round_it(self):
+        from app.services import click_select
+        picture = np.full((400, 800, 3), 90, np.uint8)
+        looks = iter(['[]', '[[0.1, 0.2, 0.43, 0.6, 0.9], [0.45, 0.2, 0.12, 0.6, 0.9]]'])  # Too small from afar; from closer by, two side by side.
+        asked = []
+
+        def run(command, **_):
+            asked.append(command)
+            return type('Done', (), {'stdout': next(looks)})()
+        with tempfile.TemporaryDirectory() as folder, patch.object(living, 'helper', return_value='finder'), patch.object(living.subprocess, 'run', side_effect=run):
+            left, top, right, bottom = living.around(picture, 0.5, 0.5, Path(folder))
+        self.assertEqual(len(asked), 2)
+        self.assertEqual([round(value) for value in (left, top, right, bottom)], [382, 146, 425, 254], 'the one whose middle was tapped')
+        seen = {}
+
+        def mask_at(_, points, box=None):
+            seen.update(box=box, points=points)
+            return np.ones((10, 10), bool)
+        with patch.object(click_select, 'available', return_value=True), patch.object(click_select, 'mask_at', side_effect=mask_at), \
+                patch.object(living, 'around', return_value=(300, 100, 400, 300)), patch.object(living, 'outlined', side_effect=lambda near: np.zeros(near.shape[:2], np.float32)):
+            cover = living.chosen(picture, ((0.44, 0.3),))
+        self.assertIsNotNone(seen['box'])
+        self.assertGreater(cover[200, 350], 0.9)
+        self.assertEqual(cover[:, 600:].max(), 0)
+
     def test_places_on_people_are_checked(self):
         self.assertEqual(living.picked([[0.12345, 0.5]]), ((0.123, 0.5),))
         self.assertEqual(living.picked(None), ())

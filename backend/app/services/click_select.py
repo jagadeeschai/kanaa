@@ -44,11 +44,14 @@ def _embedding(picture: Path, encoder=None):
     return _read[key]
 
 
-def mask_at(picture: Path, points: list[dict], encoder=None, decoder=None) -> np.ndarray:
-    """What the clicks pick out of `picture`, as a mask the size of the picture the model read (at most SIDE)."""
+def mask_at(picture: Path, points: list[dict], encoder=None, decoder=None, box: tuple[float, float, float, float] | None = None) -> np.ndarray:
+    """What the clicks pick out of `picture`, as a mask the size of the picture the model read (at most SIDE). `box`
+    (left, top, right, bottom, as shares) says what is meant is all that is in there, not a part of it."""
     embedding, (width, height) = _embedding(picture, encoder)
-    coords = np.array([[[p['x'] * width, p['y'] * height] for p in points] + [[0, 0]]], np.float32)
-    labels = np.array([[1 if p.get('keep', True) else 0 for p in points] + [-1]], np.float32)
+    # A box is its two corners, marked 2 and 3; without one the model wants an empty point, marked -1.
+    ends, marks = ([[box[0] * width, box[1] * height], [box[2] * width, box[3] * height]], [2, 3]) if box else ([[0, 0]], [-1])
+    coords = np.array([[[p['x'] * width, p['y'] * height] for p in points] + ends], np.float32)
+    labels = np.array([[1 if p.get('keep', True) else 0 for p in points] + marks], np.float32)
     inputs = {'image_embeddings': embedding, 'point_coords': coords, 'point_labels': labels, 'mask_input': np.zeros((1, 1, 256, 256), np.float32),
               'has_mask_input': np.zeros(1, np.float32), 'orig_im_size': np.array([height, width], np.float32)}
     masks = (decoder or (lambda feed: session(DECODER).run(None, feed)[0]))(inputs)

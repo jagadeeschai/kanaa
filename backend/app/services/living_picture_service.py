@@ -31,6 +31,8 @@ from app.services.job_service import JobCancelled
 
 logger = logging.getLogger(__name__)
 FACE_FINDER = Path(__file__).resolve().parents[2] / 'native' / 'focus_points.swift'
+BOX_FINDER = Path(__file__).resolve().parents[2] / 'native' / 'human_boxes.swift'
+NEARER = (1, .45, .22)  # Shares of the picture looked at round a place, until somebody whole is found there.
 JOINT_FINDER = Path(__file__).resolve().parents[2] / 'native' / 'body_joints.swift'
 RENDERER = Path(__file__).resolve().parents[2] / 'native' / 'living_render.swift'
 VERSION = 2  # Of the finished videos.
@@ -238,6 +240,27 @@ def without(cover: np.ndarray, points: list[tuple[float, float]]) -> np.ndarray:
     return np.where(np.isin(spread(labels, labels > 0), list(held)), 0, cover).astype(np.float32) if held else cover
 
 
+def around(rgb: np.ndarray, x: float, y: float, folder: Path) -> tuple[float, float, float, float] | None:
+    """The box (pixels) round the whole person at this place, looked for in the whole picture and then from closer by."""
+    import cv2
+    height, width = rgb.shape[:2]
+    for share in NEARER:
+        wide, tall = round(width * share), round(height * share)
+        left, top = round(float(np.clip(x * width - wide / 2, 0, width - wide))), round(float(np.clip(y * height - tall / 2, 0, height - tall)))
+        shot = folder / f'look-{share}.png'
+        cv2.imwrite(str(shot), rgb[top:top + tall, left:left + wide, ::-1], [cv2.IMWRITE_PNG_COMPRESSION, 1])
+        try:
+            answer = subprocess.run([str(helper(BOX_FINDER)), str(shot)], capture_output=True, text=True, timeout=60, check=True).stdout
+            boxes = [(left + a * wide, top + b * tall, left + (a + c) * wide, top + (b + d) * tall) for a, b, c, d, _ in json.loads(answer)]
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+            logger.warning('Could not look for the whole person: %s', exc)
+            return None
+        here = [box for box in boxes if box[0] <= x * width <= box[2] and box[1] <= y * height <= box[3]]
+        if here:  # Of two who stand close, the one whose middle was tapped.
+            return min(here, key=lambda box: abs((box[0] + box[2]) / 2 - x * width) / (box[2] - box[0]))
+    return None
+
+
 def chosen(rgb: np.ndarray, who: Who) -> np.ndarray:
     """How much of each pixel is one of the people pointed at (`who`: places on them, as shares)."""
     import cv2
@@ -248,25 +271,31 @@ def chosen(rgb: np.ndarray, who: Who) -> np.ndarray:
     cover = np.zeros((height, width), np.float32)
     with tempfile.TemporaryDirectory() as folder:
         for number, (x, y) in enumerate(who):
-            # Looked at twice: in the whole picture for how large they are, then from close by for their hands.
-            place = Path(folder) / f'{number}.png'
-            cv2.imwrite(str(place), rgb[..., ::-1], [cv2.IMWRITE_PNG_COMPRESSION, 1])
-            rough_ = cv2.resize(click_select.mask_at(place, [{'x': x, 'y': y}]).astype(np.uint8), (width, height), interpolation=cv2.INTER_NEAREST)
-            down, across = np.flatnonzero(rough_.any(axis=1)), np.flatnonzero(rough_.any(axis=0))
-            if not down.size:
-                raise ValueError('Nobody was found there. Tap the middle of the person.')
-            wide = max(across[-1] - across[0], down[-1] - down[0], 64)
-            x0, x1 = max(0, int(across[0] - 0.25 * wide)), min(width, int(across[-1] + 0.25 * wide))
-            y0, y1 = max(0, int(down[0] - 0.25 * wide)), min(height, int(down[-1] + 0.25 * wide))
+            # Looked at twice: from afar for how large they are, then from close by for their hands.
+            box, loose = around(rgb, x, y, Path(folder)), None
+            if box is None:  # Nobody stands there as people do (they fall, or are half hidden): what was tapped, then.
+                place = Path(folder) / f'{number}.png'
+                cv2.imwrite(str(place), rgb[..., ::-1], [cv2.IMWRITE_PNG_COMPRESSION, 1])
+                loose = cv2.resize(click_select.mask_at(place, [{'x': x, 'y': y}]).astype(np.uint8), (width, height), interpolation=cv2.INTER_NEAREST)
+                down, across = np.flatnonzero(loose.any(axis=1)), np.flatnonzero(loose.any(axis=0))
+                if not down.size:
+                    raise ValueError('Nobody was found there. Tap the middle of the person.')
+                left, top, right, bottom = across[0], down[0], across[-1], down[-1]
+            else:
+                left, top, right, bottom = box
+            size = max(right - left, bottom - top, 64)
+            x0, x1 = max(0, int(left - 0.25 * size)), min(width, int(right + 0.25 * size))
+            y0, y1 = max(0, int(top - 0.25 * size)), min(height, int(bottom + 0.25 * size))
             near = rgb[y0:y1, x0:x1]
             close = Path(folder) / f'{number}-close.png'
             cv2.imwrite(str(close), near[..., ::-1], [cv2.IMWRITE_PNG_COMPRESSION, 1])
-            mask = click_select.mask_at(close, [{'x': (x * width - x0) / (x1 - x0), 'y': (y * height - y0) / (y1 - y0)}])
+            inside = ((left - x0) / (x1 - x0), (top - y0) / (y1 - y0), (right - x0) / (x1 - x0), (bottom - y0) / (y1 - y0)) if box else None
+            mask = click_select.mask_at(close, [{'x': (x * width - x0) / (x1 - x0), 'y': (y * height - y0) / (y1 - y0)}], box=inside)
             mask = cv2.resize(mask.astype(np.float32), (x1 - x0, y1 - y0), interpolation=cv2.INTER_LINEAR)
-            wrong = (mask > 0.5).sum() < 0.5 * rough_[y0:y1, x0:x1].sum()  # Only a coat, or a face.
-            mask = rough_[y0:y1, x0:x1].astype(np.float32) if wrong else mask
+            if loose is not None and (mask > 0.5).sum() < 0.5 * loose[y0:y1, x0:x1].sum():  # Only a coat, or a face.
+                mask = loose[y0:y1, x0:x1].astype(np.float32)
             seen = outlined(np.ascontiguousarray(near))  # Vision's edge is softer, wherever it saw them too.
-            body = cv2.dilate((mask > 0.5).astype(np.uint8), disc(0.02 * wide)) > 0
+            body = cv2.dilate((mask > 0.5).astype(np.uint8), disc(0.02 * size)) > 0
             cover[y0:y1, x0:x1] = np.maximum(cover[y0:y1, x0:x1], np.where(body, np.maximum(cv2.GaussianBlur(mask, (0, 0), 1.2), seen), 0))
     return cover
 
