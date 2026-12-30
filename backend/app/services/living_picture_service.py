@@ -72,6 +72,7 @@ MOVES = {
     'still': {},  # The camera holds, for a picture that only has weather in it.
 }
 WEATHERS = ('none', 'rain', 'snow', 'petals', 'leaves', 'fireflies')  # In living_render's order. Mist is a setting of its own.
+CLOUDS = ('rain', 'snow')  # What falls from clouds.
 RAIN_MIST = 0.4  # Heavy rain hides what is far away.
 TO_DUST = ('none', 'away', 'away-gold', 'form', 'form-gold')  # The people blow away as dust near the end, or gather out of it at the start.
 LIGHTS, HUES = ('ribbons', 'energy'), ('gold', 'blue', 'rose', 'fire')  # In living_render's order: light trails circling the people, or energy along their outline.
@@ -835,8 +836,11 @@ def render(folder: Path, cameras: bytes, fps: float, target: Path | None, on_pro
                     pixels[..., 3] = wanted
                 pixels.tofile(place / f'{name}.rgba')
                 (cv2.imread(str(source / f'{name}-near.png'), cv2.IMREAD_UNCHANGED).astype(np.float32) / 65535).tofile(place / f'{name}.f32')
-            if nights[index]:
-                (night_alive_service if min(nights[index]) < 0 else day_night_service).write(source, place)
+            if nights[index] and min(nights[index]) < 0:
+                falls, much = struct.unpack_from('<2f', cameras, 64 + 128 * index)
+                night_alive_service.write(source, place, clouds=much > 0 and WEATHERS[int(falls)] in CLOUDS)
+            elif nights[index]:
+                day_night_service.write(source, place)
             sources += [str(size['width']), str(size['height']), str(place)]
         draw = subprocess.Popen([str(tool), *sources], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=problems)
         write = subprocess.Popen([ffmpeg, '-nostdin', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', f'{width}x{height}', '-r', f'{fps}', '-i', '-',
@@ -876,8 +880,14 @@ def render(folder: Path, cameras: bytes, fps: float, target: Path | None, on_pro
             mask_temporary.unlink(missing_ok=True)
 
 
+def clouded(weather: str, amount: float, day: str) -> bool:
+    """Rain and snow fall from clouds: a night picture that is alive has no stars then."""
+    return day == 'alive' and weather in CLOUDS and amount > 0
+
+
 def target_path(picture: Path, seconds: float, fps: int, move: str, strength: float, dust: float, mist: float, weather: str = 'none', amount: float = 0.0,
-                to_dust: str = 'none', fly: str = '', energy: str = 'none', day: str = 'none', who: Who = (), version: int = LAYERS) -> Path:
+                to_dust: str = 'none', fly: str = '', energy: str = 'none', day: str = 'none', who: Who = (), version: int = LAYERS, starry_rain: bool = False) -> Path:
+    """`starry_rain`: the name it had when a night picture that is alive still had stars in the rain."""
     from app.services import fly_through
     from app.services.asset_service import content_key
     ident = [VERSION, version, content_key(picture), round(seconds, 2), fps, move, round(strength, 2), round(dust, 2), round(mist, 2)]
@@ -893,6 +903,8 @@ def target_path(picture: Path, seconds: float, fps: int, move: str, strength: fl
         ident += ['who', who]
     if fly:
         ident += fly_through.named(fly_through.resolved(fly))
+    if not starry_rain and (clouded(weather, amount, day) or fly and clouded(*(fly_through.resolved(fly)['choice'][place] for place in (4, 5, 9)))):
+        ident += ['clouded']
     return settings.data_dir / 'media' / f'living-{hashlib.sha256(json.dumps(ident).encode()).hexdigest()[:16]}.mp4'
 
 
@@ -938,7 +950,7 @@ def version_of(video: Path, picture: Path, seconds: float, fps: float, choice: t
     try:
         for version in range(LAYERS, 1, -1):  # Videos made before the layers got better still play in people's projects.
             for step in (0, -1, 1, -2, 2):  # The video's length is whole frames; what was asked for may be a little either side.
-                if target_path(picture, round(seconds + step / 100, 2), round(fps), *choice, version=version).name == video.name:
+                if any(target_path(picture, round(seconds + step / 100, 2), round(fps), *choice, version=version, starry_rain=before).name == video.name for before in (False, True)):
                     return version
     except Exception:  # noqa: BLE001  It flew on into a picture that is no longer in Kanaa.
         logger.info('The picture after %s is gone, so how it was made cannot be told.', video.name)

@@ -207,16 +207,17 @@ def study(folder: Path) -> dict:
     return facts
 
 
-def write(folder: Path, into: Path) -> None:
+def write(folder: Path, into: Path, clouds: bool = False) -> None:
     """For living_render, in the files a night has: its Night (tone unused, horizon, moon, how many lights, then whether
-    there are stars, which layer the moon is in, whether warm light plays and whether the moon lies on water), and a Lamp for each light: `near` holds its height over its width and `when` its layer."""
+    there are stars, which layer the moon is in, whether warm light plays and whether the moon lies on water), and a Lamp for each light: `near` holds its height over its width and `when` its layer.
+    `clouds`: it rains or snows, so no stars are seen."""
     import cv2
     from app.services.day_night_service import HEAD, LAMP
     facts = study(folder)
     cv2.cvtColor(cv2.imread(str(folder / f'alive-{STUDY}.png')), cv2.COLOR_BGR2RGBA).tofile(into / 'night.rgba')
     luck = np.random.default_rng(len(facts['lights']) + 7)
     lamps = b''.join(struct.pack(LAMP, x, y, tall, size, layer, kind, float(luck.random()), power) for x, y, size, tall, kind, power, layer in facts['lights'])
-    (into / 'night.f32').write_bytes(struct.pack(HEAD, 1, 1, 1, facts['horizon'], *(facts['moon'] or [0, 0, 0]), len(facts['lights']), float(facts['stars']), facts['moon_in'], float(facts['warm'] > 0), float(facts['water']), *[0.0] * 4) + lamps)
+    (into / 'night.f32').write_bytes(struct.pack(HEAD, 1, 1, 1, facts['horizon'], *(facts['moon'] or [0, 0, 0]), len(facts['lights']), float(facts['stars'] and not clouds), facts['moon_in'], float(facts['warm'] > 0), float(facts['water']), *[0.0] * 4) + lamps)
 
 
 def check(folder: Path) -> None:

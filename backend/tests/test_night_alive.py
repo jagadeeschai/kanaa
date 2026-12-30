@@ -110,7 +110,12 @@ class Finds(unittest.TestCase):
             photo = Path(folder) / 'a.jpg'
             photo.write_bytes(b'a')
             names = {living.target_path(photo, 5, 30, 'push-in', 1, 0, 0, day=day).name for day in ('none', 'night', 'alive')}
-        self.assertEqual(len(names), 3)
+            self.assertEqual(len(names), 3)
+            rain = ('push-in', 1.0, 0.0, 0.0, 'rain', .5, 'none', '', 'none', 'alive', ())
+            before, now = (living.target_path(photo, 5.0, 30, *rain, starry_rain=old) for old in (True, False))
+            self.assertNotEqual(before, now, 'made again without stars')
+            for video in (before, now):
+                self.assertEqual(living.version_of(video, photo, 5, 30, rain), living.LAYERS, 'both are known for what they are')
 
 
 @unittest.skipUnless(shutil.which('swiftc') and shutil.which('ffmpeg'), 'needs the GPU helper')
@@ -152,6 +157,17 @@ class LinesOfATitle(unittest.TestCase):
         size = 60 * 960 / 720
         self.assertAlmostEqual(rows[0] - rows[-40], .4 * size, delta=2)
         self.assertAlmostEqual(rows[30] - rows[0], .3 * size, delta=2)
+
+    def test_no_star_is_seen_in_the_rain(self):
+        with tempfile.TemporaryDirectory() as folder:
+            studied(folder)
+            stars = {}
+            for weather, amount in (('none', 0.0), ('rain', .5), ('rain', 0.0), ('snow', .5), ('fireflies', .5)):
+                cameras, _ = living.shot(Path(folder), .2, 30, 'still', 1, weather=weather, amount=amount, day='alive')
+                with patch.object(alive, 'write', wraps=alive.write) as written:
+                    living.render(Path(folder), cameras, 30, Path(folder) / 'a.mp4')
+                stars[weather, amount] = not written.call_args.kwargs['clouds']
+        self.assertEqual(stars, {('none', 0.0): True, ('rain', .5): False, ('rain', 0.0): True, ('snow', .5): False, ('fireflies', .5): True})
 
 
 if __name__ == '__main__':
