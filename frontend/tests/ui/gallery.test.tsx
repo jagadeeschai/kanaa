@@ -58,7 +58,7 @@ describe('Memory gallery', () => {
 
   it('turns into a storybook with the photos and captions kept', async () => {
     vi.mocked(requestJson).mockResolvedValue({ media_id: 60 });
-    render(<Editor/>); act(() => openGallery(null, true));
+    render(<Editor/>); act(() => openGallery(null, 'book'));
     expect(screen.getByRole('dialog', { name: 'Storybook' })).toBeTruthy();
     fireEvent.change(screen.getByRole('textbox', { name: 'Written under photo 1' }), { target: { value: '2019' } });
     fireEvent.click(screen.getByRole('button', { name: 'In the night air' }));
@@ -70,6 +70,20 @@ describe('Memory gallery', () => {
     expect(asked()).toMatchObject({ photos: [1, 2, 3], captions: ['2019', '', ''], style: 'playful' });
     fireEvent.click(screen.getByRole('button', { name: 'Change photos, words or look' }));
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Written under photo 1' }).value).toBe('2019');
+  });
+
+  it('puts the scenes in the letters of a title, which has to be written first', async () => {
+    vi.mocked(requestJson).mockResolvedValue({ media_id: 60 });
+    render(<Editor/>); act(() => openGallery(null, 'letters'));
+    expect(screen.getByRole('dialog', { name: 'Scenes in the letters' })).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: 'Written under photo 1' })).toBeNull();
+    expect(screen.getByText('Write the title first.')).toBeTruthy();
+    fireEvent.change(screen.getByRole('textbox', { name: 'The title' }), { target: { value: 'தமிழ்' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gold' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Make it' }));
+    await waitFor(() => expect(change).toHaveBeenCalledTimes(1));
+    expect(asked()).toMatchObject({ photos: [1, 2, 3], words: 'தமிழ்', style: 'gold' });
+    expect(mainLayer(now).items.find((item) => item.media_id === 60)!.name).toBe('Scenes in the letters');
   });
 
   it('asks for three photos, and says why a photo could not be added', async () => {

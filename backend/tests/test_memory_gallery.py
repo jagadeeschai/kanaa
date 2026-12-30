@@ -123,7 +123,7 @@ class Plan(unittest.TestCase):
         link = {'photos': [3, 1, 2], 'words': 'நாம்', 'style': 'moon', 'captions': ['கவின்', '', '2019']}
         kept = Timeline.model_validate({'version': 2, 'format': {'width': 1920, 'height': 1080, 'fps': 30}, 'layers': [{'id': 'main', 'kind': 'video', 'magnetic': True, 'items': [
             {'id': 'a', 'media_id': 9, 'start': 0, 'in': 0, 'out': 20, 'speed': 1, 'gallery': link}]}]})
-        self.assertEqual(kept.model_dump(by_alias=True)['layers'][0]['items'][0]['gallery'], link)
+        self.assertEqual(kept.model_dump(by_alias=True)['layers'][0]['items'][0]['gallery'], link | {'beats': None, 'hold': None})
 
 
 @unittest.skipUnless(shutil.which('node'), 'needs Node.js')

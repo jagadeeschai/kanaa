@@ -7,7 +7,7 @@
  * how loud each one was set. `timeline.effect_sounds` remembers every effect that was given a sound, so one that the
  * person took off is not put back; without that list the video has none.
  */
-import { bookTimes, isBook } from './gallery.ts';
+import { bookTimes, isBook, kindOf, pullsBack } from './gallery.ts';
 import { livingSource } from './living.ts';
 import { pictureEnd } from './loop.ts';
 import { clipLength, isEffectSounds, EFFECT_SOUNDS, mainLayer, textLayers, transitionHalf, type AudioLayer, type Clip, type MusicDip, type Sound, type TextItem, type Timeline } from './model.ts';
@@ -94,6 +94,7 @@ export function soundCues(timeline: Timeline, madeLength: (mediaId: number) => n
 
   for (const clip of main) {
     if (!clip.gallery) continue;
+    if (kindOf(clip.gallery.style) === 'letters') { const when = pullsBack(clip.gallery, madeLength(clip.media_id) ?? clip.out); if (when > clip.in && when < clip.out) add('flight', clip.id, clip.start + (when - clip.in) / clip.speed, 2.6, 1.2); continue; }  // Drawing back from the wall.
     if (!isBook(clip.gallery.style)) { add('night', clip.id, clip.start, Math.ceil(clipLength(clip)), 0, 1, clipLength(clip)); continue; }  // Out over the water.
     const { turns, lasts, back, closed } = bookTimes(clip.gallery, madeLength(clip.media_id) ?? clip.out), at = (when: number) => clip.start + (when - clip.in) / clip.speed, here = (when: number) => when > clip.in && when < clip.out;
     for (const [n, when] of turns.entries()) if (here(when)) add('page', `${clip.id}-${n}`, at(when), lasts / clip.speed);

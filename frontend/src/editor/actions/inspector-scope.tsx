@@ -156,7 +156,8 @@ export function createInspectorScopeActions(getInput: () => Input) {
     add('full', 'Full screen preview', 'View', () => toggleFullScreen(), 'F');
     if (!busy) add('living-all', 'Bring all photos to life…', 'Video', openLivingAll, undefined, 'living pictures camera move 3d parallax every photo');
     if (!busy) add('gallery', 'Memory gallery…', 'Video', () => openGallery(), undefined, 'photos slideshow hanging lamps wedding birthday memories fly album');
-    if (!busy) add('storybook', 'Storybook…', 'Video', () => openGallery(null, true), undefined, 'photos book album pages turn birthday children wedding scrapbook story');
+    if (!busy) add('letters', 'Scenes in the letters…', 'Video', () => openGallery(null, 'letters'), undefined, 'photos title finish ending finale film logo wall montage fast');
+    if (!busy) add('storybook', 'Storybook…', 'Video', () => openGallery(null, 'book'), undefined, 'photos book album pages turn birthday children wedding scrapbook story');
     if (!busy && timeline && allLyrics(timeline).length > 1) add('lyric-depth', 'Cinematic depth for the lyrics', 'Text', makeLyricDepth, undefined, 'lyrics behind person front 3d depth fly through camera film');
     if (timeline && deepLyrics(timeline).length) add('lyric-depth-off', 'Take the cinematic depth away', 'Text', dropLyricDepth, undefined, 'lyrics depth off plain behind person');
     if (!busy) add('lyric-timing', 'Fix my lyric timing…', 'Text', openLyricTiming, undefined, 'lyrics sync late early sung karaoke listen song');

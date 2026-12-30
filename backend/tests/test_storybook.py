@@ -83,7 +83,7 @@ class Plan(unittest.TestCase):
 class Alike(unittest.TestCase):
     def test_the_page_and_the_maker_agree_on_the_lengths_and_when_the_pages_turn(self):
         page = Path(__file__).resolve().parents[2] / 'frontend' / 'src' / 'timeline' / 'gallery.ts'
-        code = f"const g = await import('{page.as_uri()}'); const out = []; for (const n of [3, 8]) for (const w of ['', 'x']) {{ const long = g.galleryLength(n, w, 3, true), b = g.bookTimes({{ photos: Array(n).fill(1), words: w }}, long); out.push(long, g.eachIn(n, w, 40, true), b.lasts, b.back, b.closed, ...b.turns); }} console.log(JSON.stringify(out))"
+        code = f"const g = await import('{page.as_uri()}'); const out = []; for (const n of [3, 8]) for (const w of ['', 'x']) {{ const long = g.galleryLength(n, w, 3, 'book'), b = g.bookTimes({{ photos: Array(n).fill(1), words: w }}, long); out.push(long, g.eachIn(n, w, 40, 'book'), b.lasts, b.back, b.closed, ...b.turns); }} console.log(JSON.stringify(out))"
         said = [float(value) for value in subprocess.run(['node', '--input-type=module', '-e', code], capture_output=True, text=True, check=True).stdout.strip().strip('[]').split(',')]
         ours = []
         for count in (3, 8):

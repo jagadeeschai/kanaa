@@ -88,7 +88,7 @@ test('captions are kept in the order of the photos, and left out when there are 
 test('a storybook has a length of its own, and is heard turning its pages and closing', () => {
   const book = { ...link, style: 'classic' }, plan = planGallery(plain([]), book, 3, 'here', 0), laid = layGallery(plain([]), plan, 99, newId), own = mainLayer(laid).items[0];
   assert.equal(own.name, 'Storybook');
-  assert.ok(Math.abs(clipLength(own) - galleryLength(4, '', 3, true)) < 0.04);
+  assert.ok(Math.abs(clipLength(own) - galleryLength(4, '', 3, 'book')) < 0.04);
   const { turns, closed } = bookTimes(book, clipLength(own)), cues = soundCues(laid);
   assert.deepEqual(cues.map((cue) => cue.kind), ['page', 'page', 'shut']);
   assert.ok(Math.abs(cues[1].start - turns[1]) < 0.01);
@@ -99,4 +99,14 @@ test('a storybook has a length of its own, and is heard turning its pages and cl
   // Changed into a gallery in the same place, it takes that name.
   const again = layGallery(laid, planGallery(laid, link, 3, 'here', 0, own.id), 100, newId);
   assert.equal(mainLayer(again).items[0].name, 'Memory gallery');
+});
+test('scenes in the letters: a title, up to forty photos, on the beat, and heard drawing back', () => {
+  const letters = { photos: Array.from({ length: 30 }, (_, k) => k + 1), words: 'தமிழ்', style: 'red' }, timeline = song([clip('a', 1, 0, 40), clip('b', 2, 40, 40)]);
+  assert.equal(planGallery(timeline, { ...letters, words: ' ' }, 3.4, 'end', 0), 'words');
+  const beats = Array.from({ length: 160 }, (_, k) => k / 2), plan = planGallery(timeline, letters, 3.4, 'end', 0, null, beats);
+  assert.ok(Math.abs(plan.start + plan.length - 80) < 1e-3);
+  assert.ok(plan.beats.length > 10 && plan.beats.every((beat) => Math.abs((plan.start + beat) * 2 - Math.round((plan.start + beat) * 2)) < 0.01));
+  const laid = layGallery(timeline, plan, 99, newId), own = mainLayer(laid).items.find((item) => item.media_id === 99);
+  assert.deepEqual(own.gallery.beats, plan.beats);
+  assert.deepEqual(soundCues(laid).map((cue) => cue.kind), ['flight']);
 });

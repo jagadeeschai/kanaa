@@ -233,12 +233,21 @@ class SequenceLink(Strict):
 
 
 class GalleryLink(Strict):
-    """A clip that is a memory gallery (memory_gallery_service.py) or a storybook (storybook_service.py; its styles are
-    classic, wedding and playful): its photos in order, their captions and its words, so it can be made again."""
-    photos: List[int] = Field(min_length=3, max_length=20)
+    """A clip that is a memory gallery (memory_gallery_service.py), a storybook (storybook_service.py; its styles are
+    classic, wedding and playful) or scenes in the letters of a title (letter_film_service.py: red, gold and silver): its
+    photos in order, their captions and its words, so it can be made again."""
+    photos: List[int] = Field(min_length=3, max_length=40)
     words: str = Field(default='', max_length=80)
-    style: Literal['lamps', 'moon', 'rose', 'classic', 'wedding', 'playful'] = 'lamps'
+    style: Literal['lamps', 'moon', 'rose', 'classic', 'wedding', 'playful', 'red', 'gold', 'silver'] = 'lamps'
     captions: List[Annotated[str, Field(max_length=40)]] = Field(default_factory=list, max_length=20)  # Handwritten under each photo, '' for none.
+    beats: Optional[List[Annotated[float, Field(ge=0, le=60)]]] = Field(default=None, max_length=80)  # In the letters: the song's, from its start.
+    hold: Optional[float] = Field(default=None, ge=1, le=30)  # In the letters: seconds the title stays.
+
+    @model_validator(mode='after')
+    def _fits(self):
+        if self.style not in ('red', 'gold', 'silver') and len(self.photos) > 20:
+            raise ValueError('up to 20 photos')
+        return self
 
 
 class SkyLink(Strict):
