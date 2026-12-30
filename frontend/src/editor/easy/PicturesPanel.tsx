@@ -12,12 +12,14 @@ import { SimpleContext, useShort } from '../layout';
 import { Inspector, type InspectorBindings } from '../inspectors/ClipInspector';
 import { GalleryNote } from '../gallery';
 import { dropLiving, orderLiving, useMaking } from '../living';
-import { clipLength, mainLayer, type Clip, type DayTurn, type LightHue, type Place, type SourceFacts, type Timeline } from '../../timeline/model';
+import { clipLength, mainLayer, type ActStyle, type Clip, type DayTurn, type LightHue, type Place, type SourceFacts, type Timeline } from '../../timeline/model';
 import { DAY_TURNS, LIGHT_HUES, lightOf, LIGHTS, livingSource, PEOPLE, peopleOf, type LightId, type LivingChoice, type People } from '../../timeline/living';
-import { type Arrival, allPictures, arrivalOf, ARRIVALS, arrives, arrivingPictures, changePicture, COLOUR_LOOKS, colourOf, dayChoice, hasAir, isOnMain, lightChoice, moveChoice, moveOf, MOVES, movingSeconds, peopleChoice, setArrival, setColour, setStay, setWeather, stayOf, stopMoving, weatherIn, weatherPictures, WEATHERS, whoChoice, type HowMuch, type Move, type WeatherId } from '../../timeline/simple-pictures';
+import { actChoice, asItIs, type Arrival, allPictures, arrivalOf, ARRIVALS, arrives, arrivingPictures, changePicture, COLOUR_LOOKS, colourOf, dayChoice, hasAir, isOnMain, lightChoice, moveChoice, moveOf, MOVES, movingSeconds, peopleChoice, setArrival, setColour, setStay, setWeather, stayOf, stopMoving, weatherIn, weatherPictures, WEATHERS, whoChoice, type HowMuch, type Move, type WeatherId } from '../../timeline/simple-pictures';
 import { beforeIt, canFlyInto, flownInto } from '../../timeline/flights';
 import { orderFlights, stopFlights, useFlights } from '../flights';
 import { markMine } from '../../timeline/simple-feel';
+import { ACTS, actOf, offBeat, withAct, withHolds } from '../../timeline/acting';
+import { useSongBeats } from '../hooks/useSongBeats';
 import { PhotoWho } from '../PhotoWho';
 import { makeFeelMoves, stopFeelMoves, useFeelMoves } from './feel-moves';
 import { t } from '../../i18n';
@@ -57,7 +59,7 @@ function SimplePicture({ clip, onMore }: { clip: Clip; onMore: () => void }) {
   const [said, setSaid] = useSaid();
   const file = useRef<HTMLInputElement>(null);
   const making = useMaking(clip.id), makingAll = useFeelMoves();
-  const [asked, setAsked] = useState<'move' | 'weather' | 'people' | 'light' | 'day'>('move');  // Which part of the panel says how the making goes.
+  const [asked, setAsked] = useState<'move' | 'weather' | 'people' | 'light' | 'day' | 'act'>('move');  // Which part of the panel says how the making goes.
   const latest = useRef(timeline);
   latest.current = timeline;
 
@@ -105,8 +107,9 @@ function SimplePicture({ clip, onMore }: { clip: Clip; onMore: () => void }) {
 
   const people = (who: People, gold: boolean) => remake('people', peopleChoice(clip, who, gold));
   const lit = (id: LightId, hue: LightHue) => remake('light', lightChoice(clip, id, hue));
+  const acts = (choice: LivingChoice) => remake('act', actChoice(choice));
   const forWho = (chosen: Place[]) => { setTapped(chosen); remake(who === 'stay' ? 'light' : 'people', whoChoice(clip, chosen)); };
-  const remake = (part: 'people' | 'light' | 'day', choice: LivingChoice | null) => {
+  const remake = (part: 'people' | 'light' | 'day' | 'act', choice: LivingChoice | null) => {
     setAsked(part); setProblem(null);
     if (choice) { pause(); order(clip, source, choice); return; }
     dropLiving(clip.id); apply(stopMoving(timeline, clip.id, newId), ez('Changed.'));
@@ -133,12 +136,13 @@ function SimplePicture({ clip, onMore }: { clip: Clip; onMore: () => void }) {
   const moving = making && 'progress' in making ? making : null;
   const outside = isVideo ? { id: magicOf(clip).weather, much: howMuch(magicOf(clip)) } : weatherIn(clip), filmsLeft = useMagicLeft(), everywhere = makingAll?.why === 'weather' ? makingAll : null, busy = all && Boolean(makingAll && 'done' in makingAll);
   const [taps, setTapped] = useState<Place[] | null>(null), chosen = (making && taps) || (clip.living?.who ?? []);
+  const act = clip.living?.act, acting = actOf(clip.living), [holding, setHolding] = useState<Place[] | null>(null), { beats } = useSongBeats(act && act.style !== 'gentle' ? timeline : null);
   const { people: who, gold } = peopleOf(clip.living), { light, hue } = lightOf(clip.living), turn: DayTurn = clip.living?.day ?? 'none';
   const flights = useFlights(), flying = flights && 'done' in flights ? flights : null;
   const arrival = flownInto(timeline, clip.id) ? 'fly' : arrivalOf(clip), colour = colourOf(clip), now = moveOf(clip);
   const stay = stayOf(timeline, clip.id, facts);
 
-  const progress = <>{moving && <p className="ez-making" role="status"><LoaderCircle className="spin" size={14}/>{ez(asked === 'weather' ? 'Laying it in the picture… {percent}%' : asked === 'people' ? 'Turning them to dust… {percent}%' : asked === 'light' ? 'Lighting it… {percent}%' : asked === 'day' ? 'Turning the day… {percent}%' : 'Making the camera move… {percent}%', { percent: Math.round(moving.progress) })}</p>}
+  const progress = <>{moving && <p className="ez-making" role="status"><LoaderCircle className="spin" size={14}/>{ez(asked === 'weather' ? 'Laying it in the picture… {percent}%' : asked === 'people' ? 'Turning them to dust… {percent}%' : asked === 'light' ? 'Lighting it… {percent}%' : asked === 'day' ? 'Turning the day… {percent}%' : asked === 'act' ? 'Bringing them to life… {percent}%' : 'Making the camera move… {percent}%', { percent: Math.round(moving.progress) })}</p>}
     {making && 'error' in making && <p className="ez-problem" role="alert">{t(making.error)}</p>}</>;
 
   return <div className="ez-words-panel">
@@ -160,6 +164,14 @@ function SimplePicture({ clip, onMore }: { clip: Clip; onMore: () => void }) {
         <span className="ez-tile-picture"><i className={`ez-shot ez-day-${id}`} style={{ backgroundImage: `url("${thumb}")` }}/>{id !== 'none' && <i className={`ez-dark ez-dark-${id}`}/>}</span><span>{ez(label)}</span></button>)}</div>
       {turn !== 'none' && !moving && <p className="ez-note">{ez(turn === 'to-night' ? 'The sky goes to dusk and then to stars, and lamps come on.' : turn === 'night' ? 'Stars and lamps from the first moment.' : turn === 'alive' ? 'Stars twinkle, the moon glows and flames burn. For a picture taken at night.' : 'The lamps go out and daylight comes back.')}</p>}
       {asked === 'day' && progress}
+    </Part>}
+    {isPicture && <Part title="How the people move">
+      <Seg label="How the people move" options={ACTS.map(({ id, short }): [ActStyle | 'none', string] => [id, short])} value={acting} onPick={(id) => { if (id !== acting || making) acts(withAct(asItIs(clip), id)); }}/>
+      {!moving && <p className="ez-note">{ez(ACTS.find(({ id }) => id === acting)!.about)}</p>}
+      {act && act.style !== 'gentle' && !all && <><h4 className="ez-sub">{ez('What they hold')}</h4><PhotoWho held picture={source} who={(making && holding) || act.holds} onPick={(holds) => { setHolding(holds); acts(withHolds(asItIs(clip), holds)); }}/></>}
+      {act?.style === 'beat' && act.holds.length > 0 && !all && <Switch label="Rings of light on every strike" on={act.light} onChange={(light) => acts(withAct(asItIs(clip), 'beat', { light }))}/>}
+      {offBeat(clip, beats) && !moving && <p className="ez-note" role="status">{ez('They are off the beat, because the picture or the song has moved.')} <button className="ez-link" onClick={() => acts(asItIs(clip))}>{ez('Put them back on it')}</button></p>}
+      {asked === 'act' && progress}
     </Part>}
     {isPicture && <Part title="The people in it">
       <Seg label="The people in it" options={PEOPLE.map(({ id, label }): [People, string] => [id, label])} value={who} onPick={(id) => { if (id !== who || making) people(id, gold); }}/>

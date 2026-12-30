@@ -913,3 +913,14 @@ One switch (`layout.simple`; Settings → Easy / All tools) shows the same proje
 - **Songs stay in time:** removing a picture gives its time to its neighbour. Living pictures have almost no footage to spare, so the neighbour plays slower, down to the slowest speed Kanaa allows. When nothing can fill the time, Easy refuses and says why. A main picture of a song video can't be copied there, since that would push the later ones along.
 - **While playing**, the controls dim after 1.5 s without the pointer moving.
 - **Next:** 2. Words, 3. Pictures, 4. Feel, Song and Finish & send. Until those exist the doors open the ordinary panels.
+
+## Living characters
+
+The people or drawn characters of a photo move by themselves (How they move, in a picture's Motion settings and in the easy editor): **Gently**, **To the beat** or **Pull together**. Made for the owner's animated lyric videos, whose pictures are 3D cartoon characters; approved from a 15 s test before it was built.
+
+- **Who and where.** Apple Vision's joints (`body_joints.swift all`), kept once a picture in `people-1.json` beside its layers. Bodies of the wrong size or shape are dropped. Eyes: Vision puts a cartoon's eyes on its brows, so a pair of whites with an iris is looked for nearby. On the 25 pictures of one song it found 72 of 108 pairs; whoever has none does not blink.
+- **How.** `people_moves.plan` gives eight numbers a person a frame: bounce, lean, nod, each forearm, breath, blink, wind. A field worked out from the joints bends the picture's layers on the GPU (`posed`, at a quarter of the size, then `dressed`), before the camera, dust, light, flight and cut-outs use them.
+- **What they hold.** Bent with the arm, a drumstick looks like rubber. A tap cuts it out (MobileSAM), LaMa fills behind it, and it turns stiffly about the elbow with a soft shadow on what it strikes. Rings of light can go out from each strike.
+- **The beat.** The host asks for the song's beats when the video is made and turns them into seconds of that video. If the clip or the song moves later the panel says so and offers to make it again.
+- **Speed.** About 8 s for 4 s at 2560 wide, after the picture's layers (25 to 50 s, once).
+- **Limits.** Photos only. Legs do not step. In a crowd, people cut together move within the scene, so what is right beside them moves a little too. An untapped stick or brush bends slightly. Not in Movie magic or Song to video, no CPU version.

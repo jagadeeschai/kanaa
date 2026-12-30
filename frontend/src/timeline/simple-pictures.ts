@@ -143,8 +143,10 @@ export const whoChoice = (clip: Clip, who: Place[]): LivingChoice => withWho(asI
 export const lightChoice = (clip: Clip, light: LightId, hue: LightHue): LivingChoice | null => orPhoto(withLight(asItIs(clip), light, hue));
 /** Evening, night or morning in it. Null as above. */
 export const dayChoice = (clip: Clip, day: DayTurn): LivingChoice | null => orPhoto(withDay(asItIs(clip), day));
+/** How its people move by themselves. Null as above. */
+export const actChoice = (choice: LivingChoice): LivingChoice | null => orPhoto(choice);
 /** Null when nothing in it would move, so the plain photo does. */
-const orPhoto = (choice: LivingChoice): LivingChoice | null => (choice.move === 'still' && !choice.dust && !choice.mist && !choice.weather && !choice.to_dust && !choice.energy && !choice.day && !choice.fly ? null : choice);
+const orPhoto = (choice: LivingChoice): LivingChoice | null => (choice.move === 'still' && !choice.dust && !choice.mist && !choice.weather && !choice.to_dust && !choice.energy && !choice.day && !choice.act && !choice.fly ? null : choice);
 /** What to make for this picture to have the weather, its camera as it is: one that stands still goes on standing still.
  *  Null: it only has to be put back as the plain photo. */
 export function weatherChoice(clip: Clip, id: WeatherId | 'none', much: HowMuch): LivingChoice | null {

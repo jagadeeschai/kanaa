@@ -25,7 +25,7 @@ from typing import Callable
 import numpy as np
 
 from app.core.config import settings
-from app.services import day_night_service, depth_motion_service, local_fill, night_alive_service
+from app.services import day_night_service, depth_motion_service, local_fill, night_alive_service, people_moves
 from app.services.cutout_service import SOURCE as PERSON_FINDER, helper
 from app.services.job_service import JobCancelled
 
@@ -799,9 +799,10 @@ def frames(move: dict, count: int, fps: float, facts: dict, strength: float = 1.
 
 def render(folder: Path, cameras: bytes, fps: float, target: Path | None, on_progress: Callable[[int], None] = lambda _: None,
            should_cancel: Callable[[], bool] = lambda: False, mask: Path | None = None, marks: np.ndarray | None = None,
-           onward: tuple[Path, np.ndarray | None] | None = None) -> None:
+           onward: tuple[Path, np.ndarray | None] | None = None, acts: tuple = (None, None)) -> None:
     """The move drawn on the GPU into `target`; `mask`, when given, gets what stands in front, moved with it.
     With no `target`, only the mask is made. `marks` says which standing things count, instead of the picture's own.
+    `acts`: how the people of each picture move by themselves (people_moves.prepared).
     `onward`: the next picture's layers and its marks, when the camera flies on into it; `cameras` are then fly_through.records."""
     import cv2
     from app.services import cutout_service, fly_through
@@ -830,8 +831,14 @@ def render(folder: Path, cameras: bytes, fps: float, target: Path | None, on_pro
         for index, (source, wanted) in enumerate([(folder, marks), *([onward] if onward else [])]):
             place, size = Path(raw) / str(index), json.loads((source / 'facts.json').read_text())
             place.mkdir()
+            act, held = acts[index] or (None, None)
+            if act:
+                (place / 'act.f32').write_bytes(act)
+            for piece in sorted(held.glob('held*.png')) if held else ():
+                cv2.cvtColor(cv2.imread(str(piece), cv2.IMREAD_UNCHANGED), cv2.COLOR_BGRA2RGBA).tofile(place / f'{piece.stem}.rgba')
             for name in ('back', 'middle', 'front'):
-                pixels = cv2.cvtColor(cv2.imread(str(source / f'{name}.png'), cv2.IMREAD_UNCHANGED), cv2.COLOR_BGRA2RGBA)
+                own = held / f'{name}.png' if held else None  # Without what they hold.
+                pixels = cv2.cvtColor(cv2.imread(str(own if own and own.is_file() else source / f'{name}.png'), cv2.IMREAD_UNCHANGED), cv2.COLOR_BGRA2RGBA)
                 if name == 'back' and wanted is not None:
                     pixels[..., 3] = wanted
                 pixels.tofile(place / f'{name}.rgba')
@@ -886,7 +893,7 @@ def clouded(weather: str, amount: float, day: str) -> bool:
 
 
 def target_path(picture: Path, seconds: float, fps: int, move: str, strength: float, dust: float, mist: float, weather: str = 'none', amount: float = 0.0,
-                to_dust: str = 'none', fly: str = '', energy: str = 'none', day: str = 'none', who: Who = (), version: int = LAYERS, starry_rain: bool = False) -> Path:
+                to_dust: str = 'none', fly: str = '', energy: str = 'none', day: str = 'none', who: Who = (), act: str = '', version: int = LAYERS, starry_rain: bool = False) -> Path:
     """`starry_rain`: the name it had when a night picture that is alive still had stars in the rain."""
     from app.services import fly_through
     from app.services.asset_service import content_key
@@ -901,6 +908,8 @@ def target_path(picture: Path, seconds: float, fps: int, move: str, strength: fl
         ident += ['day', day, night_alive_service.VERSION if day == 'alive' else day_night_service.VERSION]
     if who and (to_dust != 'none' or energy != 'none'):
         ident += ['who', who]
+    if act:
+        ident += ['act', people_moves.VERSION, act]
     if fly:
         ident += fly_through.named(fly_through.resolved(fly))
     if not starry_rain and (clouded(weather, amount, day) or fly and clouded(*(fly_through.resolved(fly)['choice'][place] for place in (4, 5, 9)))):
@@ -910,11 +919,18 @@ def target_path(picture: Path, seconds: float, fps: int, move: str, strength: fl
 
 def choice_of(link: dict) -> tuple:
     """A clip's `living` link as version_of and target_path take it: move, strength, dust, mist, weather, how much, to dust,
-    the flight on into the next picture as JSON ('' for none), the light round the people, whether day turns to night, and who is chosen for the dust and the light."""
+    the flight on into the next picture as JSON ('' for none), the light round the people, whether day turns to night, who is chosen for the dust and the light,
+    and how the people move by themselves as JSON ('' when they don't)."""
     return (str(link['move']), float(link.get('strength', 1)), float(link.get('dust', 0)), float(link.get('mist', 0)),
             str(link.get('weather') or 'none'), float(link.get('weather_amount') or 0), str(link.get('to_dust') or 'none'),
             json.dumps(link['fly'], sort_keys=True) if link.get('fly') else '', str(link.get('energy') or 'none'), str(link.get('day') or 'none'),
-            picked(link.get('who')) if (link.get('to_dust') or 'none') != 'none' or (link.get('energy') or 'none') != 'none' else ())
+            picked(link.get('who')) if (link.get('to_dust') or 'none') != 'none' or (link.get('energy') or 'none') != 'none' else (), act_of(link.get('act')))
+
+
+def act_of(asked: object) -> str:
+    """How the people move by themselves, checked, as it goes into names: '' when they don't."""
+    act = people_moves.checked(asked)
+    return json.dumps(act, sort_keys=True) if act else ''
 
 
 def level_of(folder: Path) -> float:
@@ -989,7 +1005,7 @@ def recipe_of(video: Path, seconds: float, fps: float) -> dict | None:
             continue
         version = version_of(video, picture, seconds, fps, choice[1:])
         if version:
-            return {'picture': picture, 'move': choice[1], 'strength': choice[2], 'to_dust': choice[7], 'fly': choice[8], 'who': choice[11], 'version': version}
+            return {'picture': picture, 'move': choice[1], 'strength': choice[2], 'to_dust': choice[7], 'fly': choice[8], 'who': choice[11], 'act': choice[12], 'version': version}
     return None
 
 
@@ -1004,14 +1020,15 @@ def person_mask(video: Path, seconds: float, fps: float, mask: Path, on_progress
     marks = figures(folder)
     if marks is not None and not marks.any():
         return False
-    cameras, onward = shot(folder, seconds, fps, recipe['move'], recipe['strength'], to_dust=recipe['to_dust'], fly=recipe['fly'], people_only=marks is None, for_mask=True)
-    render(folder, cameras, fps, None, on_progress, should_cancel, mask, marks, onward)
+    cameras, onward, acts = shot(folder, seconds, fps, recipe['move'], recipe['strength'], to_dust=recipe['to_dust'], fly=recipe['fly'], people_only=marks is None, for_mask=True, act=recipe['act'])
+    render(folder, cameras, fps, None, on_progress, should_cancel, mask, marks, onward, acts)
     return True
 
 
 def shot(folder: Path, seconds: float, fps: float, move: str, strength: float, dust: float = 0.0, mist: float = 0.0, weather: str = 'none', amount: float = 0.0,
-         to_dust: str = 'none', fly: str = '', people_only: bool = False, for_mask: bool = False, energy: str = 'none', day: str = 'none') -> tuple[bytes, tuple[Path, np.ndarray | None] | None]:
-    """What render() draws: the camera at every frame, and the next picture's layers and marks when it flies on into that."""
+         to_dust: str = 'none', fly: str = '', people_only: bool = False, for_mask: bool = False, energy: str = 'none', day: str = 'none', act: str = '') -> tuple[bytes, tuple[Path, np.ndarray | None] | None, tuple]:
+    """What render() draws: the camera at every frame, the next picture's layers and marks when it flies on into that, and how
+    the people of both move by themselves."""
     from app.services import fly_through
 
     def own(place: Path, length: float, people: bool, choice: tuple, ends: float | None = None) -> tuple[bytes, dict]:
@@ -1026,20 +1043,23 @@ def shot(folder: Path, seconds: float, fps: float, move: str, strength: float, d
         return frames(MOVES[which], max(2, round(length * fps)), fps, facts, much, specks, haze, seed_of(place), people_only=people, weather=falls, amount=how_much, to_dust=dusty, ends=ends, energy=glow, day=falling), facts
     onto = fly_through.resolved(fly) if fly else None
     here, facts = own(folder, seconds, people_only, (move, strength, dust, mist, weather, amount, to_dust, '', energy, day), onto and onto['at'] - onto['lasts'])
+    moving = lambda place, length, how: people_moves.prepared(place, how, max(2, round(length * fps)), fps) if how else None
+    acting = moving(folder, seconds, act)
     if not onto:
-        return here, None
+        return here, None, (acting, None)
     onward = prepare(onto['picture'], who=onto['choice'][10])
     marks = figures(onward) if for_mask else None
     theirs, _ = own(onward, onto['length'], for_mask and marks is None, onto['choice'])
-    return fly_through.records(here, theirs, FRAME_BYTES, onto, fps, facts, folder), (onward, marks)
+    return fly_through.records(here, theirs, FRAME_BYTES, onto, fps, facts, folder), (onward, marks), (acting, moving(onward, onto['length'], onto['choice'][11]))
 
 
 def make(picture: Path, seconds: float, fps: int = 30, move: str = 'orbit-right', strength: float = 1.0, dust: float = 0.0, mist: float = 0.0,
          on_progress: Callable[[int], None] = lambda _: None, should_cancel: Callable[[], bool] = lambda: False, clean_only: bool = False,
-         weather: str = 'none', amount: float = 0.0, to_dust: str = 'none', fly: str = '', energy: str = 'none', day: str = 'none', who: Who = ()) -> Path:
+         weather: str = 'none', amount: float = 0.0, to_dust: str = 'none', fly: str = '', energy: str = 'none', day: str = 'none', who: Who = (), act: str = '') -> Path:
     """The picture as a silent `seconds`-long shot. Made once for each set of choices. `clean_only`: refused when someone in
     it could not be cut out whole, for builds that make many at once and keep a plain zoom there instead.
-    `who`: places on the people the dust and the light are for (shares of the picture); left out, all of them."""
+    `who`: places on the people the dust and the light are for (shares of the picture); left out, all of them.
+    `act`: how the people move by themselves (act_of)."""
     if move not in MOVES:
         raise ValueError('Choose one of the camera moves.')
     if weather not in WEATHERS:
@@ -1051,7 +1071,7 @@ def make(picture: Path, seconds: float, fps: int = 30, move: str = 'orbit-right'
     if day not in day_night_service.DAYS:
         raise ValueError('Choose the time of day.')
     who = picked(who) if to_dust != 'none' or energy != 'none' else ()
-    target = target_path(picture, seconds, fps, move, strength, dust, mist, weather, amount, to_dust, fly, energy, day, who)
+    target = target_path(picture, seconds, fps, move, strength, dust, mist, weather, amount, to_dust, fly, energy, day, who, act)
     if target.is_file() and not clean_only:
         return target
     folder = prepare(picture, on_progress, who)
@@ -1065,7 +1085,7 @@ def make(picture: Path, seconds: float, fps: int = 30, move: str = 'orbit-right'
         return target
     if day != 'none':
         (night_alive_service if day == 'alive' else day_night_service).check(folder)
-    cameras, onward = shot(folder, seconds, fps, move, strength, dust, mist, weather, amount, to_dust, fly, energy=energy, day=day)
-    render(folder, cameras, fps, target, lambda done: on_progress(60 + done * 39 // 100), should_cancel, onward=onward)
+    cameras, onward, acts = shot(folder, seconds, fps, move, strength, dust, mist, weather, amount, to_dust, fly, energy=energy, day=day, act=act)
+    render(folder, cameras, fps, target, lambda done: on_progress(60 + done * 39 // 100), should_cancel, onward=onward, acts=acts)
     on_progress(100)
     return target

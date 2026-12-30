@@ -187,6 +187,15 @@ class Freeze3DLink(Strict):
     tune: Optional[Dict[str, float]] = Field(default=None, max_length=8)  # Fine-tuning over the preset (look_tune).
 
 
+class Act(Strict):
+    """How the people in a living picture move by themselves (people_moves.py)."""
+    style: Literal['gentle', 'beat', 'pull']
+    amount: float = Field(default=1, ge=0.3, le=1.6)
+    beats: List[Annotated[float, Field(ge=0, le=61)]] = Field(default_factory=list, max_length=400)  # Seconds into the made video.
+    holds: List[Tuple[Annotated[float, Field(ge=0, le=1)], Annotated[float, Field(ge=0, le=1)]]] = Field(default_factory=list, max_length=4)  # Places on what they hold, which stays stiff.
+    light: bool = False  # Light goes out from where it strikes.
+
+
 class LivingShot(Strict):
     """How a living picture is made: a video of the camera moving through a still picture."""
     original_media_id: int
@@ -200,6 +209,7 @@ class LivingShot(Strict):
     energy: Literal['none', 'ribbons-gold', 'ribbons-blue', 'ribbons-rose', 'ribbons-fire', 'energy-gold', 'energy-blue', 'energy-rose', 'energy-fire'] = 'none'  # Light trails circling the people, or energy along their outline.
     day: Literal['none', 'to-night', 'night', 'to-day', 'alive'] = 'none'  # Evening falls over the picture, it is night, or morning comes.
     who: List[Tuple[Annotated[float, Field(ge=0, le=1)], Annotated[float, Field(ge=0, le=1)]]] = Field(default_factory=list, max_length=8)  # Places on the people the dust and the light are for; empty: all of them.
+    act: Optional[Act] = None
 
 
 class Flight(Strict):

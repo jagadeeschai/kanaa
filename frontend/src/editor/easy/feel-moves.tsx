@@ -3,7 +3,8 @@
  * editor, so the making goes on with the panel closed, and everything lands on the video as one step.
  */
 import { useContext, useEffect, useRef, useSyncExternalStore } from 'react';
-import { cancelRenderJob, getPhoto, requestJson, waitForJob } from '../../api/client';
+import { cancelRenderJob, getPhoto, getSongBeats, requestJson, waitForJob } from '../../api/client';
+import { hearing } from '../../timeline/acting';
 import { mainLayer, type Timeline } from '../../timeline/model';
 import { landMoves, type FeelMove } from '../../timeline/simple-feel';
 import { movingSeconds } from '../../timeline/simple-pictures';
@@ -39,15 +40,16 @@ export function FeelMovesHost() {
         if (!clip) continue;
         tell({ why, done, total, part: 0 });
         try {
-          const seconds = movingSeconds(clip);
-          const started = await requestJson<{ output_photo_id?: number; job_id?: string }>(`/api/photos/${move.picture}/living`, { method: 'POST', body: JSON.stringify({ seconds, fps: asked.format.fps, ...move.choice }) });
+          const seconds = movingSeconds(clip), choice = await hearing(move.choice, asked, clip.id, seconds, true, getSongBeats);
+          if (mine.stopped) return;
+          const started = await requestJson<{ output_photo_id?: number; job_id?: string }>(`/api/photos/${move.picture}/living`, { method: 'POST', body: JSON.stringify({ seconds, fps: asked.format.fps, ...choice }) });
           mine.job = started.job_id ?? null;
           // Stopped while the job was being asked for: there was no number to cancel by then.
           if (mine.stopped) { if (mine.job) void cancelRenderJob(mine.job).catch(() => {}); return; }
           const id = started.output_photo_id ?? (await waitForJob<{ output_photo_id: number }>(started.job_id!, (part) => { if (!mine.stopped) tell({ why, done, total, part }); })).output_photo_id;
           mine.job = null;
           const video = await getPhoto(id);
-          made.push({ move, id, seconds: Math.min(seconds, video.duration ?? seconds) }); videos.push(video);
+          made.push({ move: { ...move, choice }, id, seconds: Math.min(seconds, video.duration ?? seconds) }); videos.push(video);
         } catch (error) { if (!mine.stopped) problem = (error as Error).message; }
         if (mine.stopped) return;
       }

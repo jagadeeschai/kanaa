@@ -125,7 +125,7 @@ class Drawn(unittest.TestCase):
             studied(folder)
             shots = {}
             for day in ('none', 'alive'):
-                cameras, _ = living.shot(Path(folder), 1.5, 30, 'still', 1, day=day)
+                cameras, _, _ = living.shot(Path(folder), 1.5, 30, 'still', 1, day=day)
                 target = Path(folder) / f'{day}.mp4'
                 living.render(Path(folder), cameras, 30, target)
                 raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', str(target), '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], capture_output=True, check=True).stdout
@@ -163,7 +163,7 @@ class LinesOfATitle(unittest.TestCase):
             studied(folder)
             stars = {}
             for weather, amount in (('none', 0.0), ('rain', .5), ('rain', 0.0), ('snow', .5), ('fireflies', .5)):
-                cameras, _ = living.shot(Path(folder), .2, 30, 'still', 1, weather=weather, amount=amount, day='alive')
+                cameras, _, _ = living.shot(Path(folder), .2, 30, 'still', 1, weather=weather, amount=amount, day='alive')
                 with patch.object(alive, 'write', wraps=alive.write) as written:
                     living.render(Path(folder), cameras, 30, Path(folder) / 'a.mp4')
                 stars[weather, amount] = not written.call_args.kwargs['clouds']

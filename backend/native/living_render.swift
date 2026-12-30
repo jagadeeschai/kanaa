@@ -4,6 +4,7 @@
 // Usage: living_render WIDTH HEIGHT FOLDER
 // FOLDER holds back, middle and front, each as .rgba (8-bit; alpha is the layer's edge, or in back,
 // which has none, how far each thing counts as in front of words laid in the scene) and .f32 (nearness 0..1).
+// `act.f32` and `held0.rgba`... are there when its people move by themselves (people_moves.py's record).
 // `night.rgba` (its sky and the clouds in it) and `night.f32` (Night and its Lamps) are there when day turns to night in it.
 // Each frame is 32 float32s on stdin (see Frame).
 // With a second picture (its size and folder) the camera can fly on into it: each record is then this picture's Frame, the
@@ -689,6 +690,138 @@ static float4 passing(texture2d<float> t, float2 q, float radius, float turn) {
 // How much of something `near` is seen past what is at `depth`.
 static float seen(float near, float depth) { return 1.0 - smoothstep(near - 0.02, near + 0.08, depth); }
 
+// The people move by themselves (people_moves.py): the picture's layers are bent before anything else is drawn.
+// Every place asks where it came from; near the feet it stays, at the head it goes the most.
+struct Act {
+    float seconds, people, held, layer;   // layer: 0 the scene, 1 what stands in it, 2 the people cut out.
+    float2 size; float lit, pulls;        // lit: light goes out from where a thing held strikes. pulls: the scene goes with their hands too.
+    float2 source; float strength, ages[3];
+};
+constant int PERSON = 36, DRIVE = 8, HELD = 8;
+static float2 turned(float2 p, float2 about, float angle) {  // How far it goes; clockwise as seen.
+    float2 d = p - about; float c = cos(angle) - 1, s = sin(angle);
+    return float2(c * d.x - s * d.y, s * d.x + c * d.y);
+}
+static float along(float2 p, float2 a, float2 b) { float2 d = b - a; return length(p - a - d * saturate(dot(p - a, d) / max(dot(d, d), 1.0))); }
+static float2 at2(constant float *w, int k) { return float2(w[k], w[k + 1]); }
+/// How far person `w` moves what is at `p`. `free`: this arm (0, 1) is left out, for what it holds is turned by itself.
+static float2 carried(float2 p, constant float *w, constant float *d, float seconds, float own, int free) {
+    float2 foot = at2(w, 0), root = at2(w, 2), neck = at2(w, 4), head = at2(w, 6);
+    float far = w[8], tall = w[9], u = (foot.y - p.y) / tall, wind = d[7];
+    float2 go = float2(0, d[0] * smoothstep(0.0, 1.22, u) - d[5] * smoothstep(0.35, 0.95, u));
+    go.x += (p.x - mix(foot.x, neck.x, saturate(u))) * d[0] / tall * smoothstep(0.1, 0.35, u) * (1 - smoothstep(0.7, 1.05, u));
+    go += turned(p, foot, d[1]) * smoothstep(0.0, 0.5, u);
+    float q = length(p - head) / far;
+    go += turned(p, neck, d[2]) * (1 - smoothstep(0.85, 1.55, q));
+    float hair = smoothstep(0.62, 1.05, q) * (1 - smoothstep(1.3, 2.3, q)) * (1 - smoothstep(0.2, 1.3, (p.y - neck.y) / far));
+    go.x += 0.045 * far * wind * hair * sin(6.2832 * 1.2 * seconds + p.y / (0.30 * far) + own);
+    for (int k = 0; k < 2; k++) {
+        if (w[20 + k] < 0.5 || k == free) continue;
+        float2 elbow = at2(w, 12 + 4 * k), wrist = at2(w, 14 + 4 * k); float reach = length(wrist - elbow);
+        go += turned(p, elbow, d[3 + k]) * (1 - smoothstep(0.30 * reach, 0.72 * reach, along(p, elbow, wrist + (wrist - elbow) * 0.30)));
+    }
+    if (w[10] > 0.5) {
+        float c = smoothstep(0.05, 0.75, (p.y - root.y) / (foot.y - root.y));
+        for (int k = 0; k < 2; k++) c *= smoothstep(0.13 * tall, 0.27 * tall, length(p - float2(w[34 + k], foot.y - 0.03 * tall)));
+        go.x += wind * c * tall * (0.017 * sin(4.71 * seconds - p.y / (0.127 * tall) + p.x / (0.2 * tall) + own) + 0.0085 * sin(8.17 * seconds + p.x / (0.095 * tall)));
+        go.y += wind * c * tall * 0.0064 * sin(4.71 * seconds + p.x / (0.117 * tall) + own);
+    }
+    return go;
+}
+static float body(float2 p, constant float *w) {  // How far from somebody, in their own size.
+    float far = min(along(p, at2(w, 0), at2(w, 2)), min(along(p, at2(w, 2), at2(w, 4)), along(p, at2(w, 4), at2(w, 6))));
+    for (int k = 0; k < 2; k++) if (w[20 + k] > 0.5) far = min(far, along(p, at2(w, 12 + 4 * k), at2(w, 14 + 4 * k)) + 0.06 * w[9]);
+    return far / (0.30 * w[9]);
+}
+static float2 moved(float2 p, constant Act &act, constant float *who, constant float *drives, int only, int free) {
+    float2 total = 0; float weight = 1e-6, most = 0;
+    for (int n = 0; n < int(act.people); n++) {
+        constant float *w = who + n * PERSON, *d = drives + n * DRIVE;
+        if (only >= 0 && n != only) continue;
+        float2 go = carried(p, w, d, act.seconds, n * 1.7, only >= 0 ? free : -1);
+        if (only >= 0) return go;
+        float q = body(p, w), here = exp(-q * q);
+        if (act.layer > 1.5) { if (w[11] < 0.5) continue; here += 1e-5 / (1 + q * q); most = 1; }
+        else if (w[11] > 0.5) {  // Cut out: what they hold beside them goes with their hands, and nothing else does.
+            float hands = 0;
+            if (act.layer > 0.5 || act.pulls > 0.5) for (int k = 0; k < 2; k++) if (w[20 + k] > 0.5) {
+                float reach = length(at2(w, 14 + 4 * k) - at2(w, 12 + 4 * k));
+                hands = max(hands, 1 - smoothstep(0.5 * reach, 1.8 * reach, length(p - at2(w, 14 + 4 * k))));
+            }
+            here = hands; most = max(most, hands);
+        } else most += 4 * here;
+        total += go * here; weight += here;
+    }
+    return total / weight * saturate(most);
+}
+static float2 origin(float2 p, constant Act &act, constant float *who, constant float *drives, int only = -1, int free = -1) {
+    float2 from = p;
+    for (int k = 0; k < 4; k++) from = p - moved(from, act, who, drives, only, free);
+    return from;
+}
+kernel void posed(texture2d<float, access::write> far [[texture(0)]], constant Act &act [[buffer(0)]], constant float *who [[buffer(1)]], constant float *drives [[buffer(2)]], uint2 id [[thread_position_in_grid]]) {
+    float2 p = float2(id) * 4 + 0.5;
+    far.write(float4(origin(p, act, who, drives) - p, 0, 0), id);
+}
+/// An eye's lid comes down over it: the skin between brow and eye, drawn out. `line`: how much of the lashes is here.
+static float2 lidded(float2 p, constant float *e, float shut, thread float &line) {
+    float2 d = p - float2(e[0], e[1]); float c = cos(e[4]), s = sin(e[4]), u = d.x * c + d.y * s, v = -d.x * s + d.y * c;
+    float r = 1 - pow(u / (e[2] * 1.14), 2);
+    if (r <= 0) return p;
+    float arc = e[3] * 1.06 * sqrt(r), top = -arc, lid = top + shut * 1.94 * arc, brow = top - e[3] * 0.55;
+    line = max(line, saturate(shut * 2) * smoothstep(0.0, 0.25, r) * (1 - smoothstep(0.05, 0.16, abs(v - lid + 0.05 * e[3]) / e[3])));
+    if (v <= brow || v >= lid) return p;
+    v = brow + (v - brow) * (top - brow) / max(lid - brow, 1e-3);
+    return float2(e[0] + u * c - v * s, e[1] + u * s + v * c);
+}
+kernel void dressed(texture2d<float> layer [[texture(0)]], texture2d<float> near [[texture(1)]], texture2d<float> far [[texture(2)]], texture2d<float, access::write> out [[texture(3)]], texture2d<float, access::write> outNear [[texture(4)]],
+                    array<texture2d<float>, 4> held [[texture(5)]],
+                    constant Act &act [[buffer(0)]], constant float *who [[buffer(1)]], constant float *drives [[buffer(2)]], constant float *things [[buffer(3)]], uint2 id [[thread_position_in_grid]]) {
+    constexpr sampler even(filter::linear, address::clamp_to_edge, coord::pixel);
+    float2 p = float2(id) + 0.5, from = p + far.sample(even, (p - 0.5) / 4 + 0.5).xy, seen = from;
+    float line = 0;
+    for (int n = 0; n < int(act.people); n++) {
+        constant float *w = who + n * PERSON; float shut = drives[n * DRIVE + 6];
+        if (w[22] < 0.5 || shut < 0.02 || (w[11] > 0.5) != (act.layer > 1.5)) continue;
+        for (int k = 0; k < 2; k++) if (length(from - at2(w, 24 + 5 * k)) < 3 * w[26 + 5 * k]) seen = lidded(seen, w + 24 + 5 * k, shut, line);
+    }
+    float4 colour = saturate(sharp(layer, seen));
+    colour.rgb *= 1 - 0.62 * line;
+    float unit = max(act.size.x, act.size.y) / 2560, away = length((p - act.source) / float2(0.92, 1)) / unit;
+    float3 fire = float3(1.0, 0.59, 0.235);
+    for (int m = 0; m < int(act.held); m++) {
+        constant float *t = things + m * HELD;
+        if (int(t[2]) != int(act.layer)) continue;
+        int n = int(t[0]), k = int(t[1]); constant float *w = who + n * PERSON;
+        float turn = drives[n * DRIVE + 3 + k]; float2 elbow = at2(w, 12 + 4 * k), wrist = at2(w, 14 + 4 * k);
+        float2 still = origin(p, act, who, drives, n, k), there = still + turned(still, elbow, -turn);
+        if (t[3] > 0.5) {  // It throws a shadow on what it strikes, softer the higher it is.
+            float up = saturate(abs(turn) / 0.11), soft = (5 + 8 * up) * unit, dark = 0;
+            for (int a = -2; a <= 2; a++) for (int b = -2; b <= 2; b++) dark += held[m].sample(even, there - float2(26, 34) * up * unit - 8 * unit + float2(a, b) * soft).a / 25;
+            float reach = length(wrist - elbow);
+            colour.rgb *= 1 - dark * 0.30 * smoothstep(0.55, 0.85, length(still - wrist) / reach) * float3(0.45, 1.0, 1.5);
+        }
+        float4 piece = saturate(sharp(held[m], there));
+        colour.rgb = mix(colour.rgb, piece.rgb, piece.a); colour.a = max(colour.a, piece.a);
+    }
+    if (act.lit > 0.5) {
+        if (act.layer > 1.5) colour.rgb += fire * 0.55 * act.strength * exp(-pow(away / 150, 2));
+        else {
+            float light = 0.22 * act.strength * exp(-pow(away / 820, 2));
+            for (int k = 0; k < 3; k++) { float age = act.ages[k]; if (age < 1.6) {
+                float ring = 160 + 1200 * pow(age, 0.8);
+                light += exp(-pow((away - ring) / (7 + 13 * age), 2)) * exp(-age * 2.6) * 0.9 + 0.32 * exp(-pow((away - ring) / (53 + 80 * age), 2)) * exp(-age * 3);
+            } }
+            colour.rgb += fire * light;
+        }
+    }
+    out.write(saturate(colour), id);
+    outNear.write(float4(near.sample(even, seen).r), id);
+}
+kernel void drawnAlong(texture2d<float> from [[texture(0)]], texture2d<float> far [[texture(1)]], texture2d<float, access::write> out [[texture(2)]], uint2 id [[thread_position_in_grid]]) {
+    constexpr sampler even(filter::linear, address::clamp_to_edge, coord::pixel);
+    float2 p = float2(id) + 0.5; out.write(from.sample(even, p + far.sample(even, (p - 0.5) / 4 + 0.5).xy), id);
+}
 kernel void draw(texture2d<float> back [[texture(0)]], texture2d<float> middle [[texture(1)]], texture2d<float> front [[texture(2)]],
                  texture2d<float> backNear [[texture(3)]], texture2d<float> middleNear [[texture(4)]], texture2d<float> frontNear [[texture(5)]],
                  texture2d<float, access::write> out [[texture(6)]], texture2d<float> grains [[texture(7)]],
@@ -951,11 +1084,15 @@ kernel void given(texture2d<float> sum [[texture(0)]], texture2d<float, access::
 guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { fail("No GPU found.") }
 let pipeline: MTLComputePipelineState, gatherPipeline: MTLComputePipelineState, givenPipeline: MTLComputePipelineState, grainPipeline: MTLRenderPipelineState, ribbonPipeline: MTLRenderPipelineState, sparkPipeline: MTLRenderPipelineState, lampPipeline: MTLRenderPipelineState, flungPipeline: MTLRenderPipelineState
 let footagePipeline: MTLComputePipelineState, markedPipeline: MTLComputePipelineState, stoodPipeline: MTLComputePipelineState, keepPipeline: MTLComputePipelineState, keptPipeline: MTLRenderPipelineState
+let posedPipeline: MTLComputePipelineState, dressedPipeline: MTLComputePipelineState, drawnAlongPipeline: MTLComputePipelineState
 do {
     let library = try device.makeLibrary(source: source, options: nil)
     pipeline = try device.makeComputePipelineState(function: library.makeFunction(name: "draw")!)
     gatherPipeline = try device.makeComputePipelineState(function: library.makeFunction(name: "gather")!)
     givenPipeline = try device.makeComputePipelineState(function: library.makeFunction(name: "given")!)
+    posedPipeline = try device.makeComputePipelineState(function: library.makeFunction(name: "posed")!)
+    dressedPipeline = try device.makeComputePipelineState(function: library.makeFunction(name: "dressed")!)
+    drawnAlongPipeline = try device.makeComputePipelineState(function: library.makeFunction(name: "drawnAlong")!)
     let points = MTLRenderPipelineDescriptor()
     points.vertexFunction = library.makeFunction(name: "grainPoint"); points.fragmentFunction = library.makeFunction(name: "grainDrawn")
     points.inputPrimitiveTopology = .point
@@ -993,11 +1130,49 @@ func texture(_ format: MTLPixelFormat, _ usage: MTLTextureUsage, _ storage: MTLS
     return t
 }
 /// One picture's layers, and the textures its frames are drawn into.
-struct Picture { let width: Int, height: Int, grainCount: Int, layers: [MTLTexture], out: MTLTexture, grains: MTLTexture, trails: MTLTexture, edges: Edges, evening: Evening? }
+struct Picture { let width: Int, height: Int, grainCount: Int, layers: [MTLTexture], out: MTLTexture, grains: MTLTexture, trails: MTLTexture, edges: Edges, evening: Evening?, acting: Acting? }
 /// What night is for a picture: its sky, its numbers, its lamps, and what the lamps are drawn into.
 struct Evening { let sky: MTLTexture, facts: MTLBuffer, lamps: MTLBuffer, count: Int, far: MTLTexture, near: MTLTexture }
 /// How far each pixel is from the people, outside them and inside, found the first time their outline burns.
 final class Edges { var outside: MTLTexture?, inside: MTLTexture? }
+/// The people of a picture moving by themselves: who they are, how each moves at every frame, what they hold, and the bent layers.
+final class Acting {
+    let head: [Float], people: MTLBuffer, things: MTLBuffer, drives: [Float], held: [MTLTexture], layers: [MTLTexture], far: [MTLTexture]
+    var outside: MTLTexture?, inside: MTLTexture?
+    init(_ head: [Float], _ people: MTLBuffer, _ things: MTLBuffer, _ drives: [Float], _ held: [MTLTexture], _ layers: [MTLTexture], _ far: [MTLTexture]) {
+        self.head = head; self.people = people; self.things = things; self.drives = drives; self.held = held; self.layers = layers; self.far = far
+    }
+}
+func acting(_ data: Data, _ width: Int, _ height: Int, _ load: (String, MTLPixelFormat) -> MTLTexture) -> Acting {
+    let all = data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
+    guard all.count >= 16 else { fail("How the people move is not whole.") }
+    let people = Int(all[0]), frames = Int(all[1]), things = Int(all[3]), first = 16 + people * 36, second = first + things * 8
+    guard people > 0, frames > 0, things <= 4, all.count == second + frames * (people * 8 + 4),
+          let who = device.makeBuffer(bytes: Array(all[16..<first]), length: people * 144), let what = device.makeBuffer(bytes: Array(all[first..<second]) + [0], length: things * 32 + 4) else { fail("How the people move is not whole.") }
+    return Acting(Array(all[0..<16]), who, what, Array(all[second...]), (0..<things).map { load("held\($0).rgba", .rgba8Unorm) },
+                  (0..<6).map { texture($0 < 3 ? .rgba8Unorm : .r32Float, [.shaderRead, .shaderWrite], .private, width, height) },
+                  (0..<3).map { _ in texture(.rg32Float, [.shaderRead, .shaderWrite], .private, width / 4 + 2, height / 4 + 2) })
+}
+/// The layers of `picture` as they are `seconds` into the shot, and how far it is to the people's outline then.
+func bend(_ picture: Picture, _ now: Acting, _ seconds: Float, _ buffer: MTLCommandBuffer) {
+    let head = now.head, width = picture.width, height = picture.height
+    let people = Int(head[0]), each = people * 8 + 4, at = min(max(0, Int((seconds * head[2]).rounded())), Int(head[1]) - 1) * each
+    let hits = Array(now.drives[(at + people * 8)..<(at + each)])
+    for k in 0..<3 {
+        let act: [Float] = [seconds, head[0], head[3], Float(k), Float(width), Float(height), head[4], head[8], head[5], head[6], hits[3], hits[0], hits[1], hits[2]]
+        let numbers: (MTLComputeCommandEncoder) -> Void = {
+            $0.setBytes(act, length: 56, index: 0); $0.setBuffer(now.people, offset: 0, index: 1)
+            $0.setBytes(Array(now.drives[at..<(at + people * 8)]), length: people * 32, index: 2); $0.setBuffer(now.things, offset: 0, index: 3)
+        }
+        compute(posedPipeline, [now.far[k]], now.far[k].width, now.far[k].height, buffer, numbers)
+        compute(dressedPipeline, [picture.layers[k], picture.layers[3 + k], now.far[k], now.layers[k], now.layers[3 + k]] + (0..<4).map { $0 < now.held.count ? now.held[$0] : nothing }, width, height, buffer, numbers)
+    }
+    if let out = picture.edges.outside, let within = picture.edges.inside {
+        let outside = now.outside ?? texture(.r32Float, [.shaderRead, .shaderWrite], .private, width, height), inside = now.inside ?? texture(.r32Float, [.shaderRead, .shaderWrite], .private, width, height)
+        now.outside = outside; now.inside = inside
+        compute(drawnAlongPipeline, [out, now.far[2], outside], width, height, buffer); compute(drawnAlongPipeline, [within, now.far[2], inside], width, height, buffer)
+    }
+}
 func opened(_ folder: URL, _ width: Int, _ height: Int, _ out: MTLTexture) -> Picture {
     func load(_ name: String, _ format: MTLPixelFormat) -> MTLTexture {
         guard let data = try? Data(contentsOf: folder.appendingPathComponent(name)), data.count == width * height * 4 else { fail("\(name) is missing or the wrong size.") }
@@ -1012,11 +1187,12 @@ func opened(_ folder: URL, _ width: Int, _ height: Int, _ out: MTLTexture) -> Pi
               let lamps = data.withUnsafeBytes({ device.makeBuffer(bytes: $0.baseAddress! + (count > 0 ? 64 : 0), length: max(32, count * 32)) }) else { fail("The night is not whole.") }
         evening = Evening(sky: load("night.rgba", .rgba8Unorm), facts: facts, lamps: lamps, count: count, far: texture(.rgba16Float, [.shaderRead, .renderTarget], .private, width, height), near: texture(.rgba16Float, [.shaderRead, .renderTarget], .private, width, height))
     }
+    let act = (try? Data(contentsOf: folder.appendingPathComponent("act.f32"))).map { acting($0, width, height, load) }
     let names = ["back", "middle", "front"], grain = max(2.0, 2.3 * Float(max(width, height)) / 1920.0)  // grainSize in the shader.
     return Picture(width: width, height: height, grainCount: Int((Float(width) / grain).rounded(.up)) * Int((Float(height) / grain).rounded(.up)),
                    layers: names.map { load($0 + ".rgba", .rgba8Unorm) } + names.map { load($0 + ".f32", .r32Float) }, out: out,
                    grains: texture(.rgba16Float, [.shaderRead, .renderTarget], .private, width, height),
-                   trails: texture(.rgba16Float, [.shaderRead, .renderTarget], .private, width, height), edges: Edges(), evening: evening)
+                   trails: texture(.rgba16Float, [.shaderRead, .renderTarget], .private, width, height), edges: Edges(), evening: evening, acting: act)
 }
 func compute(_ pipeline: MTLComputePipelineState, _ textures: [MTLTexture], _ width: Int, _ height: Int, _ buffer: MTLCommandBuffer, _ numbers: (MTLComputeCommandEncoder) -> Void = { _ in }) {
     guard let encoder = buffer.makeComputeCommandEncoder() else { fail("The GPU stopped.") }
@@ -1046,6 +1222,10 @@ func measure(_ picture: Picture, _ box: [Float], _ buffer: MTLCommandBuffer) {
 /// One frame of a picture, `v` its Frame and `flight` its Flight, over `next` when it is flying.
 func draw(_ picture: Picture, _ v: [Float], _ flight: [Float], over next: MTLTexture, _ buffer: MTLCommandBuffer, film: [Float] = [Float](repeating: 0, count: 16), kept: MTLBuffer? = nil,
           ring: [Float] = [Float](repeating: 0, count: 16), flung: MTLTexture? = nil, place: MTLTexture? = nil) {
+    if v[26] > 1.5 && picture.edges.outside == nil { measure(picture, Array(v[22..<26]), buffer) }
+    if let act = picture.acting { bend(picture, act, v[8], buffer) }
+    let layers = picture.acting?.layers ?? picture.layers
+    let outside = picture.acting?.outside ?? picture.edges.outside, inside = picture.acting?.inside ?? picture.edges.inside
     if v[20] > 0 {  // Someone is turning to dust: the loose grains first, the picture under them after.
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = picture.grains
@@ -1060,7 +1240,7 @@ func draw(_ picture: Picture, _ v: [Float], _ flight: [Float], over next: MTLTex
             drawing.drawPrimitives(type: .point, vertexStart: 0, vertexCount: picture.grainCount)
         } else if v[20] < 1 {
             drawing.setRenderPipelineState(grainPipeline)
-            drawing.setVertexTexture(picture.layers[2], index: 0); drawing.setVertexTexture(picture.layers[5], index: 1)
+            drawing.setVertexTexture(layers[2], index: 0); drawing.setVertexTexture(layers[5], index: 1)
             drawing.setVertexBytes(v, length: 128, index: 0)
             drawing.drawPrimitives(type: .point, vertexStart: 0, vertexCount: picture.grainCount)
         }
@@ -1101,8 +1281,7 @@ func draw(_ picture: Picture, _ v: [Float], _ flight: [Float], over next: MTLTex
             drawing.endEncoding()
         }
     }
-    if v[26] > 1.5 && picture.edges.outside == nil { measure(picture, Array(v[22..<26]), buffer) }
-    compute(pipeline, picture.layers + [picture.out, picture.grains, next, picture.trails, picture.edges.outside ?? nothing, picture.edges.inside ?? nothing, picture.evening?.sky ?? nothing, picture.evening?.far ?? nothing, picture.evening?.near ?? nothing, flung ?? nothing, place ?? nothing], picture.width, picture.height, buffer) {
+    compute(pipeline, layers + [picture.out, picture.grains, next, picture.trails, outside ?? nothing, inside ?? nothing, picture.evening?.sky ?? nothing, picture.evening?.far ?? nothing, picture.evening?.near ?? nothing, flung ?? nothing, place ?? nothing], picture.width, picture.height, buffer) {
         $0.setBytes(v, length: 128, index: 0); $0.setBytes(flight, length: 64, index: 1); $0.setBytes(film, length: 64, index: 4); $0.setBytes(ring, length: 64, index: 5)
         if let evening = picture.evening { $0.setBuffer(evening.facts, offset: 0, index: 2); $0.setBuffer(evening.lamps, offset: 0, index: 3) } else { $0.setBytes(still, length: 64, index: 2); $0.setBytes(still, length: 64, index: 3) }
     }
@@ -1141,7 +1320,7 @@ func runVideo() {
     let back = texture(.rgba8Unorm, full, .private), front = texture(.rgba8Unorm, full, .private), backNear = texture(.r16Float, full, .private), frontNear = texture(.r16Float, full, .private), far = texture(.r32Float, .shaderRead, .shared, 1, 1)
     let grain = max(2.0, 2.3 * Float(max(width, height)) / 1920.0), many = Int((Float(width) / grain).rounded(.up)) * Int((Float(height) / grain).rounded(.up))
     let picture = Picture(width: width, height: height, grainCount: many, layers: [back, nothing, front, backNear, far, frontNear], out: out,
-                          grains: texture(.rgba16Float, [.shaderRead, .renderTarget], .private), trails: texture(.rgba16Float, [.shaderRead, .renderTarget], .private), edges: Edges(), evening: nil)
+                          grains: texture(.rgba16Float, [.shaderRead, .renderTarget], .private), trails: texture(.rgba16Float, [.shaderRead, .renderTarget], .private), edges: Edges(), evening: nil, acting: nil)
     let each = 256
     var pixels = Data(count: width * height * 4), kept: MTLBuffer?, marks: [MTLTexture] = []
     func filled(_ from: FileHandle, _ t: MTLTexture, _ row: Int) -> Bool {

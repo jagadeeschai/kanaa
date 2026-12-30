@@ -5,13 +5,15 @@
 import { useMovieLanding } from '../components/MovieMaker';
 import { useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { LoaderCircle, Sparkles } from 'lucide-react';
-import { getPhoto, requestJson, waitForJob } from '../api/client';
+import { getPhoto, getSongBeats, requestJson, waitForJob } from '../api/client';
 import { t } from '../i18n';
 import { findClip, type Clip } from '../timeline/model';
 import { LIVING_MOVES, LIVING_SECONDS, LIVING_WEATHER, LIGHTS, LIGHT_HUES, lightOf, withLight, DAY_TURNS, withDay, PEOPLE, peopleOf, WEATHER_AMOUNT, withPeople, withWho, forPeople, livingChoice, livingSeconds, livingSource, removeLiving, setLiving, type LivingChoice } from '../timeline/living';
+import { ACTS, actOf, hearing, offBeat, withAct, withHolds } from '../timeline/acting';
 import { flownInto, pairFrom } from '../timeline/flights';
 import { startMoving } from '../timeline/simple-pictures';
 import { markMine } from '../timeline/simple-feel';
+import { useSongBeats } from './hooks/useSongBeats';
 import { PhotoWho } from './PhotoWho';
 import { ValueSlider } from './controls';
 import { FeelMovesHost } from './easy/feel-moves';
@@ -53,10 +55,12 @@ export function LivingHost() {
   useEffect(() => {
     let here = true;
     const make = async (order: Order) => {
-      const { clipId, picture, seconds, fps, choice } = order, latest = () => wanted[clipId] === order;
+      const { clipId, picture, seconds, fps } = order, latest = () => wanted[clipId] === order;
       wanted[clipId] = order;
       mark(clipId, { progress: 0 });
       try {
+        const heard = live.current?.timeline, choice = heard ? await hearing(order.choice, heard, clipId, seconds, order.shot === true, getSongBeats) : order.choice;
+        if (!latest()) return;
         const started = await requestJson<{ status: string; output_photo_id?: number; job_id?: string }>(`/api/photos/${picture}/living`, { method: 'POST', body: JSON.stringify({ seconds, fps, ...choice }) });
         const made = started.output_photo_id ?? (await waitForJob<{ output_photo_id: number }>(started.job_id!, (progress) => { if (latest()) mark(clipId, { progress }); })).output_photo_id;
         const video = await getPhoto(made);
@@ -98,14 +102,15 @@ export function LivingGroup({ clip, fps }: { clip: Clip; fps: number }) {
   const state = useMaking(clip.id);
   const busy = state && 'progress' in state ? state : null;
   const on = Boolean(clip.living);
-  const same = on && JSON.stringify(choice) === JSON.stringify(livingChoice(clip)) && Math.abs(seconds - length) < 0.02 && clip.in < 0.02;
+  const { song, beats } = useSongBeats(choice.act && choice.act.style !== 'gentle' ? timeline : null), missed = offBeat(clip, beats), style = actOf(choice);
+  const same = on && !missed && JSON.stringify(choice) === JSON.stringify(livingChoice(clip)) && Math.abs(seconds - length) < 0.02 && clip.in < 0.02;
   const set = (changes: Partial<LivingChoice>) => setChoice({ ...choice, ...changes });
   const withWeather = (weather: LivingChoice['weather']) => { const { weather: _w, weather_amount: _a, ...rest } = choice; setChoice(weather === 'none' ? rest : { ...rest, weather, weather_amount: choice.weather_amount ?? WEATHER_AMOUNT }); };
   const { people, gold } = peopleOf(choice);
   const { light, hue } = lightOf(choice);
   const about = LIVING_MOVES.find((move) => move.id === choice.move)!.about;
   const zooming = Object.values(clip.transform.keyframes ?? {}).some((keys) => keys && keys.length > 1);
-  return <Group title="Living picture" tab="motion" startOpen changed={on} keywords="living picture photo 3d parallax depth camera move orbit push dolly pan still alive ken burns dust mist weather rain snow petals flowers leaves fireflies disintegrate vanish disappear ash particles thanos snap gold fly through next scene flight tunnel transition light trails ribbons glow aura energy swirl magic outline neon day night evening morning dusk dawn sunset stars moon sky lamps twinkle flame fire candle flicker time of day" tip="The camera really moves through this photo: near things pass, far things stay." help="living-pictures">
+  return <Group title="Living picture" tab="motion" startOpen changed={on} keywords="living picture photo 3d parallax depth camera move orbit push dolly pan still alive ken burns dust mist weather rain snow petals flowers leaves fireflies disintegrate vanish disappear ash particles thanos snap gold fly through next scene flight tunnel transition light trails ribbons glow aura energy swirl magic outline neon day night evening morning dusk dawn sunset stars moon sky lamps twinkle flame fire candle flicker time of day dance bounce nod breathe blink wave drum beat rhythm living characters animate cartoon" tip="The camera really moves through this photo: near things pass, far things stay." help="living-pictures">
     <div className="ed-chips" role="group" aria-label={t('Camera move')}>{LIVING_MOVES.map((move) => <button key={move.id} className={choice.move === move.id ? 'on' : ''} aria-pressed={choice.move === move.id} title={t(move.about)} disabled={Boolean(busy)} onClick={() => set({ move: move.id })}>{t(move.label)}</button>)}</div>
     <Hint>{t(about)}</Hint>
     {choice.move !== 'still' && <ValueSlider label={t('Camera travel')} value={choice.strength} min={0.3} max={1.6} step={0.05} defaultValue={1} unit="%" factor={100} onChange={(strength) => { if (!busy) set({ strength }); }}/>}
@@ -115,6 +120,16 @@ export function LivingGroup({ clip, fps }: { clip: Clip; fps: number }) {
     {choice.weather && <ValueSlider label={t('How much')} value={choice.weather_amount ?? WEATHER_AMOUNT} min={0.1} max={1} step={0.05} defaultValue={WEATHER_AMOUNT} unit="%" factor={100} onChange={(weather_amount) => { if (!busy) set({ weather_amount }); }}/>}
     <InfoHead info={t('Evening falls during the shot: the sky goes to dusk and then to stars, and lamps come on one by one. Morning comes is the same the other way round. It needs a picture taken in daylight. Night comes alive is for a picture that is dark already: its stars twinkle, its moon glows and its flames burn.')}>{t('Time of day')}</InfoHead>
     <div className="ed-chips" role="group" aria-label={t('Time of day')}>{DAY_TURNS.map(({ id, label }) => <button key={id} className={(choice.day ?? 'none') === id ? 'on' : ''} aria-pressed={(choice.day ?? 'none') === id} disabled={Boolean(busy)} onClick={() => setChoice(withDay(choice, id))}>{t(label)}</button>)}</div>
+    <InfoHead info={t('The people and drawn characters in the picture move by themselves: heads nod, hair and clothes wave, eyes blink. It is best with people seen from head to foot. People too small or hidden stay still.')}>{t('How they move')}</InfoHead>
+    <div className="ed-chips" role="group" aria-label={t('How they move')}>{ACTS.map(({ id, label, about: what }) => <button key={id} className={style === id ? 'on' : ''} aria-pressed={style === id} title={t(what)} disabled={Boolean(busy)} onClick={() => setChoice(withAct(choice, id))}>{t(label)}</button>)}</div>
+    {choice.act && <>
+      <ValueSlider label={t('How much they move')} value={choice.act.amount} min={0.3} max={1.6} step={0.05} defaultValue={1} unit="%" factor={100} onChange={(amount) => { if (!busy) setChoice(withAct(choice, choice.act!.style, { amount })); }}/>
+      {choice.act.style !== 'gentle' && !song && <p className="ed-tip">{t('There is no song yet, so they keep a steady beat of their own.')}</p>}
+      <InfoHead info={t('Tap a stick, a brush or a flag in their hands. It stays stiff as the arm moves, and to the beat it strikes.')}>{t('What they hold')}</InfoHead>
+      <PhotoWho held picture={livingSource(clip)} who={choice.act.holds} disabled={Boolean(busy)} onPick={(holds) => setChoice(withHolds(choice, holds))}/>
+      {choice.act.style === 'beat' && choice.act.holds.length > 0 && <label className="ed-check"><input type="checkbox" checked={choice.act.light} disabled={Boolean(busy)} onChange={(event) => setChoice(withAct(choice, 'beat', { light: event.target.checked }))}/> {t('Rings of light on every strike')}</label>}
+      {missed && !busy && <p className="ed-tip" role="status">{t('The clip or the song has moved since, so they are off the beat. Update the living picture to put them back on it.')}</p>}
+    </>}
     <InfoHead info={t('They turn to dust on the wind near the end of the shot, or gather out of it at the start. The scene behind them is already filled in.')}>{t('The people in it')}</InfoHead>
     <div className="ed-chips" role="group" aria-label={t('The people in it')}>{PEOPLE.map(({ id, label }) => <button key={id} className={people === id ? 'on' : ''} aria-pressed={people === id} disabled={Boolean(busy)} onClick={() => setChoice(withPeople(choice, id, gold))}>{t(label)}</button>)}</div>
     {people !== 'stay' && <label className="ed-check"><input type="checkbox" checked={gold} disabled={Boolean(busy)} onChange={(event) => setChoice(withPeople(choice, people, event.target.checked))}/> {t('Gold dust')}</label>}

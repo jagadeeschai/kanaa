@@ -89,7 +89,7 @@
 .ez-seg{display:flex;padding:3px;border-radius:19px;background:var(--well)}.ed-easy .ez-seg button{flex:1;min-width:0;height:32px;padding:0 6px;border-radius:16px;color:var(--text-2);font-size:13px}.ed-easy .ez-seg button.on{background:var(--ez-seg);color:var(--text);font-weight:600}
 .ed.ed-easy{--ez-seg:#ffffff26}[data-ed-theme=light].ed-easy{--ez-seg:#fff}
 .ez-line-text+.ez-seg{margin-top:12px}
-.ez-part{margin-top:14px}.ed-easy .ez-part h3{display:flex;justify-content:space-between;gap:10px;margin:0 0 8px;font-size:14px;line-height:20px;font-weight:600;color:var(--text)}.ez-part h3 span{font-weight:400;font-size:13px;color:var(--muted)}
+.ez-part{margin-top:14px}.ed-easy .ez-part h3{display:flex;justify-content:space-between;gap:10px;margin:0 0 8px;font-size:14px;line-height:20px;font-weight:600;color:var(--text)}.ez-sub{margin:12px 0 6px;font-size:13px;font-weight:600;color:var(--text)}.ez-link{padding:0;border:0;background:none;color:var(--accent);font:inherit;text-decoration:underline;cursor:pointer}.ez-part h3 span{font-weight:400;font-size:13px;color:var(--muted)}
 .ez-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px 8px}
 .ed-easy .ez-tile{display:block;color:var(--text-2);font-size:12px;line-height:17px;text-align:center}.ed-easy .ez-tile:is(:hover,.on){color:var(--text)}
 .ez-tile-picture{display:grid;place-items:center;aspect-ratio:2;margin-bottom:3px;border-radius:7px;overflow:hidden;background:#26304d center/cover;container-type:inline-size}

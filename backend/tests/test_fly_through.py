@@ -86,7 +86,7 @@ class Gpu(unittest.TestCase):
         target = self.here / 'shot.mp4'
         onto = fly and {**fly, 'choice': living.choice_of(fly['next']), 'picture': Path('next.jpg')}
         with patch.object(fly_through, 'resolved', return_value=onto), patch.object(living, 'prepare', return_value=self.there):
-            cameras, onward = living.shot(folder, seconds, 30, move, 1.0, fly='it flies' if fly else '', for_mask=bool(mask))
+            cameras, onward, _ = living.shot(folder, seconds, 30, move, 1.0, fly='it flies' if fly else '', for_mask=bool(mask))
         living.render(folder, cameras, 30, target, mask=mask, onward=onward)
         raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', str(target), '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], capture_output=True, check=True).stdout
         return np.frombuffer(raw, np.uint8).reshape(-1, 180, 320, 3).astype(np.int32)

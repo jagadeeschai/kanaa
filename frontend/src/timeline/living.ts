@@ -27,13 +27,13 @@ export const weatherOf = (link: Partial<LivingLink> | null | undefined): Pick<Li
 export const forPeople = (link: Partial<LivingLink>) => (link.to_dust ?? 'none') !== 'none' || (link.energy ?? 'none') !== 'none';
 export const MOST_WHO = 8, SAME_PLACE = 0.03;
 /** The people chosen after a tap at `x`, `y`: one more, or one less when the tap is on a mark. */
-export function tapped(who: Place[], x: number, y: number): Place[] {
+export function tapped(who: Place[], x: number, y: number, most = MOST_WHO): Place[] {
   const to = (value: number) => Math.round(Math.min(1, Math.max(0, value)) * 1000) / 1000, left = who.filter(([a, b]) => Math.hypot(a - x, b - y) > SAME_PLACE);
-  return left.length < who.length ? left : who.length >= MOST_WHO ? who : [...who, [to(x), to(y)]];
+  return left.length < who.length ? left : who.length >= most ? who : [...who, [to(x), to(y)]];
 }
 export function withWho(choice: LivingChoice, who: Place[]): LivingChoice { const { who: _, ...rest } = choice; return who.length ? { ...rest, who } : rest; }
 /** Weather, dust and the flight on into the next picture: all there is besides its camera, dust in the air and mist. */
-export const extrasOf = (link: Partial<LivingLink> | null | undefined): Pick<LivingLink, 'weather' | 'weather_amount' | 'to_dust' | 'energy' | 'day' | 'who' | 'fly'> => ({ ...weatherOf(link), ...(link?.to_dust && link.to_dust !== 'none' ? { to_dust: link.to_dust } : {}), ...(link?.energy && link.energy !== 'none' ? { energy: link.energy } : {}), ...(link?.day && link.day !== 'none' ? { day: link.day } : {}), ...(link?.who?.length && forPeople(link) ? { who: link.who } : {}), ...(link?.fly ? { fly: link.fly } : {}) });
+export const extrasOf = (link: Partial<LivingLink> | null | undefined): Pick<LivingLink, 'weather' | 'weather_amount' | 'to_dust' | 'energy' | 'day' | 'who' | 'act' | 'fly'> => ({ ...weatherOf(link), ...(link?.to_dust && link.to_dust !== 'none' ? { to_dust: link.to_dust } : {}), ...(link?.energy && link.energy !== 'none' ? { energy: link.energy } : {}), ...(link?.day && link.day !== 'none' ? { day: link.day } : {}), ...(link?.who?.length && forPeople(link) ? { who: link.who } : {}), ...(link?.act ? { act: link.act } : {}), ...(link?.fly ? { fly: link.fly } : {}) });
 
 export type People = 'stay' | 'away' | 'form';
 export const PEOPLE: { id: People; label: string }[] = [{ id: 'stay', label: 'Stay' }, { id: 'away', label: 'Blow away' }, { id: 'form', label: 'Appear' }];
