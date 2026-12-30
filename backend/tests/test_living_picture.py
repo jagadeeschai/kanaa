@@ -236,6 +236,28 @@ class Layers(unittest.TestCase):
         self.assertGreater(made['front'][1][100, 70], 0.9)
         self.assertEqual(made['front'][1][:, 130:].max(), 0)
 
+    def test_somebody_left_in_the_scene_is_held_at_one_distance_with_what_they_hold(self):
+        picture, near = np.full((400, 800, 3), 90, np.uint8), np.tile(np.linspace(0, 1, 800, dtype=np.float32), (400, 1))
+        body = {'body': [(400, 130), (400, 210), (370, 130), (430, 130)], 'left': [(330, 170)], 'right': [(470, 170)]}
+        cover = np.zeros((400, 800), np.float32)
+        cover[180:190, 440:560] = 1  # The chain in their hand,
+        cover[20:120, 700:760] = 1  # and somebody else.
+        with patch.object(living, 'figures_in', return_value=[]):  # Bent over, not found whole: their trunk says how tall.
+            held = living.left_whole(picture, cover, [body])
+        self.assertEqual(len(held), 1)
+        (left, top, right, bottom), _ = held[0]
+        self.assertTrue(left <= 330 and right >= 470 and top < 130 and bottom > 300)
+        kept = living.not_theirs(cover, held)
+        self.assertEqual(kept[185, 500], 0)
+        self.assertEqual(kept[60, 730], 1)
+        still = living.steady_bodies(near, held)
+        self.assertLess(np.ptp(still[140:200, 335:465]), 1e-4)
+        self.assertAlmostEqual(float(still[10, 795]), float(near[10, 795]), places=4)
+        self.assertLess(np.abs(np.diff(still, axis=1)).max(), 0.02, 'no step anywhere, or it is drawn twice')
+        cover[100:320, 340:460] = 1  # Cut out after all: nothing to hold.
+        with patch.object(living, 'figures_in', return_value=[]):
+            self.assertEqual(living.left_whole(picture, cover, [body]), [])
+
     def test_a_tap_means_the_whole_person_round_it(self):
         from app.services import click_select
         picture = np.full((400, 800, 3), 90, np.uint8)

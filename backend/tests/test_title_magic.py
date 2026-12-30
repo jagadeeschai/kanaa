@@ -51,6 +51,15 @@ class ThePlan(unittest.TestCase):
                 self.assertGreater(np.ptp(when), .3)
                 self.assertEqual(len(table['set']), 20)
 
+    def test_lightning_turns_to_the_titles_own_colour(self):
+        self.assertEqual(title_magic.kind_of('lightning'), 1)
+        self.assertEqual(title_magic.kind_of('lightning', '#fff7e8'), 1, 'a pale title keeps the blue')
+        self.assertEqual(title_magic.kind_of('roses', '#ff2d1f'), 3)
+        self.assertAlmostEqual(title_magic.kind_of('lightning', '#ff0000'), 1.01)
+        for colour in ('#ff2d1f', '#22cc55', '#ff00aa'):
+            self.assertTrue(1.005 < title_magic.kind_of('lightning', colour) < 1.5)
+        self.assertAlmostEqual(title_magic.writing(title('lightning', color='#ff0000'), FMT)['enter']['set'][8], 1.01)
+
     def test_gold_fills_each_letter_from_the_bottom(self):
         table = title_magic.writing(title(text='வா'), FMT)['enter']
         when, inside = table['field'][..., 3], table['field'][..., 0] > 0

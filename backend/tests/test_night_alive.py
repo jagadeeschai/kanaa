@@ -54,6 +54,16 @@ def studied(folder: str, **how) -> dict:
 
 
 class Finds(unittest.TestCase):
+    def test_a_dark_wall_gets_no_stars(self):
+        said = lambda **labels: type('Done', (), {'stdout': json.dumps({'labels': list(labels.items())})})()
+        for labels, inside in (({'structure': .49}, True), ({'structure': .49, 'night_sky': .1}, False), ({'structure': .1}, False), ({}, False)):
+            with patch('app.services.cutout_service.helper', return_value='finder'), patch.object(alive.subprocess, 'run', return_value=said(**labels)):
+                self.assertEqual(alive.indoors(np.zeros((9, 9, 3), np.uint8)), inside)
+        with tempfile.TemporaryDirectory() as folder, patch.object(alive, 'indoors', return_value=True):
+            facts = studied(folder)
+        self.assertFalse(facts['stars'])
+        self.assertTrue(facts['lights'], 'its lamp still burns')
+
     def test_the_stars_the_moon_and_the_flame(self):
         with tempfile.TemporaryDirectory() as folder:
             facts = studied(folder)

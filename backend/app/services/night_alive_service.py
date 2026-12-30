@@ -8,18 +8,25 @@ draws it (`alive`), each light in the layer it stands in, so it moves with the c
 from __future__ import annotations
 
 import json
+import logging
 import math
 import struct
+import subprocess
+import tempfile
 from pathlib import Path
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 VERSION = 2
 MOST = 40  # Lights a picture can have.
 FLAME, FIRE = 4, 5  # A flame sways on its wick; a fire rolls upwards.
 SIDE = 1600  # The long side it is studied at.
 NIGHT = 0.30  # A sky lighter than this (0..1, in the middle of it) has no stars.
-STUDY = 3  # Of what is kept about a picture; VERSION is in the made videos' names.
+STUDY = 4  # Of what is kept about a picture; VERSION is in the made videos' names.
+LABELS = Path(__file__).resolve().parents[2] / 'native' / 'scene_labels.swift'
+WALLS = .3  # How sure Vision must be of walls.
 LEAST = .0008  # Of the picture that must be warm light for it to play: a single small lamp is enough.
 COOL = 12  # A grey or blue sky (its red over its blue, 0..255) lets fire play in a dark picture; before a sunset what is bright is no fire.
 NOTHING = 'There is no night sky, moon or flame in this picture to bring alive.'
@@ -140,8 +147,24 @@ def on_water(light: np.ndarray, moon: list[float], horizon: float) -> bool:
     return bool(land.size) and float(land[:, across < .04].mean()) > 1.5 * float(land[:, (across > .11) & (across < .24)].mean())
 
 
+def indoors(rgb: np.ndarray) -> bool:
+    """Whether Apple's Vision sees walls and no sky: a dark wall far off is as far as a night sky, and got stars."""
+    import cv2
+    from app.services.cutout_service import helper
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            shot = Path(folder) / 'picture.png'
+            cv2.imwrite(str(shot), rgb[..., ::-1])
+            answer = subprocess.run([str(helper(LABELS)), str(shot)], capture_output=True, text=True, timeout=60, check=True).stdout
+        seen = {name: sure for name, sure in json.loads(answer)['labels']}
+    except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+        logger.warning('Could not ask what the picture shows: %s', exc)
+        return False
+    return seen.get('structure', 0) >= WALLS and not {'sky', 'night_sky', 'blue_sky', 'outdoor'} & seen.keys()
+
+
 def study(folder: Path) -> dict:
-    """What there is to bring alive, beside the picture's layers: `alive-3.json`, and its sky and clouds in a picture."""
+    """What there is to bring alive, beside the picture's layers: `alive-4.json`, and its sky and clouds in a picture."""
     import cv2
     from app.services.day_night_service import clouds_of, sky_of
     from app.services.living_picture_service import nearness
@@ -156,6 +179,8 @@ def study(folder: Path) -> dict:
         whole = whole * (1 - cover[..., None]) + layers[name][..., :3] * cover[..., None]
     height, width = back.shape[:2]
     sky = sky_of(back, nearness(np.ascontiguousarray(back[..., ::-1])))
+    if sky.any() and indoors(cv2.resize(whole.astype(np.uint8), None, fx=min(1, SIDE / max(width, height)), fy=min(1, SIDE / max(width, height)), interpolation=cv2.INTER_AREA)[..., ::-1]):
+        sky = np.zeros_like(sky)
     clouds = clouds_of(back, sky)
     size = (round(width * SIDE / max(width, height)), round(height * SIDE / max(width, height)))
     small = cv2.resize(whole.astype(np.uint8), size, interpolation=cv2.INTER_AREA)[..., ::-1].copy()

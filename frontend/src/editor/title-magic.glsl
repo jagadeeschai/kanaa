@@ -293,6 +293,12 @@ float charged(All all) {
   return smoothstep(0.0, 0.1, all.t) * mix(0.55, rest + 1.25 * exp(-max(0.0, since) / 0.5), smoothstep(-0.05, 0.02, since));
 }
 
+/** Lightning in the title's own colour (title_magic.kind_of): the colour, and how far a letter struck `age` ago has turned to it. */
+vec3 hued(All all) { return clamp(abs(fract(vec3((all.kind - 1.01) / 0.48) + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, vec3(0.0), vec3(1.0)); }
+float turning(All all, float age) { return step(1.005, all.kind) * step(all.kind, 1.5) * (all.leaving > 0.5 ? 1.0 : smoothstep(0.12, 0.85, age)); }
+/** One of lightning's own blues, turned to the title's colour by `much`. */
+vec3 charge(All all, vec3 cool, float much) { return mix(cool, (hued(all) + 0.10) * most(cool), much); }
+
 /** The letters at a point: the title's own picture turned to what it is made of. `own` is solid; `hot` is light it gives off. */
 void lettered(All all, vec2 p, vec4 words, vec4 f, OUT(vec4) own, OUT(vec3) hot) {
   float ink = smoothstep(-0.55 * all.px, 0.55 * all.px, f.x), age = all.t - f.w;
@@ -313,10 +319,12 @@ void lettered(All all, vec2 p, vec4 words, vec4 f, OUT(vec4) own, OUT(vec3) hot)
     float cover = all.leaving > 0.5 ? 1.0 - smoothstep(0.0, 0.10 * all.end, age) : smoothstep(0.0, 0.025, age), heat = exp(-max(0.0, age) / (all.leaving > 0.5 ? 0.06 : 0.42)) * step(0.0, age);
     float into = clamp(f.x / all.nib, 0.0, 1.0), still = all.leaving > 0.5 && all.dressed < 0.5 ? smoothstep(0.0, 0.2 * all.end, all.t) : 1.0;
     float edge = exp(-into * into / 0.10), pulse = 0.85 + 0.15 * sin(all.t * 2.1) + 0.25 * (dice(vec2(floor(all.t * 24.0), 9.0)) - 0.5) * charged(all);
-    vec3 c = mix(plain, vec3(0.92, 0.97, 1.0), max(heat, 0.18 * still) * step(0.12, most(plain)));
-    c = mix(c, vec3(0.42, 0.62, 1.0), 0.75 * edge * still * step(0.12, most(plain)) * (1.0 - heat));
+    float much = turning(all, age);
+    pulse *= 1.0 + much * 0.35 * sin(all.t * 4.4);  // Turned, they glow and dim like embers.
+    vec3 c = mix(plain, vec3(0.92, 0.97, 1.0), max(heat, 0.18 * still * (1.0 - much)) * step(0.12, most(plain)));
+    c = mix(c, mix(vec3(0.42, 0.62, 1.0), min(hued(all) + 0.28, vec3(1.0)), much), 0.75 * edge * still * step(0.12, most(plain)) * (1.0 - heat));
     own = vec4(c * words.a, words.a) * cover;
-    hot = (vec3(0.75, 0.86, 1.0) * 1.5 * heat + vec3(0.16, 0.30, 1.0) * (0.55 + 0.5 * edge) * pulse * still) * ink * cover;
+    hot = (vec3(0.75, 0.86, 1.0) * 1.5 * heat + charge(all, vec3(0.16, 0.30, 1.0), much) * (0.55 + 0.5 * edge) * pulse * still) * ink * cover;
   } else {
     // Under the flowers the words are dark leaves, so the shape of every letter holds.
     vec3 leaf = all.kind > 3.5 ? vec3(0.05, 0.19, 0.08) : all.kind > 2.5 ? vec3(0.07, 0.15, 0.05) : vec3(0.10, 0.20, 0.03);
@@ -333,7 +341,7 @@ vec4 lit(All all, vec2 p, TEX words, TEX field, TEX air) {
   lettered(all, p, WORDS(words, SPOT(p / all.frame)), f, own, hot);
   vec3 c = hot * (1.0 - bits.a);
   if (all.kind < 0.5) c += max(bits.rgb - 0.55, vec3(0.0)) * 1.1;
-  else c += bits.rgb + vec3(0.45, 0.62, 1.0) * 1.3 * crackling(all, p, -f.x) * charged(all);
+  else c += bits.rgb + charge(all, vec3(0.45, 0.62, 1.0), turning(all, all.t - f.w)) * 1.3 * crackling(all, p, -f.x) * charged(all);
   return vec4(c, 1.0);
 }
 /** Softened along `step` (in 0..1 of the picture), out to about three of them each way. */
@@ -355,7 +363,8 @@ vec4 finished(All all, vec2 p, TEX words, TEX field, TEX air, TEX near, TEX wide
     vec3 soft = SEE(near, uv).rgb, far = SEE(wide, uv).rgb;
     if (all.kind < 0.5) light += soft * vec3(0.62, 0.42, 0.26) + far * vec3(0.85, 0.42, 0.16);
     else {
-      light += vec3(0.80, 0.90, 1.0) * 1.5 * crackling(all, p, -f.x) * charged(all) + soft * vec3(0.55, 0.62, 0.85) + far * vec3(0.55, 0.60, 1.10);
+      float much = turning(all, all.t - f.w);
+      light += mix(vec3(0.80, 0.90, 1.0), min(hued(all) + 0.35, vec3(1.0)), much) * 1.5 * crackling(all, p, -f.x) * charged(all) + soft * mix(vec3(0.55, 0.62, 0.85), vec3(0.85), much) + far * mix(vec3(0.55, 0.60, 1.10), vec3(1.05), much);
       // The great stroke lights the air of the whole frame for a moment, most where it falls. One soft pulse, not a flicker.
       float since = all.t - all.strike.x, flash = since < 0.0 ? 0.0 : exp(-since / 0.16) * smoothstep(0.0, 0.02, since);
       vec2 o = (p - all.strike.yz) / all.frame.y;

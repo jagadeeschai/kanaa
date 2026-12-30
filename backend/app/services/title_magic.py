@@ -12,6 +12,7 @@ There is no CPU version: without a GPU the title only appears.
 from __future__ import annotations
 
 import base64
+import colorsys
 import math
 from pathlib import Path
 
@@ -313,7 +314,17 @@ def _flowers(kind: str, letters, box, nib, tall, unit, shape, seconds, leaving, 
     return bits, lands[near], {'strikes': [0, 0, 0, 0]}
 
 
-def _table(kind: str, ink: np.ndarray, seconds: float, length: float, leaving: bool, dressed: bool, opened: bool, sung: dict) -> dict | None:
+def kind_of(preset: str, colour: str = '#ffffff') -> float:
+    """The number the shader knows a kind by. Lightning in a title with a clear colour of its own strikes white and blue
+    and then turns to that colour, so its number carries the hue: 1.01 to 1.49. White and pale titles keep the blue."""
+    number = float(KINDS[preset])
+    if preset != 'lightning' or len(colour) < 7:
+        return number
+    hue, saturation, value = colorsys.rgb_to_hsv(*(int(colour[k:k + 2], 16) / 255 for k in (1, 3, 5)))
+    return number if saturation < .45 or value < .35 else number + .01 + .48 * hue
+
+
+def _table(kind: str, ink: np.ndarray, seconds: float, length: float, leaving: bool, dressed: bool, opened: bool, sung: dict, colour: str = '#ffffff') -> dict | None:
     from app.services.light_writing import _letters, path_of, tall_of
     letters = _letters(ink > 100)
     if not letters:
@@ -328,7 +339,7 @@ def _table(kind: str, ink: np.ndarray, seconds: float, length: float, leaving: b
     left, top, right, bottom = box
     return {'bits': np.array(bits, np.float32).reshape(-1, ROW), 'field': _field(ink, box, nib, when),
             'set': [float(ink.shape[1]), float(ink.shape[0]), 0.0, float(length), float(tall), nib, unit, float(seconds),
-                    float(KINDS[kind]), float(leaving), float(dressed), float(opened), float(left), float(top), float(right - left), float(bottom - top),
+                    kind_of(kind, colour), float(leaving), float(dressed), float(opened), float(left), float(top), float(right - left), float(bottom - top),
                     *map(float, more['strikes'])]}
 
 
@@ -360,10 +371,10 @@ def writing(item, fmt) -> dict:
                 found = found[found > 0]
                 return numbers[int(np.bincount(found).argmax()) - 1] if len(found) else 0
             sung = {'words': [min(max(0.0, at), item.length) for at in item.karaoke.words], 'length': item.length, 'word_of': word_of}
-        made['enter'] = _table(item.enter.preset, ink, item.enter.duration, item.length, False, True, opened, sung)
+        made['enter'] = _table(item.enter.preset, ink, item.enter.duration, item.length, False, True, opened, sung, item.color)
     if item.exit and item.exit.preset in KINDS:
         dressed = bool(item.enter and item.enter.preset == item.exit.preset)
-        made['exit'] = _table(item.exit.preset, ink, item.exit.duration, item.exit.duration, True, dressed, opened, {})
+        made['exit'] = _table(item.exit.preset, ink, item.exit.duration, item.exit.duration, True, dressed, opened, {}, item.color)
     return {way: table for way, table in made.items() if table}
 
 

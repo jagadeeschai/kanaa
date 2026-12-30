@@ -36,7 +36,7 @@ NEARER = (1, .45, .22)  # Shares of the picture looked at round a place, until s
 JOINT_FINDER = Path(__file__).resolve().parents[2] / 'native' / 'body_joints.swift'
 RENDERER = Path(__file__).resolve().parents[2] / 'native' / 'living_render.swift'
 VERSION = 2  # Of the finished videos.
-LAYERS = 6  # Of the saved layers.
+LAYERS = 7  # Of the saved layers.
 SIDES = (2560, 2560)  # The video's long side, least and most: a close shot shows half of it, so 1920 looked soft.
 DEPTH_SIDE = 770  # The depth model's long side here: finer than the glide's 518, so outlines sit closer.
 LOOKS = (960, 1280)  # The sizes a picture is looked at in for whole figures.
@@ -51,6 +51,8 @@ CROWD = 4  # So many faces left in the scene make it a crowd: its depth changes 
 SCRAP = 0.008  # Beside people left in the scene, a thing must be this much of the picture to move by itself: a fist or half a drum is theirs.
 WHOLE = 0.93  # A face this much in one layer is whole there; one less than 1 minus this in it is not in it at all.
 ARM = 0.012  # A joint is cut out when the cut comes within this share of the picture's long side of it.
+LARGE = 0.35  # Somebody left in the scene who is this much of its height is held at one distance, with what they hold.
+THEIRS = 0.12  # A piece with this much of itself round such a person is a scrap of theirs.
 MOST_CHOSEN = 8  # People who can be chosen to turn to dust, or for the light.
 FAR = 0.18  # The farthest scene still moves this share of the nearest thing's move.
 FPS = (24, 25, 30, 50, 60)
@@ -298,6 +300,59 @@ def chosen(rgb: np.ndarray, who: Who) -> np.ndarray:
             body = cv2.dilate((mask > 0.5).astype(np.uint8), disc(0.02 * size)) > 0
             cover[y0:y1, x0:x1] = np.maximum(cover[y0:y1, x0:x1], np.where(body, np.maximum(cv2.GaussianBlur(mask, (0, 0), 1.2), seen), 0))
     return cover
+
+
+def left_whole(rgb: np.ndarray, cover: np.ndarray, bodies: list[dict[str, list[tuple[float, float]]]]) -> list[tuple[tuple[float, float, float, float], list[tuple[float, float]]]]:
+    """The box (pixels) round each large person who stays in the scene, and where their body is in it."""
+    height, width = cover.shape
+    inside = lambda x, y: cover[int(np.clip(y, 0, height - 1)), int(np.clip(x, 0, width - 1))] > 0.5
+    stay = [body for body in bodies if body['body'] and np.mean([inside(x, y) for x, y in body['body']]) < 0.5]
+    if not stay:
+        return []
+    boxes = [(a * width, b * height, c * width, d * height) for a, b, c, d in figures_in(rgb)]
+    found = []
+    for body in stay:
+        points = [point for part in body.values() for point in part]
+        x, y = np.mean(body['body'], axis=0)
+        around_them = [box for box in boxes if box[0] < x < box[2] and box[1] < y < box[3]]
+        xs, ys = zip(*body['body'])
+        trunk = max(max(ys) - min(ys), max(xs) - min(xs))  # Bent over a beam they may not be found whole: as tall as their trunk says, then.
+        guess = (min(xs) - 0.3 * trunk, max(0, min(ys) - trunk), max(xs) + 0.3 * trunk, min(height, max(ys) + 2 * trunk))
+        left, top, right, bottom = min(around_them, key=lambda box: abs((box[0] + box[2]) / 2 - x)) if around_them else guess
+        xs, ys = zip(*points)
+        box = (min(left, *xs), min(top, *ys), max(right, *xs), max(bottom, *ys))
+        if box[3] - box[1] >= LARGE * height:
+            found.append((box, body['body']))
+    return found
+
+
+def steady_bodies(near: np.ndarray, held: list) -> np.ndarray:
+    """Nearness with each large person left in the scene, and what they hold, all at one distance, easing out into what is
+    round them: where the depth steps from an arm to the wall, the arm was drawn twice as the camera moved."""
+    height, width = near.shape
+    ys, xs = np.mgrid[:height, :width].astype(np.float32)
+    total, weight, most = np.zeros_like(near), np.full_like(near, 1e-6), np.zeros_like(near)
+    for (left, top, right, bottom), points in held:
+        tall = bottom - top
+        out = np.hypot(np.maximum(0, np.maximum(left - xs, xs - right)), np.maximum(0, np.maximum(top - ys, ys - bottom)))
+        t = np.clip(1.08 - out / (0.5 * tall), 0, 1)  # A little room round them, then half their height to ease out in.
+        pull = t * t * (3 - 2 * t)
+        value = float(np.median([near[int(np.clip(y, 0, height - 1)), int(np.clip(x, 0, width - 1))] for x, y in points]))
+        total, weight, most = total + pull * value, weight + pull, np.maximum(most, pull)
+    return (near * (1 - most) + total / weight * most).astype(np.float32) if held else near
+
+
+def not_theirs(cover: np.ndarray, held: list) -> np.ndarray:
+    """What was cut out, without scraps of those who stay in the scene: a chain in their hand, a corner of their cloth."""
+    import cv2
+    if not held:
+        return cover
+    count, labels = cv2.connectedComponents((cover > 0.3).astype(np.uint8), connectivity=8)
+    sizes, scraps = np.bincount(labels.ravel(), minlength=count), set()
+    for (left, top, right, bottom), _ in held:
+        here = np.bincount(labels[max(0, int(top)):int(bottom) + 1, max(0, int(left)):int(right) + 1].ravel(), minlength=count)
+        scraps |= {k for k in range(1, count) if here[k] > THEIRS * sizes[k]}
+    return np.where(np.isin(spread(labels, labels > 0), list(scraps)), 0, cover).astype(np.float32) if scraps else cover
 
 
 def steady_heads(near: np.ndarray, faces: list[tuple[float, float, float, float]]) -> np.ndarray:
@@ -570,6 +625,9 @@ def layers(rgb: np.ndarray, on_progress: Callable[[int], None] = lambda _: None,
         people_cover = whole_only(people_edge(seen, whole_people(near, seen > 0.5)), faces)
     whole, arms = with_arms(people_cover, bodies)
     people_cover = people_cover if who else whole
+    # Few enough to look after one by one; a crowd is held by its heads.
+    held = left_whole(rgb, people_cover, bodies) if len(bodies) < CROWD else []
+    people_cover = people_cover if who else not_theirs(people_cover, held)
     left_behind = [face for face in faces if (lambda head, place: (people_cover[place][head] > 0.5).mean() < 0.5)(*share_of(people_cover, face))]
     on_progress(26)
     people_colour, people_cover, people_near, scene = lift(rgb, near, people_cover, True)
@@ -588,11 +646,12 @@ def layers(rgb: np.ndarray, on_progress: Callable[[int], None] = lambda _: None,
         scene_near = np.where(gone, np.clip(again * fit[0] + fit[1], 0, 1), scene_near).astype(np.float32)
     on_progress(44)
     things = without(whole_only(things_of(scene, scene_near), left_behind, any_face=True), arms)
+    things = not_theirs(things, held)
     things_colour, things, things_near, back = lift(scene, scene_near, things, False)
     away = (cv2.dilate((things > 0.02).astype(np.uint8), disc(16 * unit)) == 0) | ((things <= 0.02) & ~steps(scene_near, 16))
     back_near = spread(scene_near, away)
     back_near = np.where(away, back_near, cv2.GaussianBlur(back_near, (0, 0), 40 * unit))
-    back_near = steady_heads(cv2.GaussianBlur(back_near, (0, 0), 5 * unit), left_behind)
+    back_near = steady_bodies(steady_heads(cv2.GaussianBlur(back_near, (0, 0), 5 * unit), left_behind), held)
     people_near = steady_heads(people_near, [face for face in faces if face not in left_behind])
     # What covers words laid in the scene (the lyric screen): only what stands well out of its row, so a line stays readable.
     covers = cv2.GaussianBlur(depth_motion_service.standing(near).astype(np.float32) / 255, (0, 0), 1.5 * unit)
