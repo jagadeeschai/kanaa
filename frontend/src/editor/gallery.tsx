@@ -98,7 +98,7 @@ function GalleryWindow({ clipId, asked, doing, part, note, onMake, onStop, onClo
   // Kept with its photo, wherever that is moved to, and still there when it is taken out and put back.
   const [captions, setCaptions] = useState(() => new Map<number, string>((before?.captions ?? []).map((caption, n) => [before!.photos[n], caption])));
   const [pace, setPace] = useState(() => { if (!was || !before) return 'easy'; const each = eachIn(before.photos.length, before.words, clipLength(was), kindOf(before.style)); return PACES.reduce((best, one) => (Math.abs(one.each - each) < Math.abs(best.each - each) ? one : best)).id; });
-  const [place, setPlace] = useState<GalleryPlace>('here');
+  const [place, setPlace] = useState<GalleryPlace>(asked === 'letters' ? 'end' : 'here');
   const [query, setQuery] = useState(''), [most, setMost] = useState(SHOWN);
   const [adding, setAdding] = useState<string | null>(null), [problem, setProblem] = useState<string | null>(null);
   const [dragged, setDragged] = useState<number | null>(null);
