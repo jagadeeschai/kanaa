@@ -40,6 +40,18 @@ class Fire(unittest.TestCase):
         self.assertGreater(self.frame('spark-burst', 15).max(), 60)
         self.assertEqual(self.frame('spark-burst', 70).max(), 0)
 
+    def test_the_dust_flies_up_on_the_beat_and_settles(self):
+        frames = [np.asarray(f.convert('RGB'), np.float32) for f in fire_effects.dust_frames(self.SIZE, 0, 90)]
+        self.assertGreater(frames[1].max(), 150, 'at once')
+        reach = lambda f: np.flatnonzero(f.max(axis=(1, 2)) > 40).min()
+        self.assertLess(reach(frames[9]), reach(frames[1]) - 25, 'it flies up')
+        self.assertGreater(frames[9].mean(), 2 * frames[45].mean(), 'and thins out')
+        self.assertEqual(frames[80].max(), 0, 'none is left')
+        r, g, b = frames[9].reshape(-1, 3).mean(0)
+        self.assertGreater(r, g); self.assertGreater(g, b)
+        self.assertEqual(np.abs(frames[17] - self.frame('dust-burst', 17)).max(), 0, 'a frame by itself is the same frame')
+        self.assertEqual(effect_service.work_size(3840, 2160, 'dust-burst'), (1920, 1080))
+
 
 if __name__ == '__main__':
     unittest.main()

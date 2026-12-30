@@ -87,14 +87,14 @@ EFFECTS = [
 ]
 from app.services.cinematic_lights import LIGHTS, PAINTERS
 EFFECTS.extend(Effect(id, label, tamil, 'any', about) for id, label, tamil, about in LIGHTS)
-from app.services.fire_effects import FIRE, PAINTERS as FIRE_PAINTERS
+from app.services.fire_effects import FIRE, PAINTERS as FIRE_PAINTERS, SHORT_SIDES, STREAMS
 EFFECTS.extend(Effect(id, label, tamil, 'festival', about) for id, label, tamil, about in FIRE)
 
 BY_ID = {effect.id: effect for effect in EFFECTS}
 
 
-def work_size(width: int, height: int) -> tuple[int, int]:
-    scale = SHORT_SIDE / min(width, height)
+def work_size(width: int, height: int, effect_id: str = '') -> tuple[int, int]:
+    scale = SHORT_SIDES.get(effect_id, SHORT_SIDE) / min(width, height)
     return max(2, round(width * scale / 2) * 2), max(2, round(height * scale / 2) * 2)
 
 
@@ -1380,12 +1380,13 @@ def render_effect(effect_id: str, size: tuple[int, int], target: Path, on_progre
     sound = ['-map', '0:v', '-map', '1:a', '-c:a', 'aac', '-b:a', '128k', '-shortest'] if audio else []
     process = subprocess.Popen([shutil.which('ffmpeg') or 'ffmpeg', '-nostdin', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{size[0]}x{size[1]}', '-r', str(FPS), '-i', '-', *audio,
                                 '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-pix_fmt', 'yuv420p', *sound, '-movflags', '+faststart', str(partial)], stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    drawn = STREAMS[effect_id](size, 0, total) if effect_id in STREAMS else None
     try:
         assert process.stdin is not None
         for n in range(total):
             if should_cancel():
                 raise JobCancelled()
-            frame = paint(n, total, size, rng, **config) if effect_id in {'rain', 'lightning', 'fog', 'snow'} else paint(n, total, size, rng)
+            frame = next(drawn) if drawn else paint(n, total, size, rng, **config) if effect_id in {'rain', 'lightning', 'fog', 'snow'} else paint(n, total, size, rng)
             process.stdin.write(frame.convert('RGB').tobytes())
             on_progress(min(95, (n + 1) * 95 // total))
         process.stdin.close()
@@ -1395,6 +1396,9 @@ def render_effect(effect_id: str, size: tuple[int, int], target: Path, on_progre
         process.kill()
         partial.unlink(missing_ok=True)
         raise
+    finally:
+        if drawn:
+            drawn.close()
     partial.replace(target)
     return target
 

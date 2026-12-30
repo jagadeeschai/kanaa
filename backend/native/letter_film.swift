@@ -43,6 +43,11 @@ static float3 ray(float2 uv, constant Whole &w, constant Cam &c) {
     float p = c.turn.x; r = float3(r.x, r.y * cos(p) + r.z * sin(p), -r.y * sin(p) + r.z * cos(p));
     float y = c.at.w; return float3(r.x * cos(y) + r.z * sin(y), r.y, -r.x * sin(y) + r.z * cos(y));
 }
+static float worn(float2 p) {  // A wall's own unevenness.
+    float2 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f);
+    #define AT(x, y) fract(sin(dot(i + float2(x, y), float2(127.1, 311.7))) * 43758.5453)
+    return mix(mix(AT(0, 0), AT(1, 0), f.x), mix(AT(0, 1), AT(1, 1), f.x), f.y);
+}
 static float3 onWall(float2 at, float2 dx, float2 dy, constant Whole &w, texture2d_array<float> near, texture2d_array<float> all, texture2d<ushort> hung, constant float *held) {
     float side = w.more.z;
     float2 cell = float2(at.x / w.size.z, -at.y), place = floor(cell + 0.5), in_ = cell - place + 0.5;
@@ -70,14 +75,22 @@ kernel void draw(texture2d<float, access::read_write> sum [[texture(0)]], textur
         float away = c.at.z;
         float2 at = c.at.xy + r.xy / r.z * away, ax = c.at.xy + rx.xy / rx.z * away, ay = c.at.xy + ry.xy / ry.z * away;
         float3 scene = onWall(at, ax - at, ay - at, w, near, all, hung, held);
-        if (w.paint.x > 0.0005) {  // Painted on the wall: a soft round light, the scenes seen through it, and on it the picture's own lines.
+        if (w.paint.x > 0.0005) {  // Painted on the wall long ago: firelight on it, the scenes and the joins between them showing through the paint.
             float2 o = float2(at.x - w.over.x, w.over.y - at.y) / (2.0 * w.over.zw) + 0.5;
             float4 ink = over.sample(clear, o, gradient2d(float2((ax - at).x, -(ax - at).y) / (2.0 * w.over.zw), float2((ay - at).x, -(ay - at).y) / (2.0 * w.over.zw)));
-            float2 off = float2(at.x - w.over.x, at.y - w.over.y) / (w.over.w * float2(1.02, 0.98));
-            float lit = exp(-1.35 * dot(off, off) * (0.55 + 0.45 * dot(off, off))) * w.paint.x;
-            scene *= mix(1.0, 0.42, w.paint.x);  // The wall steps back for it.
-            scene = mix(scene, sqrt(scene) * mix(0.26, 0.02, lit) + float3(0.27, 0.185, 0.078), lit);
-            scene = scene * (1.0 - ink.a * w.paint.x) + pow(ink.rgb, 2.2) * w.paint.x;
+            float2 off = float2(at.x - w.over.x, at.y - w.over.y) / (w.over.w * float2(1.08, 1.0));
+            float far = dot(off, off), grain = worn(at * 9.0) * 0.45 + worn(at * 34.0) * 0.30 + worn(at * 90.0) * 0.25;
+            // It comes out of embers and goes in them: each place in its own time, glowing as its turn comes.
+            float turn = w.paint.x * 1.3 - grain, there = smoothstep(0.0, 0.16, turn), burning = there * (1.0 - smoothstep(0.03, 0.17, turn));
+            float lit = exp(-1.25 * far * (0.55 + 0.45 * far)) * w.paint.x;
+            scene *= mix(1.0, 0.46, w.paint.x);  // The wall steps back for it.
+            float bright = dot(scene, float3(0.3, 0.55, 0.15)), seen = mix(0.55, 0.20, lit * lit);
+            float3 fire = mix(float3(0.30, 0.125, 0.030), float3(0.42, 0.270, 0.105), lit);
+            float3 wall = sqrt(scene) * seen * float3(1.0, 0.86, 0.66) + fire * (0.80 + 0.40 * sqrt(bright)) * (0.86 + 0.28 * grain);
+            scene = mix(scene, wall, lit);
+            float ends = 1.0 - smoothstep(0.60, 0.90, o.y + (grain - 0.5) * 0.18);  // The shoulders wear away into the scenes.
+            float soaked = ink.a * there * ends * (0.80 + 0.20 * smoothstep(0.25, 0.60, grain));
+            scene = mix(scene, scene * 0.05 + ink.rgb * ink.rgb * 0.8, soaked) + float3(1.9, 0.40, 0.05) * ink.a * ends * burning;
         }
         if (written < 0.0005) { total += float4(scene, 0.0); continue; }
         // The letters stand before the wall, as large as they are read at, whatever is behind them.

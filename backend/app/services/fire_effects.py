@@ -1,5 +1,6 @@
 """Fire overlays (Screen blend, light on black), for songs that need to burn: flames licking up from the bottom of the
-frame, firelight flickering up from a fire just out of shot, and a burst of sparks as a hammer meets an anvil.
+frame, firelight flickering up from a fire just out of shot, a burst of sparks as a hammer meets an anvil, and dust thrown up from a
+struck drum (drawn on the GPU, native/dust_burst.swift).
 
 Like cinematic_lights, every frame depends only on its number and the size: no caches, no randomness between calls,
 so seeking, parallel renders and a remade effect always give the same picture. The flames and the firelight loop
@@ -8,6 +9,9 @@ seamlessly over the effect's 5 s (every wave turns a whole number of times), so 
 from __future__ import annotations
 
 import math
+import subprocess
+from pathlib import Path
+from typing import Iterator
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
@@ -17,6 +21,7 @@ FIRE = [
     ('flames', 'Rising flames', 'எழும் தீப்பிழம்பு', 'Tongues of flame licking up from the bottom of the frame'),
     ('fire-glow', 'Fire glow', 'நெருப்பு ஒளி', 'Warm firelight flickering up from a fire just out of shot'),
     ('spark-burst', 'Spark burst', 'தீப்பொறி வெடிப்பு', 'Sparks bursting out and falling, like a hammer on an anvil; place it on a beat'),
+    ('dust-burst', 'Dust burst', 'தூசிப் பறப்பு', 'Dust thrown up from a struck drum or a stamping foot, lit by a fire; place it on a beat'),
 ]
 LOOP = 5.0  # Seconds: the effects' own length (effect_service.SECONDS); the flames and glow repeat exactly after it.
 FPS = 30
@@ -111,4 +116,30 @@ def spark_burst(n: int, total: int, size: tuple[int, int], rng=None) -> Image.Im
     return Image.fromarray(np.clip(sparks + glow, 0, 255).astype(np.uint8))
 
 
-PAINTERS = {'flames': flames, 'fire-glow': fire_glow, 'spark-burst': spark_burst}
+DUST = Path(__file__).resolve().parents[2] / 'native' / 'dust_burst.swift'
+
+
+def dust_frames(size: tuple[int, int], first: int, count: int) -> Iterator[Image.Image]:
+    """Grains fly up off the skin at the start, slow in the air and sink, over the haze they leave; gone within 2.5 s."""
+    from app.services.cutout_service import helper
+    draw = subprocess.Popen([str(helper(DUST)), *map(str, (*size, FPS, first, count))], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    assert draw.stdout is not None
+    try:
+        for _ in range(count):
+            frame = draw.stdout.read(size[0] * size[1] * 4)
+            if len(frame) < size[0] * size[1] * 4:
+                raise RuntimeError('Could not draw the dust on the GPU.')
+            yield Image.frombuffer('RGB', size, frame, 'raw', 'BGRX', 0, 1)
+    finally:
+        draw.stdout.close()
+        draw.kill()
+        draw.wait()
+
+
+def dust_burst(n: int, total: int, size: tuple[int, int], rng=None) -> Image.Image:
+    return next(dust_frames(size, n, 1))
+
+
+PAINTERS = {'flames': flames, 'fire-glow': fire_glow, 'spark-burst': spark_burst, 'dust-burst': dust_burst}
+STREAMS = {'dust-burst': dust_frames}  # Drawn by a helper: all the frames from one run of it.
+SHORT_SIDES = {'dust-burst': 1080}  # Its grains are finer than soft light, so it is made larger.

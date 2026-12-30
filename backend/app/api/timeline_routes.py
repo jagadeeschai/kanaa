@@ -2015,7 +2015,7 @@ def make_effect(effect_id: str, body: dict):
         options = effect_service.weather_options(effect_id, body.get('options'))
     except (TypeError, ValueError) as exc:
         raise HTTPException(400, 'Choose valid weather effect settings.') from exc
-    size = effect_service.work_size(width, height)
+    size = effect_service.work_size(width, height, effect_id)
     target = effect_service.effect_path(effect_id, size, options)
     known = effect_service.existing_media(target)
     if known:
