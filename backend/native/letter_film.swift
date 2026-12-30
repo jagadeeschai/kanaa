@@ -70,12 +70,12 @@ kernel void draw(texture2d<float, access::read_write> sum [[texture(0)]], textur
         float away = c.at.z;
         float2 at = c.at.xy + r.xy / r.z * away, ax = c.at.xy + rx.xy / rx.z * away, ay = c.at.xy + ry.xy / ry.z * away;
         float3 scene = onWall(at, ax - at, ay - at, w, near, all, hung, held);
-        if (w.paint.x > 0.0005) {  // Painted on the wall: warm light where the picture is, the scenes still seen through it, then its own lines.
+        if (w.paint.x > 0.0005) {  // Painted on the wall: the scenes are seen through it, a little lighter there, then its own lines.
             float2 o = float2(at.x - w.over.x, w.over.y - at.y) / (2.0 * w.over.zw) + 0.5;
             float body = behind.sample(clear, o).r * w.paint.x;
             float4 ink = over.sample(clear, o, gradient2d(float2((ax - at).x, -(ax - at).y) / (2.0 * w.over.zw), float2((ay - at).x, -(ay - at).y) / (2.0 * w.over.zw)));
             scene *= mix(1.0, 0.42, w.paint.x);  // The wall steps back for it.
-            scene = mix(scene, scene * 1.5 + float3(0.34, 0.215, 0.105), body);
+            scene = mix(scene, sqrt(scene) * 0.62 + 0.05, body);  // The scenes themselves, lighter where the face is.
             scene = scene * (1.0 - ink.a * w.paint.x) + pow(ink.rgb, 2.2) * w.paint.x;
         }
         if (written < 0.0005) { total += float4(scene, 0.0); continue; }
