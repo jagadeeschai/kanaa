@@ -19,6 +19,9 @@ MOST = 40  # Lights a picture can have.
 FLAME, FIRE = 4, 5  # A flame sways on its wick; a fire rolls upwards.
 SIDE = 1600  # The long side it is studied at.
 NIGHT = 0.30  # A sky lighter than this (0..1, in the middle of it) has no stars.
+STUDY = 3  # Of what is kept about a picture; VERSION is in the made videos' names.
+LEAST = .0008  # Of the picture that must be warm light for it to play: a single small lamp is enough.
+COOL = 12  # A grey or blue sky (its red over its blue, 0..255) lets fire play in a dark picture; before a sunset what is bright is no fire.
 NOTHING = 'There is no night sky, moon or flame in this picture to bring alive.'
 
 
@@ -138,11 +141,11 @@ def on_water(light: np.ndarray, moon: list[float], horizon: float) -> bool:
 
 
 def study(folder: Path) -> dict:
-    """What there is to bring alive, beside the picture's layers: `alive-2.json`, and its sky and clouds in a picture."""
+    """What there is to bring alive, beside the picture's layers: `alive-3.json`, and its sky and clouds in a picture."""
     import cv2
     from app.services.day_night_service import clouds_of, sky_of
     from app.services.living_picture_service import nearness
-    kept = folder / f'alive-{VERSION}.json'
+    kept = folder / f'alive-{STUDY}.json'
     if kept.is_file():
         return json.loads(kept.read_text())
     layers = {name: cv2.imread(str(folder / f'{name}.png'), cv2.IMREAD_UNCHANGED) for name in ('back', 'middle', 'front')}
@@ -160,7 +163,8 @@ def study(folder: Path) -> dict:
     light = small.astype(np.float32) @ np.array([.2126, .7152, .0722], np.float32) / 255
     stars = open_.mean() > .08 and float(np.median(light[open_ > .5])) < NIGHT
     moon = moon_in(small, open_)
-    dark = float(np.median(light)) < .35 and (open_.mean() < .03 or float(np.median(light[open_ > .5])) < NIGHT)  # By daylight or before a sunset what is warm and bright is no fire.
+    cool = open_.mean() >= .03 and float(np.median(small[open_ > .5][:, 0].astype(int) - small[open_ > .5][:, 2])) < COOL
+    dark = float(np.median(light)) < .35 and (open_.mean() < .03 or cool or float(np.median(light[open_ > .5])) < NIGHT)  # By daylight or before a sunset what is warm and bright is no fire.
     close = np.ascontiguousarray(whole.astype(np.uint8)[..., ::-1])
     lights = [lamp for lamp in flames_in(small, moon) if lamp[4] == FIRE or burns(close, lamp)] if dark else []
     for lamp in lights:  # Which layer it stands in: 0 the scene, 1 what stands in it, 2 the people.
@@ -173,7 +177,7 @@ def study(folder: Path) -> dict:
              'water': bool(moon and rows.size and on_water(light, moon, float(rows.max() / height))),
              'lights': [[round(float(value), 5) for value in lamp] for lamp in lights]}
     wide = cv2.GaussianBlur(sky.astype(np.float32), (0, 0), .018 * max(width, height)).clip(0, 1)  # Where moonlight spreads: no edge of the sky may show in it.
-    cv2.imwrite(str(folder / f'alive-{VERSION}.png'), np.dstack([(wide * 255 + .5).astype(np.uint8), (clouds * 255 + .5).astype(np.uint8), (sky * 255 + .5).astype(np.uint8)]), [cv2.IMWRITE_PNG_COMPRESSION, 2])
+    cv2.imwrite(str(folder / f'alive-{STUDY}.png'), np.dstack([(wide * 255 + .5).astype(np.uint8), (clouds * 255 + .5).astype(np.uint8), (sky * 255 + .5).astype(np.uint8)]), [cv2.IMWRITE_PNG_COMPRESSION, 2])
     kept.write_text(json.dumps(facts))
     return facts
 
@@ -184,7 +188,7 @@ def write(folder: Path, into: Path) -> None:
     import cv2
     from app.services.day_night_service import HEAD, LAMP
     facts = study(folder)
-    cv2.cvtColor(cv2.imread(str(folder / f'alive-{VERSION}.png')), cv2.COLOR_BGR2RGBA).tofile(into / 'night.rgba')
+    cv2.cvtColor(cv2.imread(str(folder / f'alive-{STUDY}.png')), cv2.COLOR_BGR2RGBA).tofile(into / 'night.rgba')
     luck = np.random.default_rng(len(facts['lights']) + 7)
     lamps = b''.join(struct.pack(LAMP, x, y, tall, size, layer, kind, float(luck.random()), power) for x, y, size, tall, kind, power, layer in facts['lights'])
     (into / 'night.f32').write_bytes(struct.pack(HEAD, 1, 1, 1, facts['horizon'], *(facts['moon'] or [0, 0, 0]), len(facts['lights']), float(facts['stars']), facts['moon_in'], float(facts['warm'] > 0), float(facts['water']), *[0.0] * 4) + lamps)
@@ -192,5 +196,5 @@ def write(folder: Path, into: Path) -> None:
 
 def check(folder: Path) -> None:
     facts = study(folder)
-    if not (facts['stars'] or facts['moon'] or facts['lights'] or facts['warm'] > .004):
+    if not (facts['stars'] or facts['moon'] or facts['lights'] or facts['warm'] > LEAST):
         raise ValueError(NOTHING)

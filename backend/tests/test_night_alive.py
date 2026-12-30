@@ -17,13 +17,13 @@ MOON, FLAME = (700, 110, 34), (240, 420)
 FACTS = {'width': WIDTH, 'height': HEIGHT, 'pivot': 0.6, 'centre': [0.5, 0.5], 'light': [1.0, 0.9, 0.7], 'rough': False}
 
 
-def scene(folder: Path, bright: float = 1.0, moon: bool = True, flame: bool = True, bulb: bool = False) -> np.ndarray:
+def scene(folder: Path, bright: float = 1.0, moon: bool = True, flame: bool = True, bulb: bool = False, sky: tuple = (70, 38, 20)) -> np.ndarray:
     """A night sky with a moon over dark ground, an oil lamp burning on it. Gives the nearness of the scene."""
     import cv2
     near = np.zeros((HEIGHT, WIDTH), np.float32)
     near[330:] = np.linspace(.03, 1, HEIGHT - 330)[:, None]
     back = np.zeros((HEIGHT, WIDTH, 3), np.uint8)
-    back[:] = (70, 38, 20)
+    back[:330] = sky
     back[330:] = (26, 24, 22)
     if moon:
         cv2.circle(back, MOON[:2], MOON[2], (215, 235, 245), -1, cv2.LINE_AA)
@@ -84,6 +84,16 @@ class Finds(unittest.TestCase):
             self.assertFalse(facts['stars'] or facts['moon'] or facts['lights'])
             with self.assertRaisesRegex(ValueError, 'night sky'):
                 alive.check(Path(folder))
+
+    def test_a_lamp_burns_under_a_grey_sky_but_not_before_a_sunset(self):
+        with tempfile.TemporaryDirectory() as folder:
+            facts = studied(folder, moon=False, sky=(86, 83, 81))
+            self.assertFalse(facts['stars'])
+            self.assertEqual(len(facts['lights']), 1)
+            alive.check(Path(folder))
+        with tempfile.TemporaryDirectory() as folder:
+            facts = studied(folder, moon=False, sky=(30, 78, 150))
+            self.assertEqual((facts['lights'], facts['warm']), ([], 0.0))
 
     def test_its_video_has_a_name_of_its_own(self):
         with tempfile.TemporaryDirectory() as folder:
