@@ -914,6 +914,16 @@ One switch (`layout.simple`; Settings → Easy / All tools) shows the same proje
 - **While playing**, the controls dim after 1.5 s without the pointer moving.
 - **Next:** 2. Words, 3. Pictures, 4. Feel, Song and Finish & send. Until those exist the doors open the ordinary panels.
 
+### People stay whole when a photo is cut into layers (`living-9`)
+
+In வாழ்வு a farmer's leg and a cart's wheels stayed behind when the camera flew on. The causes, and what changed:
+- **Good cut-outs were thrown away.** A head narrower than the oval it is measured with looked like a torn face, so the two large people stayed in the scene and only small ones were cut out. The missing part now counts only when it is as near as the rest (`whole_only`).
+- **What people hold or sit on comes with them whole** (`kept_with`, `whole_thing`).
+- **Legs count like arms** (`with_arms`). An ankle below the whole cut-out is taken for a reflection.
+- **Small people far behind the large ones stay in the scene** (`without_the_far`), and so do small things standing alone (`without_scraps`).
+- **Tried on** 54 pictures from finished videos for who is cut out, on six for the finished layers, and on two flights before and after.
+- **Limits.** A thing that runs out of the picture is not completed (a car somebody lies on), a chair leg can stay behind, and a fire touching a drum goes with the drum. Videos made before keep their look until they are made again.
+
 ## Living characters
 
 The people or drawn characters of a photo move by themselves (How they move, in a picture's Motion settings and in the easy editor): **Gently**, **To the beat** or **Pull together**. Made for the owner's animated lyric videos, whose pictures are 3D cartoon characters; approved from a 15 s test before it was built.

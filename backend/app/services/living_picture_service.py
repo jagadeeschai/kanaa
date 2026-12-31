@@ -36,7 +36,7 @@ NEARER = (1, .45, .22)  # Shares of the picture looked at round a place, until s
 JOINT_FINDER = Path(__file__).resolve().parents[2] / 'native' / 'body_joints.swift'
 RENDERER = Path(__file__).resolve().parents[2] / 'native' / 'living_render.swift'
 VERSION = 2  # Of the finished videos.
-LAYERS = 8  # Of the saved layers.
+LAYERS = 9  # Of the saved layers.
 SIDES = (2560, 2560)  # The video's long side, least and most: a close shot shows half of it, so 1920 looked soft.
 DEPTH_SIDE = 770  # The depth model's long side here: finer than the glide's 518, so outlines sit closer.
 LOOKS = (960, 1280)  # The sizes a picture is looked at in for whole figures.
@@ -50,6 +50,10 @@ SMALLEST_FACE = 0.018  # Faces smaller than this share of the picture's height a
 CROWD = 4  # So many faces left in the scene make it a crowd: its depth changes slowly all over.
 SCRAP = 0.008  # Beside people left in the scene, a thing must be this much of the picture to move by itself: a fist or half a drum is theirs.
 WHOLE = 0.93  # A face this much in one layer is whole there; one less than 1 minus this in it is not in it at all.
+SAME_FAR = 0.05  # Nearness this close is the same person.
+SMALLER = 0.45  # Somebody less tall than this share of the tallest who is cut out, and farther off, stays in the scene.
+THING = (0.0004, 0.10)  # How much of the picture something they hold or sit on can be.
+TOUCH = 25  # And how long (at 1920) it must touch them.
 ARM = 0.012  # A joint is cut out when the cut comes within this share of the picture's long side of it.
 LARGE = 0.35  # Somebody left in the scene who is this much of its height is held at one distance, with what they hold.
 THEIRS = 0.12  # A piece with this much of itself round such a person is a scrap of theirs.
@@ -151,7 +155,7 @@ def faces_in(rgb: np.ndarray) -> list[tuple[float, float, float, float]]:
 
 
 def joints_in(rgb: np.ndarray) -> list[dict[str, list[tuple[float, float]]]]:
-    """Where each person's body, left arm and right arm are (pixels), with Apple's Vision. Empty where it is not here."""
+    """Where each person's body, left arm, right arm, knees and ankles are (pixels), with Apple's Vision. Empty where it is not here."""
     import cv2
     height, width = rgb.shape[:2]
     try:
@@ -163,7 +167,7 @@ def joints_in(rgb: np.ndarray) -> list[dict[str, list[tuple[float, float]]]]:
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
         logger.warning('Could not look for arms: %s', exc)
         return []
-    return [{part: [(x * width, y * height) for name, x, y, _ in person if name == part] for part in ('body', 'left', 'right')} for person in found]
+    return [{part: [(x * width, y * height) for name, x, y, _ in person if name == part] for part in ('body', 'left', 'right', 'knee', 'ankle')} for person in found]
 
 
 def head_far(face: tuple[float, float, float, float], xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
@@ -182,10 +186,11 @@ def share_of(cover: np.ndarray, face: tuple[float, float, float, float]) -> tupl
     return head_far(face, xs.astype(np.float32), ys.astype(np.float32)) < 1, place
 
 
-def whole_only(cover: np.ndarray, faces: list[tuple[float, float, float, float]], any_face: bool = False) -> np.ndarray:
+def whole_only(cover: np.ndarray, faces: list[tuple[float, float, float, float]], any_face: bool = False, near: np.ndarray | None = None) -> np.ndarray:
     """What was cut out, without the pieces that hold part of somebody's face (`any_face`: or a face at all). In a crowd
     the cut goes through people, and a face half in one layer and half in the next comes apart as the camera moves:
-    those people stay together in the scene behind."""
+    those people stay together in the scene behind. `near`: nearness, which tells the rest of a face from the sky beside
+    a narrow one, or good cut-outs were thrown away with it."""
     import cv2
     if not faces:
         return cover
@@ -195,7 +200,11 @@ def whole_only(cover: np.ndarray, faces: list[tuple[float, float, float, float]]
         head, place = share_of(cover, face)
         inside, whose = cover[place] > 0.5, labels[place]
         share = float(inside[head].mean()) if head.any() else 0.0
-        if share > 1 - WHOLE and (any_face or share < WHOLE):
+        torn_here = share < WHOLE
+        if torn_here and share > 0.5 and near is not None:
+            here = near[place]
+            torn_here = float((np.abs(here[head & ~inside] - np.median(here[head & inside])) < SAME_FAR).sum()) > (1 - WHOLE) * head.sum()
+        if share > 1 - WHOLE and (any_face or torn_here):
             torn |= set(np.unique(whose[head & inside]).tolist())
     torn.discard(0)
     if any_face or torn:
@@ -207,8 +216,8 @@ def whole_only(cover: np.ndarray, faces: list[tuple[float, float, float, float]]
 
 
 def with_arms(cover: np.ndarray, bodies: list[dict[str, list[tuple[float, float]]]]) -> tuple[np.ndarray, list[tuple[float, float]]]:
-    """What was cut out, without anybody whose arm is not: hands that stay on what they hold while the body moves come off
-    at the shoulder. Those people stay whole in the scene. Also where the joints are of everybody who is left in it."""
+    """What was cut out, without anybody whose arm or leg is not: hands that stay on what they hold while the body moves come
+    off at the shoulder. An ankle lower than all that was cut out is no leg left behind but its reflection in wet sand. Those people stay whole in the scene. Also where the joints are of everybody who is left in it."""
     import cv2
     if not bodies:
         return cover, []
@@ -224,12 +233,43 @@ def with_arms(cover: np.ndarray, bodies: list[dict[str, list[tuple[float, float]
         own = set().union(*(pieces(point) for point in body['body'])) if body['body'] else set()
         if own and any(not pieces(point) for arm in ('left', 'right') for point in body[arm] if 0 <= point[0] < width and 0 <= point[1] < height):
             torn |= own
+        elif own:
+            lowest = max(facts[k, cv2.CC_STAT_TOP] + facts[k, cv2.CC_STAT_HEIGHT] for k in own)
+            legs = [*body.get('knee', []), *(point for point in body.get('ankle', []) if point[1] < lowest)]
+            if any(not pieces(point) for point in legs if 0 <= point[0] < width and 0 <= point[1] < height):
+                torn |= own
     if torn:
         torn |= {k for k in range(1, count) if facts[k, cv2.CC_STAT_AREA] < MIN_AREA * cover.size}
         cover = np.where(np.isin(spread(labels, labels > 0), list(torn)), 0, cover).astype(np.float32)
     left = [point for body in bodies for points in body.values() for point in points
             if cover[int(np.clip(point[1], 0, height - 1)), int(np.clip(point[0], 0, width - 1))] <= 0.5]
     return cover, left
+
+
+def without_scraps(cover: np.ndarray) -> np.ndarray:
+    """The things cut out of the scene, without small pieces that stand alone in it: a tuft of grass or the top of a post hung
+    in the air by itself over the next picture when the camera flew on into it. What reaches in from the side stays."""
+    import cv2
+    count, labels, facts, _ = cv2.connectedComponentsWithStats((cover > 0.3).astype(np.uint8), connectivity=8)
+    height, width = cover.shape
+    alone = [k for k in range(1, count) if facts[k, cv2.CC_STAT_AREA] < SCRAP * cover.size and facts[k, 0] > 2 and facts[k, 1] > 2 and facts[k, 0] + facts[k, 2] < width - 2 and facts[k, 1] + facts[k, 3] < height - 2]
+    return np.where(np.isin(spread(labels, labels > 0), alone), 0, cover).astype(np.float32) if alone else cover
+
+
+def without_the_far(cover: np.ndarray, near: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """What was cut out, without the small people far behind the large ones, and where those are. They stay in the scene,
+    which moves them well enough: cut out so small they come without a leg or what they hold, and it stays behind."""
+    import cv2
+    count, labels, facts, _ = cv2.connectedComponentsWithStats((cover > 0.3).astype(np.uint8), connectivity=8)
+    if count < 3:
+        return cover, np.zeros(cover.shape, bool)
+    sure = cover > 0.5
+    far_off = {k: float(np.median(near[(labels == k) & sure])) if ((labels == k) & sure).any() else 0.0 for k in range(1, count)}
+    tallest = max(range(1, count), key=lambda k: facts[k, cv2.CC_STAT_HEIGHT])
+    small = [k for k in range(1, count) if facts[k, cv2.CC_STAT_HEIGHT] < SMALLER * facts[tallest, cv2.CC_STAT_HEIGHT] and far_off[k] < far_off[tallest] - SAME_FAR]
+    if not small:
+        return cover, np.zeros(cover.shape, bool)
+    return np.where(np.isin(spread(labels, labels > 0), small), 0, cover).astype(np.float32), np.isin(labels, small)
 
 
 def without(cover: np.ndarray, points: list[tuple[float, float]]) -> np.ndarray:
@@ -301,6 +341,17 @@ def chosen(rgb: np.ndarray, who: Who) -> np.ndarray:
             body = cv2.dilate((mask > 0.5).astype(np.uint8), disc(0.02 * size)) > 0
             cover[y0:y1, x0:x1] = np.maximum(cover[y0:y1, x0:x1], np.where(body, np.maximum(cv2.GaussianBlur(mask, (0, 0), 1.2), seen), 0))
     return cover
+
+
+def middles(where: np.ndarray) -> list[tuple[float, float]]:
+    """A place (pixels) well inside each piece."""
+    import cv2
+    count, labels = cv2.connectedComponents(where.astype(np.uint8), connectivity=8)
+    found = []
+    for k in range(1, count):
+        y, x = np.unravel_index(int(cv2.distanceTransform((labels == k).astype(np.uint8), cv2.DIST_L2, 5).argmax()), where.shape)
+        found.append((float(x), float(y)))
+    return found
 
 
 def left_whole(rgb: np.ndarray, cover: np.ndarray, bodies: list[dict[str, list[tuple[float, float]]]]) -> list[tuple[tuple[float, float, float, float], list[tuple[float, float]]]]:
@@ -401,14 +452,16 @@ def people(rgb: np.ndarray) -> np.ndarray:
     return seen
 
 
-def missed(rgb: np.ndarray, cover: np.ndarray, scene: np.ndarray) -> bool:
+def missed(rgb: np.ndarray, cover: np.ndarray, scene: np.ndarray, left: np.ndarray | None = None) -> bool:
     """Whether someone in the picture was not cut out, or part of someone is still in the scene behind: either would smear
-    as the camera moves. `cover` is who was cut out, `scene` the picture without them."""
+    as the camera moves. `cover` is who was cut out, `scene` the picture without them, `left` who was meant to
+    stay in it."""
     height, width = cover.shape
-    inside = lambda box: cover[int(box[1] * height):int(np.ceil(box[3] * height)), int(box[0] * width):int(np.ceil(box[2] * width))]
-    if any((inside(box) > 0.5).mean() < 0.08 for box in figures_in(rgb)):
+    known = cover if left is None else np.maximum(cover, left)
+    part = lambda values, box: values[int(box[1] * height):int(np.ceil(box[3] * height)), int(box[0] * width):int(np.ceil(box[2] * width))]
+    if any((part(known, box) > 0.5).mean() < 0.08 for box in figures_in(rgb)):
         return True
-    return any((inside(box) > 0.5).mean() > 0.2 for box in figures_in(scene))
+    return any((part(cover, box) > 0.5).mean() > 0.2 for box in figures_in(scene))
 
 
 def edged(rgb: np.ndarray, mask: np.ndarray) -> np.ndarray:
@@ -537,6 +590,69 @@ def cut_straight(rgb: np.ndarray, near: np.ndarray, cover: np.ndarray) -> np.nda
     return np.clip((cv2.GaussianBlur(whole.astype(np.float32), (0, 0), 1.2 * unit) - 0.1) / 0.8, 0, 1)
 
 
+def whole_thing(rgb: np.ndarray, thing: np.ndarray, theirs: np.ndarray) -> np.ndarray | None:
+    """A thing found by how near it is, with what that missed (the foot of a wheel is as near as the road it stands on), as the
+    click-to-choose model sees it. None when that sees something else there: a corner of a car, a few steps of a stair.
+    Without the model on this Mac, the thing as it was found."""
+    import cv2
+    from app.services import click_select
+    if not click_select.available():
+        return thing
+    height, width = thing.shape
+    down, across = np.flatnonzero(thing.any(axis=1)), np.flatnonzero(thing.any(axis=0))
+    left, right, top, bottom = across[0], across[-1] + 1, down[0], down[-1] + 1
+    size = max(right - left, bottom - top)
+    x0, x1, y0, y1 = max(0, int(left - 0.3 * size)), min(width, int(right + 0.3 * size)), max(0, int(top - 0.3 * size)), min(height, int(bottom + 0.3 * size))
+    # Two places well inside it, the second far from the first.
+    inside = cv2.distanceTransform(np.pad(thing[y0:y1, x0:x1].astype(np.uint8), 1), cv2.DIST_L2, 5)[1:-1, 1:-1]
+    ys, xs = np.mgrid[:y1 - y0, :x1 - x0]
+    first = np.unravel_index(int(inside.argmax()), inside.shape)
+    second = np.unravel_index(int((inside * np.hypot(ys - first[0], xs - first[1])).argmax()), inside.shape)
+    clicks = [{'x': (x + 0.5) / (x1 - x0), 'y': (y + 0.5) / (y1 - y0)} for y, x in (first, second)]
+    found = np.zeros_like(thing)
+    with tempfile.TemporaryDirectory() as folder:
+        place = Path(folder) / 'thing.png'
+        cv2.imwrite(str(place), rgb[y0:y1, x0:x1, ::-1], [cv2.IMWRITE_PNG_COMPRESSION, 1])
+        for looked in (clicks[:1], clicks[1:], clicks):
+            mask = cv2.resize(click_select.mask_at(place, looked).astype(np.uint8), (x1 - x0, y1 - y0), interpolation=cv2.INTER_NEAREST) > 0
+            mask &= ~theirs[y0:y1, x0:x1]
+            if (mask & thing[y0:y1, x0:x1]).sum() > 0.6 * mask.sum():  # Not the road under it as well.
+                found[y0:y1, x0:x1] |= mask
+    return (thing | found) if (thing & found).sum() > 0.6 * thing.sum() else None
+
+
+def kept_with(rgb: np.ndarray, near: np.ndarray, cover: np.ndarray) -> np.ndarray:
+    """0..1: the rest of what people hold or sit on, where the cut went through it. Half a cart went with the man on it and
+    its wheels stayed behind; a guitar lost its lower half. It is theirs when it stands out of the scene as they do, touches
+    them along a good length, is as near as they are there, and is a thing by itself: not ground, nor a wall that goes on
+    out of the picture."""
+    import cv2
+    unit = max(rgb.shape[:2]) / 1920
+    theirs, found = (cover > 0.5).astype(np.uint8), np.zeros_like(cover)
+    if not theirs.any():
+        return found
+    height, width = cover.shape
+    things = ((things_of(rgb, near) > 0.5) & (theirs == 0)).astype(np.uint8)
+    count, labels, facts, _ = cv2.connectedComponentsWithStats(cv2.morphologyEx(things, cv2.MORPH_OPEN, disc(2 * unit)), 8)
+    beside = cv2.dilate(theirs, disc(6 * unit)) > 0
+    person = spread(near, cv2.erode(theirs, disc(4 * unit)) > 0)
+    for k in range(1, count):
+        left, top, wide, tall, area = facts[k]
+        if not THING[0] * labels.size < area < THING[1] * labels.size or left <= 2 or left + wide >= width - 2 or top <= 2:
+            continue
+        thing = labels == k
+        touch = thing & beside
+        if touch.sum() < max(TOUCH * unit * 6 * unit, 0.02 * area) or np.median(np.abs(near[touch] - person[touch])) > SAME_FAR:
+            continue
+        seen = whole_thing(rgb, thing, (theirs > 0) & ~thing)
+        if seen is not None:
+            found[seen] = 1
+    if not found.any():
+        return found
+    whole = cv2.morphologyEx(np.maximum(found, theirs).astype(np.uint8), cv2.MORPH_CLOSE, disc(5 * unit)) * cv2.dilate(found.astype(np.uint8), disc(7 * unit))
+    return np.clip((cv2.GaussianBlur(whole.astype(np.float32), (0, 0), 1.2 * unit) - 0.1) / 0.8, 0, 1)
+
+
 def spread(values: np.ndarray, known: np.ndarray) -> np.ndarray:
     """`values` where `known`, and the nearest known value everywhere else."""
     import cv2
@@ -656,12 +772,15 @@ def layers(rgb: np.ndarray, on_progress: Callable[[int], None] = lambda _: None,
     near = nearness(rgb)
     on_progress(18)
     faces, bodies = faces_in(rgb), joints_in(rgb)
+    small = np.zeros(near.shape, bool)
     if who:
         people_cover = chosen(rgb, who)
     else:
         seen = people(rgb)
-        people_cover = whole_only(people_edge(seen, whole_people(near, seen > 0.5)), faces)
+        people_cover = whole_only(people_edge(seen, whole_people(near, seen > 0.5)), faces, near=near)
         people_cover = np.maximum(people_cover, whole_only(cut_straight(rgb, near, people_cover), faces, any_face=True))
+        people_cover, small = without_the_far(people_cover, near)
+        people_cover = np.maximum(people_cover, whole_only(kept_with(rgb, near, people_cover), faces, any_face=True))
     whole, arms = with_arms(people_cover, bodies)
     people_cover = people_cover if who else whole
     # Few enough to look after one by one; a crowd is held by its heads.
@@ -671,7 +790,7 @@ def layers(rgb: np.ndarray, on_progress: Callable[[int], None] = lambda _: None,
     on_progress(26)
     people_colour, people_cover, people_near, scene = lift(rgb, near, people_cover, True)
     if notes is not None:
-        notes['rough'] = not who and missed(rgb, people_cover, scene)
+        notes['rough'] = not who and missed(rgb, people_cover, scene, small.astype(np.float32))
     on_progress(38)
     # What is behind people is as near as what is beside them.
     gone = cv2.dilate((people_cover > 0.02).astype(np.uint8), disc(13 * unit)) > 0
@@ -684,8 +803,10 @@ def layers(rgb: np.ndarray, on_progress: Callable[[int], None] = lambda _: None,
         scene_near = near * (1 - soft) + np.clip(again * fit[0] + fit[1], 0, 1) * soft
         scene_near = np.where(gone, np.clip(again * fit[0] + fit[1], 0, 1), scene_near).astype(np.float32)
     on_progress(44)
-    things = without(whole_only(things_of(scene, scene_near), left_behind, any_face=True), arms)
+    things = without(whole_only(things_of(scene, scene_near), left_behind, any_face=True), arms + middles(small))
     things = not_theirs(things, held)
+    if (people_cover > 0.5).mean() > 0.002:  # Where nobody was found, a small piece can be somebody (`figures`).
+        things = without_scraps(things)
     things_colour, things, things_near, back = lift(scene, scene_near, things, False)
     away = (cv2.dilate((things > 0.02).astype(np.uint8), disc(16 * unit)) == 0) | ((things <= 0.02) & ~steps(scene_near, 16))
     back_near = spread(scene_near, away)

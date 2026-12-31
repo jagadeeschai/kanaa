@@ -233,6 +233,64 @@ class Layers(unittest.TestCase):
         self.assertEqual(living.with_arms(cover, [out_of_it])[0][:, 60:160].max(), 1, 'a hand outside the picture is not missed')
         self.assertIs(living.with_arms(cover, [])[0], cover)
 
+    def test_nobody_is_cut_out_without_a_leg(self):
+        cover = np.zeros((400, 700), np.float32)
+        cover[100:300, 60:160] = cover[300:380, 60:100] = 1  # The right leg stayed in the scene.
+        body = {'body': [(110, 150), (110, 250)], 'left': [], 'right': [], 'knee': [(80, 310), (150, 305)], 'ankle': [(80, 370), (150, 370)]}
+        self.assertEqual(living.with_arms(cover, [body])[0].max(), 0)
+        cover[300:380, 60:160] = 1
+        self.assertEqual(living.with_arms(cover, [body])[0].max(), 1)
+        self.assertEqual(living.with_arms(cover, [{**body, 'ankle': [(80, 395)]}])[0].max(), 1, 'a reflection below their feet is no leg')
+
+    def test_a_narrow_outline_round_a_whole_face_is_not_a_torn_face(self):
+        face = (60, 60, 100, 110)
+        cover, near = np.zeros((180, 320), np.float32), np.full((180, 320), 0.1, np.float32)
+        cover[40:170, 62:98] = 1  # The oval of the head is wider than theirs: beside it is only sky.
+        near[40:170, 62:98] = 0.8
+        self.assertEqual(living.whole_only(cover, [face]).max(), 0)
+        self.assertEqual(living.whole_only(cover, [face], near=near).max(), 1)
+        near[40:170, 40:120] = 0.8  # Now the rest of it is as near as they are: it is theirs.
+        self.assertEqual(living.whole_only(cover, [face], near=near).max(), 0)
+
+    def test_small_people_far_behind_stay_whole_in_the_scene(self):
+        cover, near = np.zeros((400, 700), np.float32), np.full((400, 700), 0.2, np.float32)
+        cover[60:380, 60:200] = cover[100:180, 400:440] = cover[250:330, 600:640] = 1
+        near[60:380, 60:200] = near[250:330, 600:640] = 0.8
+        kept, small = living.without_the_far(cover, near)
+        self.assertEqual((kept[200, 100], kept[140, 420], kept[290, 620]), (1, 0, 1), 'a child as near as the others is not far behind them')
+        self.assertTrue(small[140, 420] and not small[200, 100])
+        [(x, y)] = living.middles(small)
+        self.assertTrue(410 < x < 430 and 110 < y < 170)
+        picture = np.zeros((400, 700, 3), np.uint8)
+        with patch.object(living, 'figures_in', side_effect=[[(400 / 700, .25, 440 / 700, .45)], [], [(400 / 700, .25, 440 / 700, .45)]]):
+            self.assertFalse(living.missed(picture, kept, picture, small.astype(np.float32)), 'left there on purpose')
+            self.assertTrue(living.missed(picture, kept, picture))
+
+    def test_what_somebody_sits_on_goes_with_them_whole(self):
+        rgb, near = np.full((540, 960, 3), 120, np.uint8), np.full((540, 960), 0.3, np.float32)
+        person, cart, wall = np.zeros((540, 960), bool), np.zeros((540, 960), bool), np.zeros((540, 960), bool)
+        person[100:330, 400:500] = cart[300:380, 350:600] = wall[250:400, 0:399] = True
+        cart &= ~wall & ~person
+        near[person | cart] = 0.8
+        things = lambda *_: (cart | person).astype(np.float32)
+        from app.services import click_select
+        with patch.object(living, 'things_of', side_effect=things), patch.object(click_select, 'available', return_value=False):
+            found = living.kept_with(rgb, near, person.astype(np.float32))
+            self.assertGreater((found[cart] > 0.5).mean(), 0.97)
+            near[cart] = 0.6  # A thing behind them,
+            self.assertEqual(living.kept_with(rgb, near, person.astype(np.float32)).max(), 0)
+        near[wall] = 0.8  # and a wall that goes on out of the picture.
+        with patch.object(living, 'things_of', return_value=(wall | person).astype(np.float32)), patch.object(click_select, 'available', return_value=False):
+            self.assertEqual(living.kept_with(rgb, near, person.astype(np.float32)).max(), 0)
+        with patch.object(click_select, 'available', return_value=True), patch.object(click_select, 'mask_at', side_effect=lambda place, clicks: np.ones((50, 50), bool)):
+            self.assertIsNone(living.whole_thing(rgb, cart, person), 'the model sees the whole road there, not a cart')
+
+    def test_a_small_thing_does_not_stand_alone_in_the_air(self):
+        cover = np.zeros((400, 700), np.float32)
+        cover[100:130, 300:330] = cover[200:230, 0:30] = cover[200:330, 400:500] = 1
+        kept = living.without_scraps(cover)
+        self.assertEqual((kept[115, 315], kept[215, 10], kept[260, 450]), (0, 1, 1))
+
     def test_a_thing_that_holds_an_arm_of_somebody_in_the_scene_stays_with_them(self):
         cover = np.zeros((200, 300), np.float32)
         cover[20:80, 20:80] = cover[20:80, 200:280] = 1

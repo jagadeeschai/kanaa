@@ -1,5 +1,5 @@
-// Where people's heads, arms and hips are in a picture, with Apple's Vision: what says whether somebody was cut out with
-// their arms, and what moves when a picture's people move by themselves (people_moves.py). Prints one line of JSON, a list for
+// Where people's heads, arms, hips and legs are in a picture, with Apple's Vision: what says whether somebody was cut out with
+// their arms and legs, and what moves when a picture's people move by themselves (people_moves.py). Prints one line of JSON, a list for
 // each person: [[name, x, y, confidence]...], shares of the picture, origin top-left. With `all`, every joint by its own name
 // and also the faces: {"people": [...], "faces": [{"box": [left, top, right, bottom], "eyes": [[[x, y]...], [[x, y]...]]}]}.
 import Foundation
@@ -31,7 +31,8 @@ if all {
     exit(0)
 }
 let names: [(VNHumanBodyPoseObservation.JointName, String)] = [(.neck, "body"), (.root, "body"), (.leftShoulder, "body"), (.rightShoulder, "body"),
-    (.leftElbow, "left"), (.leftWrist, "left"), (.rightElbow, "right"), (.rightWrist, "right")]
+    (.leftElbow, "left"), (.leftWrist, "left"), (.rightElbow, "right"), (.rightWrist, "right"),
+    (.leftKnee, "knee"), (.rightKnee, "knee"), (.leftAnkle, "ankle"), (.rightAnkle, "ankle")]
 let found: [[[Any]]] = (request.results ?? []).map { person in
     names.compactMap { joint, name in
         guard let point = try? person.recognizedPoint(joint), point.confidence > 0.3 else { return nil }
