@@ -100,13 +100,13 @@ function GalleryWindow({ clipId, asked, doing, part, note, onMake, onStop, onClo
   const [captions, setCaptions] = useState(() => new Map<number, string>((before?.captions ?? []).map((caption, n) => [before!.photos[n], caption])));
   const [pace, setPace] = useState(() => { if (!was || !before) return 'easy'; const each = eachIn(before.photos.length, before.words, clipLength(was), kindOf(before.style)); return PACES.reduce((best, one) => (Math.abs(one.each - each) < Math.abs(best.each - each) ? one : best)).id; });
   const [place, setPlace] = useState<GalleryPlace>(asked === 'letters' ? 'end' : 'here');
-  const [back, setBack] = useState<number | null>(before?.back ?? null), [over, setOver] = useState<number | null>(before?.over ?? null);
+  const [back, setBack] = useState<number | null>(before?.back ?? null), [over, setOver] = useState<number | null>(before?.over ?? null), [printed, setPrinted] = useState(Boolean(before?.printed));
   const [query, setQuery] = useState(''), [most, setMost] = useState(SHOWN);
   const [adding, setAdding] = useState<string | null>(null), [problem, setProblem] = useState<string | null>(null);
   const [dragged, setDragged] = useState<number | null>(null);
   const song = isSongVideo(timeline), making = part !== null;
   const each = PACES.find((one) => one.id === pace)!.each;
-  const plan = planGallery(timeline, { photos: picked, words, style, captions: picked.map((id) => captions.get(id) ?? ''), ...(before?.hold ? { hold: before.hold } : {}), ...(back ? { back } : {}), ...(over !== null ? { over } : {}) }, each, place, store.now, was?.id ?? null, beats ?? []);
+  const plan = planGallery(timeline, { photos: picked, words, style, captions: picked.map((id) => captions.get(id) ?? ''), ...(before?.hold ? { hold: before.hold } : {}), ...(back ? { back } : {}), ...(over !== null ? { over } : {}), ...(printed ? { printed } : {}) }, each, place, store.now, was?.id ?? null, beats ?? []);
   const why = typeof plan === 'string' ? plan : null, seconds = typeof plan === 'string' ? galleryLength(picked.length, words, each, kind) : plan.length;
   const minutes = Math.max(1, Math.round(seconds * (timeline.format.width * timeline.format.height / 2073600) * (timeline.format.fps / 30) * said.speed / 60));
   const library = useMemo(() => {
@@ -167,6 +167,7 @@ function GalleryWindow({ clipId, asked, doing, part, note, onMake, onStop, onClo
         <label className="gal-choice"><h3>{t(said.words)}{kind !== 'letters' && <> <small>{t('if you like')}</small></>}</h3><input className="gal-words" data-keep-language value={words} maxLength={80} placeholder={t(said.placeholder)} onChange={(event) => setWords(event.target.value)}/></label>
         {!(was && song) && <Choice  label={kind === 'letters' ? 'How fast' : 'Time with each photo'} value={pace} choices={PACES} pick={setPace}/>}
         {kind === 'letters' && <Choice label="Looking at the whole wall" value={back ? 'slow' : 'short'} choices={[{ id: 'short', label: 'Short' }, { id: 'slow', label: 'Slow and long' }]} pick={(id) => setBack(id === 'slow' ? back ?? SLOWLY : null)}/>}
+        {kind === 'letters' && <Choice label="The scenes on the wall" value={printed ? 'prints' : 'plain'} choices={[{ id: 'plain', label: 'Edge to edge' }, { id: 'prints', label: 'Printed photos' }]} pick={(id) => setPrinted(id === 'prints')}/>}
         {kind === 'letters' && <div className="gal-choice"><h3>{t('A portrait on the wall')} <small>{t('if you like')}</small></h3>
           {over !== null ? <div className="gal-portrait"><img src={photoThumbUrl(over)} alt={known.get(over)?.filename ?? ''}/><button className="gal-quiet" onClick={() => setOver(null)}>{t('Take it out')}</button></div>
             : <FileButton label={t('Choose a drawing with a clear background')} icon={<ImagePlus size={15}/>} accept="image/png,image/webp" disabled={adding !== null} onFiles={(files) => { void paint(files); }}/>}</div>}

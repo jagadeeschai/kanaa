@@ -10,7 +10,7 @@ import MetalPerformanceShaders
 
 func fail(_ why: String) -> Never { FileHandle.standardError.write((why + "\n").data(using: .utf8)!); exit(1) }
 struct Photo: Decodable { let path: String, focus: [Double] }
-struct Moment: Decodable { let cameras: [[Double]], seconds, written, turned, painted, rush, fade: Double }
+struct Moment: Decodable { let cameras: [[Double]], seconds, written, turned, painted, printed, rush, fade: Double }
 struct Spec: Decodable {
     let width, height: Int, seed: Double, style: String
     let fonts: [String], latin, tamil: String
@@ -26,7 +26,7 @@ let source = """
 #include <metal_stdlib>
 using namespace metal;
 struct Cam { float4 at; /* x y away yaw */ float4 turn; /* pitch roll share first */ };
-struct Whole { float4 size; /* w h aspect seconds */ float4 light; /* written turned rush fade */ float4 more; /* style near side far */ float4 title; /* half w, half h in frame heights, seed */ float4 over; /* middle x y, half w, half h on the wall */ float4 paint; /* how much of it is there */ };
+struct Whole { float4 size; /* w h aspect seconds */ float4 light; /* written turned rush fade */ float4 more; /* style near side far */ float4 title; /* half w, half h in frame heights, seed */ float4 over; /* middle x y, half w, half h on the wall */ float4 paint; /* how much of it is there, how far the scenes are photos with a white border */ };
 constexpr sampler smooth(filter::linear, mip_filter::linear, max_anisotropy(8), address::clamp_to_edge);
 constexpr sampler clear(filter::linear, mip_filter::linear, address::clamp_to_zero);
 static float hash(float n) { return fract(sin(n * 127.1) * 43758.5453); }
@@ -48,9 +48,36 @@ static float worn(float2 p) {  // A wall's own unevenness.
     #define AT(x, y) fract(sin(dot(i + float2(x, y), float2(127.1, 311.7))) * 43758.5453)
     return mix(mix(AT(0, 0), AT(1, 0), f.x), mix(AT(0, 1), AT(1, 1), f.x), f.y);
 }
+// The scenes as printed photos: a white border each, hung a little askew on a warm wall, with a soft shadow. `much`
+// lets the border grow out of nothing while the camera leaves the last scene, which fills the frame until then.
+static float3 prints(float2 cell, float2 dx, float2 dy, float much, constant Whole &w, texture2d_array<float> near, texture2d_array<float> all, texture2d<ushort> hung, constant float *held) {
+    float side = w.more.z, aspect = w.size.z;
+    float2 place = floor(cell + 0.5), d = (cell - place) * float2(aspect, 1.0);
+    int2 spot = int2(place) + int(side) / 2; spot = ((spot % int(side)) + int(side)) % int(side);
+    uint photo = hung.read(uint2(spot)).r;
+    float turn = (hash(place.x * 3.7 + place.y * 11.3 + 2.1) - 0.5) * 0.060 * much, c = cos(turn), s = sin(turn);
+    float2x2 lean = float2x2(float2(c, -s), float2(s, c));
+    d = lean * d;
+    float wide = max(max(length(dx), length(dy)), 1e-4), thin = min(1.0, aspect);  // A tall photo's border is as wide for its size.
+    float2 paper = float2(aspect, 1.0) * 0.5 - 0.042 * much * thin;
+    float4 rim = float4(0.040, 0.040, 0.040, 0.075) * much * thin;  // Left, right, top, bottom.
+    float2 middle = float2(rim.x - rim.y, rim.z - rim.w) * 0.5, inside = paper - float2(rim.x + rim.y, rim.z + rim.w) * 0.5;
+    float2 out = abs(d) - paper, in_ = abs(d - middle) - inside;
+    float onPaper = 1.0 - smoothstep(-0.5 * wide, 0.5 * wide, max(out.x, out.y)), onPhoto = 1.0 - smoothstep(-0.5 * wide, 0.5 * wide, max(in_.x, in_.y));
+    float grown = 1.0 - 0.05 * (0.5 + 0.5 * sin(w.size.w * 0.5 + float(photo) * 1.7));
+    float fit = min(0.5 * aspect / inside.x, 0.5 / inside.y) * grown;  // As large as it was, cut a little, never stretched.
+    float2 full = float2(aspect, 1.0), p = (d - middle) / full * fit + 0.5, gx = lean * dx / full * fit, gy = lean * dy / full * fit;
+    float3 colour = photo < uint(w.more.y) ? near.sample(smooth, p, photo, gradient2d(gx, gy)).rgb : all.sample(smooth, p, photo, gradient2d(gx, gy)).rgb;
+    float2 at = cell * full, fall = abs(d - float2(0.010, 0.016) * much) - paper;
+    float shade = 1.0 - smoothstep(-0.012, 0.034, length(max(fall, 0.0)) + min(max(fall.x, fall.y), 0.0));
+    float3 wall = float3(0.46, 0.35, 0.245) * (0.86 + 0.20 * worn(at * 3.0) + 0.08 * worn(at * 60.0)) * (1.0 - 0.62 * shade);
+    float3 white = float3(0.80, 0.775, 0.72) * (0.97 + 0.05 * worn(at * 45.0));
+    return mix(mix(wall, white, onPaper), linear(colour) * mix(1.0, held[photo], w.light.z), onPhoto);
+}
 static float3 onWall(float2 at, float2 dx, float2 dy, constant Whole &w, texture2d_array<float> near, texture2d_array<float> all, texture2d<ushort> hung, constant float *held) {
     float side = w.more.z;
     float2 cell = float2(at.x / w.size.z, -at.y), place = floor(cell + 0.5), in_ = cell - place + 0.5;
+    if (w.paint.y > 0.0005) return prints(cell, dx * float2(1.0, -1.0), dy * float2(1.0, -1.0), w.paint.y, w, near, all, hung, held);
     int2 spot = int2(place) + int(side) / 2; spot = ((spot % int(side)) + int(side)) % int(side);
     uint photo = hung.read(uint2(spot)).r;
     // Each scene grows a little as time goes, so none of them is a still.
@@ -297,7 +324,7 @@ var pixels = Data(count: width * height * 4)
 for frame in spec.frames {
     autoreleasepool {
         guard let buffer = queue.makeCommandBuffer() else { fail("The GPU stopped.") }
-        let whole = [Double(width), Double(height), aspect, frame.seconds, frame.written, frame.turned, frame.rush, frame.fade, Double(style), Double(spec.near), Double(side), spec.far, halfWide, halfTall, spec.seed, 0, spec.overAt[0], spec.overAt[1], overTall * overShape, overTall, frame.painted, 0, 0, 0].map(Float.init)
+        let whole = [Double(width), Double(height), aspect, frame.seconds, frame.written, frame.turned, frame.rush, frame.fade, Double(style), Double(spec.near), Double(side), spec.far, halfWide, halfTall, spec.seed, 0, spec.overAt[0], spec.overAt[1], overTall * overShape, overTall, frame.painted, frame.printed, 0, 0].map(Float.init)
         let cameras = frame.cameras.flatMap { [$0[0], $0[1], $0[2], $0[3], $0[4], $0[5], 0, 0].map(Float.init) }
         run("draw", [sum, near, all, hung, shape, over], sum, buffer, [whole, cameras, held], many: UInt32(frame.cameras.count))
         run("brights", [sum, hot], hot, buffer, [whole])

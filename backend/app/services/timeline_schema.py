@@ -254,6 +254,7 @@ class GalleryLink(Strict):
     hold: Optional[float] = Field(default=None, ge=1, le=30)  # In the letters: seconds the title stays.
     back: Optional[float] = Field(default=None, ge=2.6, le=12)  # In the letters: seconds the camera takes to draw back.
     over: Optional[int] = None  # In the letters: a picture with a clear ground, a portrait, painted on the wall meanwhile.
+    printed: Optional[bool] = None  # In the letters: the scenes on the wall are photos with a white border.
 
     @model_validator(mode='after')
     def _fits(self):

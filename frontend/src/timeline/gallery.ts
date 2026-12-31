@@ -90,7 +90,7 @@ const part = (clip: Clip, from: number, to: number, id: string): Clip | null => 
 };
 
 /** What the clip keeps of it, and what this Mac is asked for. */
-export const linkOf = ({ photos, words, style, captions, beats, hold, back, over }: GalleryLink): GalleryLink => ({ photos, words, style, ...(kindOf(style) === 'letters' ? { ...(beats?.length ? { beats } : {}), ...(hold === undefined || hold === null ? {} : { hold }), ...(back === undefined || back === null ? {} : { back }), ...(over === undefined || over === null ? {} : { over }) } : {}), ...(captions?.some((caption) => caption.trim()) ? { captions: photos.map((_, n) => (captions[n] ?? '').trim().slice(0, CAPTION)) } : {}) });
+export const linkOf = ({ photos, words, style, captions, beats, hold, back, over, printed }: GalleryLink): GalleryLink => ({ photos, words, style, ...(kindOf(style) === 'letters' ? { ...(beats?.length ? { beats } : {}), ...(hold === undefined || hold === null ? {} : { hold }), ...(back === undefined || back === null ? {} : { back }), ...(over === undefined || over === null ? {} : { over }), ...(printed ? { printed } : {}) } : {}), ...(captions?.some((caption) => caption.trim()) ? { captions: photos.map((_, n) => (captions[n] ?? '').trim().slice(0, CAPTION)) } : {}) });
 
 /** The made video in its place, as one change. */
 export function layGallery(timeline: Timeline, plan: GalleryPlan, mediaId: number, newId: () => string): Timeline {

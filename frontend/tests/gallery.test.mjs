@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bookTimes, eachIn, galleryLength, layGallery, photosIn, planGallery } from '../src/timeline/gallery.ts';
+import { bookTimes, eachIn, galleryLength, layGallery, linkOf, photosIn, planGallery } from '../src/timeline/gallery.ts';
 import { clipLength, mainLayer } from '../src/timeline/model.ts';
 import { soundCues } from '../src/timeline/effect-sounds.ts';
 
@@ -109,4 +109,7 @@ test('scenes in the letters: a title, up to forty photos, on the beat, and heard
   const laid = layGallery(timeline, plan, 99, newId), own = mainLayer(laid).items.find((item) => item.media_id === 99);
   assert.deepEqual(own.gallery.beats, plan.beats);
   assert.deepEqual(soundCues(laid).map((cue) => cue.kind), ['flight']);
+  assert.equal('printed' in own.gallery, false);
+  assert.equal(linkOf({ ...letters, printed: true }).printed, true);
+  assert.equal('printed' in linkOf({ ...letters, style: 'moon', printed: true }), false);
 });

@@ -84,6 +84,14 @@ class Plan(unittest.TestCase):
         with self.assertRaises(ValueError):
             letters.plan(photos(30), 'x', 30, 30, *WIDE, back=20)
 
+    def test_printed_photos_get_their_border_as_the_camera_leaves_them(self):
+        plan = letters.plan(photos(30), 'தமிழ்', letters.length_for(8), 30, *WIDE, printed=True)
+        there = [frame['printed'] for frame in plan['frames']]
+        self.assertEqual(max(there[:round(7.8 * 30)]), 0)
+        self.assertEqual(min(there[round(9 * 30):]), 1)
+        self.assertTrue((np.diff(there) >= 0).all())
+        self.assertFalse(any(frame['printed'] for frame in letters.plan(photos(30), 'x', letters.length_for(8), 30, *WIDE)['frames']))
+
     def test_what_cannot_be_made_is_refused(self):
         for count, words, seconds, style in ((2, 'x', 16, 'red'), (41, 'x', 16, 'red'), (5, ' ', 16, 'red'), (5, 'x', 9, 'red'), (5, 'x', 30, 'red'), (5, 'x', 16, 'lamps')):
             with self.assertRaises(ValueError):
@@ -95,7 +103,7 @@ class Plan(unittest.TestCase):
     def test_each_has_a_video_of_its_own(self):
         name = lambda *more, **how: letters.target_path(['a', 'b', 'c'], 'x', 16, 30, 1920, 1080, 'red', *more, **how).name  # noqa: E731
         self.assertEqual(name(), name([], letters.HELD))
-        self.assertEqual(len({name(), name([1.0]), name(None, 5.0), name(back=8.0), name(over='d')}), 5)
+        self.assertEqual(len({name(), name([1.0]), name(None, 5.0), name(back=8.0), name(over='d'), name(printed=True)}), 6)
         self.assertTrue(name().startswith('letters-'), 'Media keeps it with what Kanaa makes')
 
 

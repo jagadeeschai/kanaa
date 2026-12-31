@@ -22,6 +22,7 @@ from app.services.title_sequence_service import FONTS, _clean, _smooth, _step, f
 
 SOURCE = Path(__file__).resolve().parents[2] / 'native' / 'letter_film.swift'
 VERSION = 4
+PRINTED = 1  # Of the white borders, for the names of the videos that have them.
 STYLES = ('red', 'gold', 'silver')
 FEWEST, MOST = 3, 40
 VISITS = 24  # Photos it stops at; the others are seen on the wall.
@@ -112,10 +113,11 @@ def on_wall(camera: list[float], u: float, v: float, aspect: float) -> list[floa
     return [round(x + a / c * away, 4), round(y + b / c * away, 4)]
 
 
-def plan(photos: list[dict], words: str, seconds: float, fps: float, width: int, height: int, style: str = 'red', beats: list[float] | None = None, hold: float | None = None, seed: float = 3.0, back: float | None = None, over: str | None = None) -> dict:
+def plan(photos: list[dict], words: str, seconds: float, fps: float, width: int, height: int, style: str = 'red', beats: list[float] | None = None, hold: float | None = None, seed: float = 3.0, back: float | None = None, over: str | None = None, printed: bool = False) -> dict:
     """The wall and every frame's cameras and light. `photos`: {path, focus?} each, in the order they are seen; `beats`: the
     song's, in seconds from the start of it; `hold`: how long the title stays; `back`: how long the camera takes to draw
-    back; `over`: a picture with a clear ground painted on the wall meanwhile, a portrait."""
+    back; `over`: a picture with a clear ground painted on the wall meanwhile, a portrait; `printed`: the scenes become
+    photos with a white border as the camera leaves them."""
     words, aspect, run = _clean(words), width / height, run_for(seconds, hold, back)
     if not FEWEST <= len(photos) <= MOST or style not in STYLES or not words:
         raise ValueError(f'It is made of a title and {FEWEST} to {MOST} photos.')
@@ -154,6 +156,7 @@ def plan(photos: list[dict], words: str, seconds: float, fps: float, width: int,
     written = _step(run + lasts - BACK * .45, run + lasts + WRITTEN, t)
     turned = _step(run + lasts + WRITTEN * .7, run + lasts + WRITTEN + TURNED, t)
     painted = _step(run + lasts * .08, run + lasts * .08 + 1.3, t) * (1 - _step(run + lasts - 2.1, run + lasts - .7, t)) if over else 0 * t
+    bordered = _step(run - .1, run + .9, t) if printed else 0 * t  # Out of nothing: while the camera is with a scene it fills the frame.
 
     # In the middle of the frame, a little above it, half way through its time.
     spot = on_wall([float(np.interp(run + lasts * .5, t, track)) for track in tracks], .5, .43, aspect)
@@ -167,7 +170,7 @@ def plan(photos: list[dict], words: str, seconds: float, fps: float, width: int,
         rush = (math.hypot(here[0] - there[0], here[1] - there[1]) + abs(here[2] - there[2]) * .5) / here[2]
         many = int(min(MOST_MOMENTS, max(MOMENTS, rush * 260)))
         frames.append({'cameras': [camera(when + SHUTTER / fps * (n / many - .5)) for n in range(many)], 'seconds': round(when, 4),
-                       'written': round(float(np.interp(when, t, written)), 4), 'turned': round(float(np.interp(when, t, turned)), 4), 'painted': round(float(np.interp(when, t, painted)), 4),
+                       'written': round(float(np.interp(when, t, written)), 4), 'turned': round(float(np.interp(when, t, turned)), 4), 'painted': round(float(np.interp(when, t, painted)), 4), 'printed': round(float(np.interp(when, t, bordered)), 4),
                        'rush': round(float(np.clip((when - run * .35) / (run * .4), 0, 1) * (1 - _step(run, run + BACK * .5, np.array(when)))), 4),
                        'fade': round(float(_step(0, .25, np.array(when + 1 / fps)) * (1 - _step(seconds - .7, seconds - 1 / fps, np.array(when)))), 4)})
     lines = rows(words) if width > height else words.split(' ')
@@ -176,14 +179,14 @@ def plan(photos: list[dict], words: str, seconds: float, fps: float, width: int,
             'lines': lines, 'far': FAR, 'over': over or '', 'overAt': [*spot, OVER_TALL], 'room': [WIDE, TALL_SHARE], 'frames': frames}
 
 
-def target_path(photos: list[str], words: str, seconds: float, fps: float, width: int, height: int, style: str, beats: list[float] | None = None, hold: float | None = None, back: float | None = None, over: str | None = None) -> Path:
+def target_path(photos: list[str], words: str, seconds: float, fps: float, width: int, height: int, style: str, beats: list[float] | None = None, hold: float | None = None, back: float | None = None, over: str | None = None, printed: bool = False) -> Path:
     """`photos` (and `over`) name the pictures themselves (their contents), so the same ones in the same order are made once."""
-    ident = json.dumps([VERSION, photos, _clean(words), round(seconds, 3), fps, width, height, style, [round(beat, 3) for beat in beats or []], round(hold or HELD, 3), *([round(back or BACK, 3), over] if back or over else [])], ensure_ascii=False)
+    ident = json.dumps([VERSION, photos, _clean(words), round(seconds, 3), fps, width, height, style, [round(beat, 3) for beat in beats or []], round(hold or HELD, 3), *([round(back or BACK, 3), over] if back or over else []), *(['printed', PRINTED] if printed else [])], ensure_ascii=False)
     return settings.data_dir / 'media' / f'letters-{hashlib.sha256(ident.encode()).hexdigest()[:20]}.mp4'
 
 
 def make(target: Path, photos: list[dict], words: str, seconds: float, fps: float, width: int, height: int, style: str = 'red',
-         on_progress: Callable[[int], None] = lambda _: None, should_cancel: Callable[[], bool] = lambda: False, beats: list[float] | None = None, hold: float | None = None, back: float | None = None, over: str | None = None) -> Path:
+         on_progress: Callable[[int], None] = lambda _: None, should_cancel: Callable[[], bool] = lambda: False, beats: list[float] | None = None, hold: float | None = None, back: float | None = None, over: str | None = None, printed: bool = False) -> Path:
     if target.is_file():
         return target
-    return film(SOURCE, plan(photos, words, seconds, fps, width, height, style, beats, hold, back=back, over=over), target, fps, 'the scenes in the letters', on_progress, should_cancel)
+    return film(SOURCE, plan(photos, words, seconds, fps, width, height, style, beats, hold, back=back, over=over, printed=printed), target, fps, 'the scenes in the letters', on_progress, should_cancel)

@@ -79,10 +79,10 @@ describe('Memory gallery', () => {
     expect(screen.queryByRole('textbox', { name: 'Written under photo 1' })).toBeNull();
     expect(screen.getByText('Write the title first.')).toBeTruthy();
     fireEvent.change(screen.getByRole('textbox', { name: 'The title' }), { target: { value: 'தமிழ்' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Gold' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Gold' })); fireEvent.click(screen.getByRole('button', { name: 'Printed photos' }));
     fireEvent.click(screen.getByRole('button', { name: 'Make it' }));
     await waitFor(() => expect(change).toHaveBeenCalledTimes(1));
-    expect(asked()).toMatchObject({ photos: [1, 2, 3], words: 'தமிழ்', style: 'gold' });
+    expect(asked()).toMatchObject({ photos: [1, 2, 3], words: 'தமிழ்', style: 'gold', printed: true });
     expect(mainLayer(now).items.find((item) => item.media_id === 60)!.name).toBe('Scenes in the letters');
   });
 
