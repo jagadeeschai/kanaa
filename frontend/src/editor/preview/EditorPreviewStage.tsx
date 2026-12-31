@@ -37,6 +37,7 @@ import { type SaveState } from "../project-save";
 import { ResizeBox } from "../ResizeBox";
 import { ShapeDrawing } from "../ShapeDrawing";
 import { GraphicHandles } from './GraphicHandles';
+import { valueAt } from '../../timeline/evaluate';
 import { TitleEditBox,TitleToolbar } from "./TitleEditing";
 type Box = [number, number, number, number];
 type FollowJob = { itemId: string; underId: string; jobId: string; progress: number; queued?: boolean; drawnAt: number; from: number; size: boolean; place: Box | null; own: boolean; grew: boolean;
@@ -157,7 +158,7 @@ export function EditorPreviewStage() {
           {selected && selected.enabled !== false && !selectedLayer?.locked && <PathDrawer transform={selected.transform} length={clipLength(selected)} local={now - selected.start} onChange={(transform, group) => updateSelected({ transform, frame_locked: false }, group)}/>}
           {selectedText && !selectedText.graphic && !selectedLayer?.locked && !isFollowed(selectedText.transform ?? REST_TRANSFORM) && <MotionPath transform={selectedText.transform ?? REST_TRANSFORM} length={selectedText.length} onChange={(transform, group) => updateSelectedText({ transform }, group)} onSeek={(t) => seek(selectedText.start + t)}/>}
           {selectedText && !selectedText.graphic && !selectedLayer?.locked && <PathDrawer transform={selectedText.transform ?? REST_TRANSFORM} length={selectedText.length} local={now - selectedText.start} onChange={(transform, group) => updateSelectedText({ transform }, group)}/>}
-          {selectedText?.graphic && !selectedLayer?.locked && now >= selectedText.start && now < selectedText.start + selectedText.length && <GraphicHandles graphic={selectedText.graphic} onChange={(graphic, group) => updateSelectedText({ graphic }, group)}/>}
+          {selectedText?.graphic && !selectedLayer?.locked && now >= selectedText.start && now < selectedText.start + selectedText.length && <GraphicHandles graphic={selectedText.graphic} offset={selectedText.graphic.kind === 'birds' && selectedText.transform ? [valueAt(selectedText.transform, 'x', now - selectedText.start) - 0.5, valueAt(selectedText.transform, 'y', now - selectedText.start) - 0.5] : undefined} onChange={(graphic, group) => updateSelectedText({ graphic }, group)}/>}
           {selectedText && !selectedText.graphic && pickedInPreview === selectedText.id && !selectedLayer?.locked && now >= selectedText.start && now < selectedText.start + selectedText.length && (() => {
             const rect = titleRect(selectedText);
             if (!rect) return null;

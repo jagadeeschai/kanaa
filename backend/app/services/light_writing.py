@@ -51,8 +51,11 @@ def lines_of(ink: np.ndarray) -> list[tuple[int, int]]:
     parts = [[int(part[0]), int(part[-1]) + 1] for part in np.split(rows, np.flatnonzero(np.diff(rows) > 1) + 1)]
     tallest = max(b - a for a, b in parts)
     lines = [parts[0]]
-    for a, b in parts[1:]:
-        if min(b - a, lines[-1][1] - lines[-1][0]) < 0.35 * tallest and a - lines[-1][1] < 0.3 * tallest:
+    for n, (a, b) in enumerate(parts[1:], 1):
+        above = a - lines[-1][1]
+        below = parts[n + 1][0] - b if n + 1 < len(parts) else above + 1
+        # What is small belongs to whatever is nearer: a dot between two lines is the lower one's more often than not.
+        if above < 0.3 * tallest and (lines[-1][1] - lines[-1][0] < 0.35 * tallest or (b - a < 0.35 * tallest and above <= below)):
             lines[-1][1] = b
         else:
             lines.append([a, b])

@@ -98,6 +98,14 @@ class Server(unittest.TestCase):
             self.assertEqual(gpu_render.unsupported(timeline, lambda _: None), [])
         self.assertFalse(self.api.saved)
 
+    def test_add_graphic_draws_marks_and_flies_birds(self):
+        mark = self.result('add_graphic', project_id=1, kind='doodle', start=1, x=.3, y=.4, settings={'doodle': 'strum', 'colors': ['#ffffff']})
+        self.assertEqual((mark['graphic']['doodle'], mark['graphic']['to']), ('strum', [.3, .4]))
+        birds = self.result('add_graphic', project_id=1, kind='birds', start=1, length=5, x=.5, y=.2, settings={'facing': 'left', 'birds': 5})
+        across = birds['transform']['keyframes']['x']
+        self.assertGreater(across[0]['v'], 1); self.assertLess(across[-1]['v'], 0)
+        self.assertEqual(across[-1]['t'], 5)
+
     def test_add_graphic_makes_what_the_editor_makes_and_takes_settings(self):
         bars = self.result('add_graphic', project_id=1, kind='bar-chart', start=1, settings={'data': [{'label': 'A', 'value': 3}, {'label': 'B', 'value': 5}], 'style': 'bold-colour'})
         layer = next(layer for layer in self.api.timeline['layers'] if layer.get('name') == 'Graphics')

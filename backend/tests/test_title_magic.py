@@ -11,7 +11,7 @@ from app.services import ass_masks, title_letters, title_magic
 from app.services.timeline_schema import Format, Text, Timeline
 
 FMT = Format(width=1280, height=720, fps=30)
-STARTS = {'molten-gold': (title_magic.STREAM, 5), 'lightning': (title_magic.BOLT, 5), 'marigold': (title_magic.FLOWER, 4), 'roses': (title_magic.FLOWER, 4), 'jasmine': (title_magic.FLOWER, 4), 'paint': (title_magic.STROKE, 4)}
+STARTS = {'molten-gold': (title_magic.STREAM, 5), 'lightning': (title_magic.BOLT, 5), 'marigold': (title_magic.FLOWER, 4), 'roses': (title_magic.FLOWER, 4), 'jasmine': (title_magic.FLOWER, 4), 'paint': (title_magic.STROKE, 4), 'wood': (title_magic.PIGMENT, 4)}
 
 
 def title(kind='molten-gold', text='வெண்ணிலவே', seconds=2.2, **more) -> Text:
@@ -45,7 +45,7 @@ class ThePlan(unittest.TestCase):
                 item = title(kind)
                 table = title_magic.writing(item, FMT)['enter']
                 self.assertTrue(np.isfinite(table['bits']).all() and np.isfinite(table['field']).all())
-                self.assertGreater(len(of(table, sort)), 0 if kind == 'paint' else 5)
+                self.assertGreater(len(of(table, sort)), 0 if kind in ('paint', 'wood') else 5)
                 when = reached(table, ink_of(item))
                 self.assertLess(np.quantile(when, .99), 2.2 * 1.05)
                 self.assertGreater(np.ptp(when), .3)
@@ -128,6 +128,19 @@ class ThePlan(unittest.TestCase):
         for x0, y0, x1, y1, _, _, half, *_ in strokes:  # The picture has room for the whole stroke.
             self.assertTrue(left <= x0 and x1 <= left + width and top <= min(y0, y1) - half and max(y0, y1) + half <= top + height)
 
+    def test_a_wooden_board_stands_behind_each_line_and_each_word_takes_the_next_colour(self):
+        item = title('wood', 'வா வா\nவெண்ணிலவே', karaoke={'words': [.4, 1.5, 2.6], 'color': '#ffffff'}, word_colors=['#ff0000', '#00ff00'], size=36, exit={'preset': 'wood', 'duration': .3})
+        made = title_magic.writing(item, FMT)
+        table = made['enter']
+        self.assertEqual(len(of(table, title_magic.BOARD)), 2)
+        paint = of(table, title_magic.PIGMENT)
+        np.testing.assert_allclose(paint[:, 4], [.4, 1.5, 2.6], atol=1e-4)
+        np.testing.assert_allclose(paint[:, [6, 7, 9]], [[1, 0, 0], [0, 1, 0], [1, 0, 0]], atol=1e-6)
+        np.testing.assert_allclose(of(made['exit'], title_magic.PIGMENT)[:, [6, 7, 9]], paint[:, [6, 7, 9]])  # It leaves in the colours it was painted.
+        left, top, width, height = (int(n) for n in table['set'][12:16])
+        for x0, y0, x1, y1 in of(table, title_magic.BOARD)[:, :4]:
+            self.assertTrue(left <= x0 < x1 <= left + width and top <= y0 < y1 <= top + height)
+
     def test_a_look_at_a_moment_long_after_it_was_painted_still_shows_the_paint(self):
         from app.services import render_window
         item = title('paint', length=8).model_dump(by_alias=True)
@@ -185,7 +198,7 @@ class TheEngine(unittest.TestCase):
         from app.services.media_probe import MediaFacts
         kinds, words = list(STARTS), []
         for n, kind in enumerate(kinds):
-            words.append(title(kind, exit={'preset': kind, 'duration': 1}, length=3.5).model_dump() | {'id': f't{n}', 'start': 4 * n + .25})
+            words.append(title(kind, exit={'preset': kind, 'duration': 1}, length=3.5, color='#22b3b0' if kind == 'wood' else '#ffffff').model_dump() | {'id': f't{n}', 'start': 4 * n + .25})
         with tempfile.TemporaryDirectory() as folder:
             folder = Path(folder)
             Image.new('RGB', (1280, 720), (30, 44, 60)).save(folder / 'flat.png')
@@ -218,6 +231,8 @@ class TheEngine(unittest.TestCase):
         red, green, blue = colours['roses']
         self.assertTrue(red > green + 60)
         self.assertLess(np.ptp(colours['jasmine']), 40)
+        red, green, blue = colours['wood']
+        self.assertTrue(green > red + 40 and blue > red + 40, 'filled with their own paint')
         self.assertGreater(colours['paint'].min(), 200, 'the letters stay white on their paint')
 
     def test_the_lightnings_flash_shows_no_box_round_a_title_out_of_the_middle(self):

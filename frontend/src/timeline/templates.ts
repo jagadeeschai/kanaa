@@ -40,6 +40,7 @@ export const TEMPLATES: Template[] = [
   { id: 'roses', label: 'Roses', look: { font: 'Futura', tamil_font: 'Baloo Thambi 2', text: 'Arun & Priya', style: 'shadow', position: 'center', color: '#ffffff', size: 64, enter: { preset: 'roses', duration: 2.4 }, exit: { preset: 'roses', duration: 1.4 } } },
   { id: 'jasmine', label: 'Jasmine', look: { font: 'Futura', tamil_font: 'Baloo Thambi 2', text: 'திருமணம்', style: 'shadow', position: 'center', color: '#ffffff', size: 88, enter: { preset: 'jasmine', duration: 2.4 }, exit: { preset: 'jasmine', duration: 1.4 } } },
   { id: 'painted', label: 'Painted', look: { font: 'Futura', tamil_font: 'Baloo Thambi 2', text: 'புதிய நாள்', style: 'plain', position: 'center', color: '#ffffff', band_color: '#f2542d', size: 84, enter: { preset: 'paint', duration: 0.9 }, exit: { preset: 'paint', duration: 0.6 } } },
+  { id: 'painted-wood', label: 'Painted wood', look: { font: 'Futura', tamil_font: 'Baloo Thambi 2', text: 'நம் வாழ்வு', style: 'plain', position: 'center', color: '#22b3b0', word_colors: ['#22b3b0', '#9a4db3', '#ffc21f', '#5db040', '#f5842a', '#d8412f'], size: 72, enter: { preset: 'wood', duration: 1.8 }, exit: { preset: 'wood', duration: 0.3 } } },
   // A credit as labels show it: the role in Tamil and English above the name, gold title alone, no box behind.
   // Song credits in one title: type the lines in order (title, its English name, then label · ROLE, name, English name,
   // a blank line between credits); each line is styled by what it is.

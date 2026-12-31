@@ -56,6 +56,14 @@ class Letters(unittest.TestCase):
         self.assertGreater(((labels == 0) & (picture[..., 3] > 0)).sum(), 500, "the band's box belongs to no letter")
         self.assertEqual(letters_for(title(design='formal', subtitle='x'), FORMAT)[1], [])
 
+    def test_a_line_that_only_just_fits_wraps_as_the_real_title_does(self):
+        item, fmt = Text.model_validate({'id': 't', 'start': 0, 'length': 4, 'text': 'அச்சம் தவிர்ந்தது வாழ்வு\nநல்லன்பில் விளைவது வாழ்வு', 'style': 'plain', 'position': 'center',
+                                         'color': '#22b3b0', 'size': 60, 'font': 'Baloo Thambi 2', 'tamil_font': 'Baloo Thambi 2'}), Format(width=1280, height=720, fps=30)
+        labels, _ = letters_for(item, fmt)
+        self.assertGreater((labels[_draw(item, fmt, None)[..., 3] > 200] > 0).mean(), .97)
+        row = lambda number: np.flatnonzero((labels == number).any(1)).mean()
+        self.assertGreater(row(11), row(10) + 60)  # The third word stands on the second row, as it is drawn.
+
     def test_long_titles_move_in_at_most_sixty_four_groups(self):
         labels, boxes = letters_for(title(text=' '.join(['abcdefghi'] * 9), size=20), FORMAT)  # 81 letters, wrapped.
         self.assertEqual(len(boxes), MAX_LETTERS)

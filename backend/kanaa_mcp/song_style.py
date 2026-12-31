@@ -17,7 +17,7 @@ from kanaa_mcp import scene_motion
 from kanaa_mcp.lyrics import HOUSE_GLIDE, LOOKS, _two_lines, length_of
 
 VERSION = 1
-LETTERS = ('font', 'tamil_font', 'color', 'style', 'align', 'band_color', 'spacing', 'glint', 'fill', 'depth')
+LETTERS = ('font', 'tamil_font', 'color', 'style', 'align', 'band_color', 'word_colors', 'spacing', 'glint', 'fill', 'depth')
 TOUCHES = ('transition_in', 'enter', 'exit', 'dreamy_glow', 'old_film', 'signal_damage', 'lens_surface', 'colour_splash', 'tone_grade', 'mirror', 'zoom_blur', 'tilt_shift', 'wheels')
 WHOLE = ('finish', 'lut', 'lut_amount', 'shutter_blur', 'feel')  # Of the timeline itself.
 NOT_SCENES = ('brand-intro', 'credit-', 'signature')

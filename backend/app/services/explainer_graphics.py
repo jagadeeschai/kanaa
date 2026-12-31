@@ -43,6 +43,9 @@ def state_count(item: Text, fps: int) -> int:
     if item.graphic and item.graphic.kind == 'visualizer':
         from app.services.visualizer_graphics import visualizer_states
         return visualizer_states(item, fps)
+    if item.graphic and item.graphic.kind in ('doodle', 'birds'):
+        from app.services import doodle_graphics
+        return doodle_graphics.states(item)
     if item.graphic and item.graphic.kind in ('count-up', 'bar-chart', 'line-chart', 'pie-chart', 'map') and item.enter and item.enter.preset == 'reveal':
         duration = max(1e-6, min(item.length, item.enter.duration))
         return min(MAX_STATES, max(2, round(duration * fps) + 1))
@@ -76,6 +79,9 @@ def state_at(item: Text, local: float, fps: int = 24) -> int:
         from bisect import bisect_right
         from app.services.visualizer_graphics import visualizer_states, visualizer_times
         return max(0, min(visualizer_states(item, fps) - 1, bisect_right(visualizer_times(item, fps), local + 1e-9) - 1))
+    if item.graphic and item.graphic.kind in ('doodle', 'birds'):
+        from app.services import doodle_graphics
+        return doodle_graphics.state_at(item, local)
     if not item.graphic or not item.enter or item.enter.preset != 'reveal':
         return state_count(item, fps) - 1
     states = state_count(item, fps)

@@ -6,7 +6,8 @@ Each state of the graphic is a short list of layers, laid bottom to top, each on
   1 disc    a filled circle,
   2 hole    the whole frame bar an ellipse (a spotlight's shade, softened afterwards),
   3 panel   a filled rounded rectangle,
-  4 ring    a circle's outline.
+  4 ring    a circle's outline,
+  5 filled  a filled polygon, its edges given as segments (hand-drawn marks and birds, doodle_graphics).
 Every pixel's cover is worked out from its centre's distance to the shape (one pixel of soft edge), so there is no
 picture to draw: the engine runs the same sums in a Metal compute kernel (gpu_render.swift, strokeSource and strokePicture) and the CPU
 picture (the preview, the ffmpeg export) runs them here in NumPy. A callout's words are libass's masks (as titles'
@@ -24,7 +25,7 @@ from PIL import Image, ImageFilter
 
 from app.services.timeline_schema import Format, Text
 
-KINDS = ('arrow-straight', 'arrow-curved', 'circle', 'box', 'callout', 'spotlight', 'outline', 'icon')
+KINDS = ('arrow-straight', 'arrow-curved', 'circle', 'box', 'callout', 'spotlight', 'outline', 'icon', 'doodle', 'birds')
 
 
 def handles(item: Text) -> bool:
@@ -58,6 +59,10 @@ class _Ink:
         reach = half + 1
         box = [found[:, [0, 2]].min() - reach, found[:, [1, 3]].min() - reach, found[:, [0, 2]].max() + reach, found[:, [1, 3]].max() + reach]
         self.layers.append([0, first, count, half, *_rgba(colour), *box, 0, 0, 0, 0])
+
+    def polygon(self, points, colour) -> None:
+        self.lines([[*points, points[0]]], 0, colour)
+        self.layers[-1][0] = 5
 
     def disc(self, cx, cy, radius, colour) -> None:
         self.layers.append([1, 0, 0, 0, *_rgba(colour), cx - radius - 1, cy - radius - 1, cx + radius + 1, cy + radius + 1, cx, cy, radius, 0])
@@ -174,8 +179,12 @@ def state(item: Text, fmt: Format, progress: float) -> dict:
     progress = min(1, max(0, progress))
     ink = _Ink(fmt)
     found = {'hole': None, 'shade': 0.0, 'label': 0.0}
-    if graphic.kind == 'icon':
-        _icon(item, fmt, progress, ink)
+    if graphic.kind in ('icon', 'doodle', 'birds'):
+        if graphic.kind == 'icon':
+            _icon(item, fmt, progress, ink)
+        else:
+            from app.services.doodle_graphics import lay
+            lay(item, fmt, progress, ink)
         found.update(layers=[v for layer in ink.layers for v in layer], segments=[v for s in ink.segments for v in s])
         return found
     from app.services.explainer_graphics import _wobble
@@ -318,6 +327,15 @@ def _cover(layer, segments, shape) -> np.ndarray:
         qx, qy = np.abs(xs - cx) - ex, np.abs(ys - cy) - ey
         d = np.hypot(np.maximum(qx, 0), np.maximum(qy, 0)) + np.minimum(np.maximum(qx, qy), 0) - half
         cover = .5 - d
+    elif kind == 5:
+        d, inside = np.full(xs.shape, 1e9), np.zeros(xs.shape, bool)
+        for ax, ay, bx, by in segments[int(first):int(first + count)]:
+            ex, ey = bx - ax, by - ay
+            t = np.clip(((xs - ax) * ex + (ys - ay) * ey) / max(ex * ex + ey * ey, 1e-12), 0, 1)
+            d = np.minimum(d, np.hypot(xs - ax - ex * t, ys - ay - ey * t))
+            if ay != by:
+                inside ^= ((ay > ys) != (by > ys)) & (xs < ex * (ys - ay) / ey + ax)
+        cover = .5 + np.where(inside, d, -d)
     else:
         cover = half + .5 - np.abs(np.hypot(xs - v[0], ys - v[1]) - v[2])
     out[r0:r1, c0:c1] = np.clip(cover, 0, 1)

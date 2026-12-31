@@ -8,6 +8,7 @@ import { ArrowLeft, ChevronRight } from 'lucide-react';
 import { useEditor, useEditorPanel } from '../state/EditorContext';
 import { SimpleContext } from '../layout';
 import { TextInspector, type TextInspectorBindings } from '../inspectors/TextInspector';
+import { Paints } from '../inspectors/Paints';
 import { loadBundledFonts } from '../inspectors/parts';
 import { clipLength, mainLayer, type TextItem, type Timeline } from '../../timeline/model';
 import { allLyrics, changeWords, ENTRANCES, entranceOf, flowerOf, FLOWERS, isBehindPerson, LETTERS, lettersOf, placeOf, setBehindPerson, setEntrance, setLetters, setPlace, setSungLight, type Place } from '../../timeline/simple-words';
@@ -91,6 +92,7 @@ function SimpleWords({ onMore }: { onMore: () => void }) {
         <span className={`ez-tile-picture ez-show-${id}`} style={{ backgroundImage: picture ? `url("${picture}")` : undefined }}><b data-keep-language style={{ fontFamily: `"${font}"` }}>{words.map((word, index) => <u key={index} style={{ '--i': index } as CSSProperties}>{word}</u>)}</b></span>
         <span>{ez(label)}</span></button>)}</div>
       {entrance === 'flowers' && <Seg label="Which flowers" options={FLOWERS} value={flowerOf(text)} onPick={(flower) => apply(markMine(setEntrance(flat(), ids, 'flowers', flower), ids, 'mine:enter', !all), true)}/>}
+      {entrance === 'wood' && <Paints label="Word colours" most={8} colours={text.word_colors ?? [text.color]} id={text.id} onPaint={(word_colors, group) => change(changeWords(flat(), ids, () => ({ word_colors })), group)}/>}
     </Part>
     <Part title="Letters" now={LETTERS.find((item) => item.id === letters)?.label}>
       <div className="ez-letters">{LETTERS.map(({ id, label }) => <button key={id} className={letters === id ? 'on' : ''} aria-pressed={letters === id} aria-label={ez(label)} title={ez(label)} onClick={() => apply(setLetters(timeline, ids, id))}><b className={`ez-letter-${id}`} data-keep-language>{tamil ? 'அ' : 'A'}</b></button>)}</div>

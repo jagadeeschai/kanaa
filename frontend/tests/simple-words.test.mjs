@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allLyrics, entranceOf, flowerOf, isBehindPerson, LETTERS, lettersOf, placeOf, setBehindPerson, setEntrance, setLetters, setPlace, setSungLight } from '../src/timeline/simple-words.ts';
+import { allLyrics, changeWords, entranceOf, flowerOf, isBehindPerson, LETTERS, lettersOf, placeOf, setBehindPerson, setEntrance, setLetters, setPlace, setSungLight } from '../src/timeline/simple-words.ts';
 
 const move = (x, y) => ({ x, y, scale: 0.68, opacity: 1, rotation: 0, keyframes: { x: [{ t: 0, v: 0.5 }, { t: 0.534, v: x }], y: [{ t: 0, v: 0.5 }, { t: 0.534, v: y }] } });
 const line = (id, start, length = 4, more = {}) => ({ id, start, length, text: 'வா வா வெண்ணிலவே', style: 'shadow', position: 'bottom', color: '#fff7e8', size: 44, enter: { preset: 'particle-form', duration: 0.5 }, transform: move(0.72, 0.32), own: ['transform'], ...more });
@@ -114,4 +114,12 @@ test('liquid gold goes softly, and flowers blow away as they came', () => {
   assert.equal(flowerOf(gold), null);
   assert.equal(entranceOf(get(setEntrance(song(), ids, 'lightning'), 'l1')), 'lightning');
   assert.equal(flowerOf(get(setEntrance(song(), ids, 'flowers'), 'l1')), 'marigold');
+});
+
+test('painted wood gives every line its board, the words their paints, and keeps colours chosen before', () => {
+  const next = setEntrance(song(), ids, 'wood'), line = get(next, 'l1');
+  assert.deepEqual([line.enter.preset, line.exit, entranceOf(line)], ['wood', { preset: 'wood', duration: 0.3 }, 'wood']);
+  assert.ok(line.word_colors.length > 3);
+  const own = changeWords(next, ids, () => ({ word_colors: ['#ff0000'] }));
+  assert.deepEqual(get(setEntrance(own, ids, 'wood'), 'l1').word_colors, ['#ff0000']);
 });

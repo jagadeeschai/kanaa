@@ -502,7 +502,8 @@ def build_server(api: KanaaApi) -> MCPServer:
         poured into the letters and sets; the title stays gold), lightning (bolts strike the words alight and they stay
         charged), marigold, roses, jasmine (flowers fly in on the wind and the words stay made of them; as an exit they
         blow away), paint (a brush sweeps a stroke behind the words, or behind each word as it is sung; band_color is
-        the paint's colour, 0.6-1.2 s); give the others 1.6-2.6 s and big words, flat titles only, rise-behind, push-through, ground-rise. clear=true removes both."""
+        the paint's colour, 0.6-1.2 s), wood (words carved in a pale, slightly see-through board; each fills with paint
+        as it is sung, in the title's word_colors in turn, up to 8; enter 0.6-2 s, exit 0.3 s); give the others 1.6-2.6 s and big words, flat titles only, rise-behind, push-through, ground-rise. clear=true removes both."""
         before = timeline_of(project_id)
         after = copy.deepcopy(before)
         _, item = find(after, item_id)
@@ -538,7 +539,7 @@ def build_server(api: KanaaApi) -> MCPServer:
 
     @server.tool(annotations=CHANGES)
     def add_graphic(project_id: int, kind: Literal['arrow-straight', 'arrow-curved', 'circle', 'box', 'callout', 'spotlight', 'lower-third', 'count-up', 'chapter-card',
-                                                 'bar-chart', 'line-chart', 'pie-chart', 'step-list', 'timeline-bar', 'icon', 'compare-divider', 'map', 'source', 'diagram', 'code'],
+                                                 'bar-chart', 'line-chart', 'pie-chart', 'step-list', 'timeline-bar', 'icon', 'compare-divider', 'map', 'source', 'diagram', 'code', 'doodle', 'birds'],
                     start: float, length: float = 3, text: str | None = None, x: float = .5, y: float = .5, colour: str | None = None, settings: dict | None = None) -> dict:
         """An explainer graphic on the Graphics layer, made as the editor's Add graphic makes it (its animation, style and
         sample content), then `settings` changes any of its fields. x, y: what an arrow, highlight, callout, spotlight or
@@ -569,6 +570,11 @@ def build_server(api: KanaaApi) -> MCPServer:
           code_result {columns ≤5, rows ≤6, highlight_rows} (a result table that slides in under the code as one more
           step), code_rows 3-24 (lines shown at once: longer code is drawn larger and scrolls to the step being explained; about
           8 to 10 keeps code readable on a phone), focus_dim and focus_release as for diagrams (earlier lines dim while new ones are typed), step_times as for diagrams.
+          doodle (a small hand-drawn mark, written on and then alive; good beside someone who plays, laughs or has an idea):
+          doodle (note, notes, pair, heart, hearts, love, sparkle, sparkles, burst, ring, strum, swirl, coil, drops, puff, idea,
+          waves, shiver, swoosh, wow, what, boom, stitches, arrow), height (its size), line_width, colors (taken in turn), style
+          hand-drawn|clean|neon. Keep marks off faces and few. birds: birds 1-6, facing right|left, from_above (a shadow on the
+          ground), colors, height (one bird's length); they fly across at y for `length` seconds.
           compare-divider (before / after): compare_clip (an overlay clip's id; it shows right of the line), split_from,
           split_to, split_delay, split_move, before_label, after_label; its start and length follow that clip.
         Numbers on screen must be real: only put figures you have a source for. Returns the item, with its id."""

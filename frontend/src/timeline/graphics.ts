@@ -2,6 +2,7 @@ import type { ExplainerGraphic, TextItem } from './model';
 import { stepStates, timelineStates } from './sequence-graphics.ts';
 import { compareStates } from './compare.ts';
 import { diagramState, diagramStates } from './diagram.ts';
+import { doodleState, doodleStates, isDoodle } from './doodles.ts';
 import { codeState, codeStateCount } from './code.ts';
 
 export const GRAPHIC_STATES = 24; // Matches backend/app/services/explainer_graphics.py.
@@ -20,6 +21,7 @@ export function graphicStateCount(item: TextItem, fps: number): number {
   if (item.graphic?.kind === 'diagram') return diagramStates(item).length;
   if (item.graphic?.kind === 'code') return codeStateCount(item);
   if (item.graphic?.kind === 'visualizer') return visualizerStateCount(item);
+  if (isDoodle(item.graphic)) return doodleStates(item);
   if (item.graphic && ['count-up', 'bar-chart', 'line-chart', 'pie-chart', 'map'].includes(item.graphic.kind) && item.enter?.preset === 'reveal') {
     const duration = Math.max(1e-6, Math.min(item.length, item.enter.duration));
     return Math.min(MAX_GRAPHIC_STATES, Math.max(2, Math.round(duration * fps) + 1));
@@ -37,6 +39,7 @@ export function graphicState(item: TextItem, local: number, fps = 24): number | 
     const states = visualizerStateCount(item);
     return Math.min(states - 1, Math.max(0, Math.floor((Math.min(item.length, Math.max(0, local)) / Math.max(1e-6, item.length)) * (states - 1) + 1e-9)));
   }
+  if (isDoodle(item.graphic)) return doodleState(item, local);
   if (!item.graphic || item.enter?.preset !== 'reveal') return null;
   const states = graphicStateCount(item, fps);
   if (item.graphic.kind === 'lower-third' && item.exit?.preset === 'reveal') {
@@ -56,7 +59,7 @@ export function graphicState(item: TextItem, local: number, fps = 24): number | 
 export function graphicBox(graphic: ExplainerGraphic, offset: [number, number]): [number, number, number, number] {
   const [dx, dy] = offset;
   if (graphic.kind === 'compare-divider') return [.5 + dx, .5 + dy, 1, 1];
-  if (graphic.kind === 'icon') return [graphic.to[0]+dx,graphic.to[1]+dy,graphic.width,graphic.height];
+  if (graphic.kind === 'icon' || isDoodle(graphic)) return [graphic.to[0]+dx,graphic.to[1]+dy,graphic.width,graphic.height];
   if (graphic.kind === 'outline' && graphic.shape?.length) {
     const xs = graphic.shape.map((p) => p[0]), ys = graphic.shape.map((p) => p[1]);
     const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];

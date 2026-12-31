@@ -1,5 +1,6 @@
 """Titles that are made of something: liquid gold poured into the letters, lightning that strikes them alight,
-flowers that fly in on the wind and form the words, and words on a stroke of paint that a brush sweeps behind them.
+flowers that fly in on the wind and form the words, words on a stroke of paint that a brush sweeps behind them,
+and words carved in a board of pale wood that fill with paint as they are sung.
 
 This file only decides what happens: when gold reaches each part of a letter, how each bolt forks, where every flower
 lands. `writing` gives it as a table of `bits` (streams, drops, sparks, bolts, flowers; ROW numbers each) and a `field`,
@@ -20,13 +21,14 @@ import cv2
 import numpy as np
 
 SHADER = Path(__file__).resolve().parents[3] / 'frontend' / 'src' / 'editor' / 'title-magic.glsl'
-KINDS = {'molten-gold': 0, 'lightning': 1, 'marigold': 2, 'roses': 3, 'jasmine': 4, 'paint': 5}
+KINDS = {'molten-gold': 0, 'lightning': 1, 'marigold': 2, 'roses': 3, 'jasmine': 4, 'paint': 5, 'wood': 6}
 FLOWERS = {'marigold', 'roses', 'jasmine'}
 ROW = 12  # Numbers a bit takes; what they are depends on its kind, the ninth (see each function here and title-magic.glsl).
-STREAM, DROP, EMBER, GLINT, BOLT, SPARK, FLOWER, PETAL, STROKE, SPLASH = range(10)
+STREAM, DROP, EMBER, GLINT, BOLT, SPARK, FLOWER, PETAL, STROKE, SPLASH, BOARD, PIGMENT = range(12)
 FIELD_MOST = 960  # The field's longer side: distances are smooth, so it need not be as large as the title.
 FALL = .24  # Seconds a stream of gold takes to come down.
 PAINT = '#f2542d'  # Where the title names no colour of its own for it (its band_color).
+WOODEN = .36  # Seconds the board takes to be set down, before the first word is painted.
 SUNG_MOST = .7  # A sung word is filled, struck or covered in this at most.
 
 
@@ -349,6 +351,51 @@ def _paint(letters, box, nib, tall, unit, shape, seconds, leaving, sung, length,
     return bits, when, {'strikes': [0, 0, 0, 0]}
 
 
+def _wood(letters, box, nib, tall, unit, shape, seconds, leaving, sung, length, luck, colours):
+    """A board behind each line, with the letters carved in it; each word fills from left to right with paint when it is
+    sung (or one after another while the title comes in), in the next of the `colours`. The board is set down and taken
+    up in a few poses, as in stop motion; the shader does that by the title's clock."""
+    belongs = [sung['word_of'](letter) if sung else 0 for letter in letters]
+    lines = max(letter['line'] for letter in letters) + 1
+    near, x = _nearest(letters, box), np.arange(box[0], box[2]) + .5
+    when, bits, words = np.zeros((box[3] - box[1], box[2] - box[0])), [], []
+    heights = []
+    for line in range(lines):
+        row = [letter for letter in letters if letter['line'] == line]
+        top, bottom = min(letter['top'] for letter in row), max(letter['bottom'] for letter in row)
+        heights.append((top, bottom))
+        bits.append([min(one['left'] for one in row) - .42 * tall, top - .26 * tall, max(one['right'] for one in row) + .42 * tall, bottom + .26 * tall,
+                     0, 0, .16 * tall, luck.random(), BOARD, line, 0, 0])
+        if sung:
+            groups = [[n for n, letter in enumerate(letters) if letter['line'] == line and belongs[n] == word] for word in sorted({belongs[n] for n, letter in enumerate(letters) if letter['line'] == line})]
+        else:  # Words are where the gaps are wide.
+            order, groups = sorted((n for n, letter in enumerate(letters) if letter['line'] == line), key=lambda n: letters[n]['left']), [[]]
+            reach = None
+            for n in order:
+                if reach is not None and letters[n]['left'] - reach > .30 * tall:
+                    groups.append([])
+                groups[-1].append(n)
+                reach = max(reach or 0, letters[n]['right'])
+        words += [(line, group) for group in groups if group]
+    if sung:
+        words.sort(key=lambda one: belongs[one[1][0]])
+        edges = [*sung['words'], max(sung['length'], sung['words'][-1] + .3)]
+    each = max(.12, (seconds - WOODEN) / max(1, len(words)))
+    for number, (line, group) in enumerate(words):
+        if sung:
+            word = belongs[group[0]]
+            at, takes = max(WOODEN * .5, edges[word]), float(np.clip(.8 * (edges[word + 1] - edges[word]), .12, SUNG_MOST))
+        else:
+            at, takes = WOODEN + number * each, .9 * each
+        begins, ends = min(letters[n]['left'] for n in group), max(letters[n]['right'] for n in group)
+        colour = colours[(belongs[group[0]] if sung else number) % len(colours)]
+        red, green, blue = (int(colour[k:k + 2], 16) / 255 for k in (1, 3, 5))
+        bits.append([begins - .06 * tall, heights[line][0] - .1 * tall, ends + .06 * tall, heights[line][1] + .1 * tall, at, takes, red, green, PIGMENT, blue, 0, 0])
+        across = np.clip((x - begins) / max(1, ends - begins), 0, 1)
+        when = np.where(np.isin(near, group), at + takes * across, when)
+    return bits, when, {'strikes': [0, 0, 0, 0]}
+
+
 def kind_of(preset: str, colour: str = '#ffffff') -> float:
     """The number the shader knows a kind by. Lightning in a title with a clear colour of its own strikes white and blue
     and then turns to that colour, so its number carries the hue: 1.01 to 1.49. White and pale titles keep the blue."""
@@ -364,7 +411,7 @@ def colour_for(item, preset: str) -> str:
     return (item.band_color or PAINT) if preset == 'paint' else item.color
 
 
-def _table(kind: str, ink: np.ndarray, seconds: float, length: float, leaving: bool, dressed: bool, opened: bool, sung: dict, colour: str = '#ffffff') -> dict | None:
+def _table(kind: str, ink: np.ndarray, seconds: float, length: float, leaving: bool, dressed: bool, opened: bool, sung: dict, colour: str = '#ffffff', colours: list[str] | None = None) -> dict | None:
     from app.services.light_writing import _letters, path_of, tall_of
     letters = _letters(ink > 100)
     if not letters:
@@ -374,7 +421,7 @@ def _table(kind: str, ink: np.ndarray, seconds: float, length: float, leaving: b
     nib = float(max(1.0, np.median(widths)))
     box = _box(ink > 100, max(1.0 * tall, 40 * unit))
     luck = np.random.default_rng([len(letters), KINDS[kind], int(leaving)])
-    make = _gold if kind == 'molten-gold' else _lightning if kind == 'lightning' else _paint if kind == 'paint' else lambda *all: _flowers(kind, *all)
+    make = _gold if kind == 'molten-gold' else _lightning if kind == 'lightning' else _paint if kind == 'paint' else (lambda *all: _wood(*all, colours or [colour])) if kind == 'wood' else lambda *all: _flowers(kind, *all)
     bits, when, more = make(letters, box, nib, tall, unit, ink.shape, seconds, leaving, sung, length, luck)
     left, top, right, bottom = box
     if kind == 'paint':  # Nothing strikes: these numbers are its colour.
@@ -400,9 +447,8 @@ def writing(item, fmt) -> dict:
     # there begins softly instead of at a cut edge.
     size, y = (value_at(item.transform, key, item.length / 2) for key in ('scale', 'y')) if item.transform else (1, .5)
     opened = y - .5 * size <= .01
-    made = {}
+    made, sung = {}, {}
     if item.enter and item.enter.preset in KINDS:
-        sung = {}
         if item.karaoke and item.karaoke.words:
             from app.services.title_letters import letters_for, word_numbers
             labels, _ = letters_for(item, fmt)
@@ -413,10 +459,10 @@ def writing(item, fmt) -> dict:
                 found = found[found > 0]
                 return numbers[int(np.bincount(found).argmax()) - 1] if len(found) else 0
             sung = {'words': [min(max(0.0, at), item.length) for at in item.karaoke.words], 'length': item.length, 'word_of': word_of}
-        made['enter'] = _table(item.enter.preset, ink, item.enter.duration, item.length, False, True, opened, sung, colour_for(item, item.enter.preset))
+        made['enter'] = _table(item.enter.preset, ink, item.enter.duration, item.length, False, True, opened, sung, colour_for(item, item.enter.preset), item.word_colors)
     if item.exit and item.exit.preset in KINDS:
         dressed = bool(item.enter and item.enter.preset == item.exit.preset)
-        made['exit'] = _table(item.exit.preset, ink, item.exit.duration, item.exit.duration, True, dressed, opened, {}, colour_for(item, item.exit.preset))
+        made['exit'] = _table(item.exit.preset, ink, item.exit.duration, item.exit.duration, True, dressed, opened, sung if item.exit.preset == 'wood' and item.enter and item.enter.preset == 'wood' else {}, colour_for(item, item.exit.preset), item.word_colors)
     return {way: table for way, table in made.items() if table}
 
 

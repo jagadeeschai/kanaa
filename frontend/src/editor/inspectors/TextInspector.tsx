@@ -18,6 +18,7 @@ import { DepthPairGroup } from './DepthPairGroup';
 import { TitleFireGroup } from './TitleFireGroup';
 import { ALargeSmall, Bookmark, Check, Crosshair, Lock, Move, Sparkles, Type, Users } from 'lucide-react';
 import { useContext, useEffect, useState } from 'react';
+import { Paints } from './Paints';
 import { AnimationPicker, BACKED_DESIGNS, Chips, CinemaPicker, DESIGN_TIPS, KeepClearPanel, SIMPLE_TITLE_PRESETS, TitleCover } from './parts';
 
 import { MATERIAL_LOOKS } from '../../timeline/titleMaterial';
@@ -88,10 +89,11 @@ export function TextInspector() {
       </div>
     <ZoomThrough text={text} format={timeline.format} onChange={onChange}/>
     </Group>
-    <Group title="Layout and look" tab="design" changed={Boolean(text.design)} keywords="layout design band backing save my style look" help="title-styles">
+    <Group title="Layout and look" tab="design" changed={Boolean(text.design)} keywords="layout design band backing save my style look word colours colors paint wood" help="title-styles">
       <Chips label="Layout" options={[{ id: 'none' as const, label: 'Plain' }, ...TITLE_DESIGNS]} value={text.design ?? 'none'} onPick={(design) => onChange({ design: design === 'none' ? null : design })}/>
       {text.design && <Hint>{DESIGN_TIPS[text.design]}</Hint>}
       {(text.style === 'band' || (text.design && BACKED_DESIGNS.has(text.design))) && <label className="ed-color"><span>{text.design ? 'Backing colour' : 'Band colour'}</span><input type="color" aria-label="Band colour" value={text.band_color ?? '#000000'} onChange={(event) => onChange({ band_color: event.target.value }, `band-${text.id}`)}/></label>}
+      {[text.enter?.preset, text.exit?.preset].includes('wood') && <Paints label="Word colours" most={8} colours={text.word_colors ?? [text.color]} id={text.id} onPaint={(word_colors, group) => onChange({ word_colors }, group)}/>}
       {!forLayer && <div className="ed-save-style">
         <button className={`ed-button ${savedNow ? 'done' : ''}`} onClick={() => { onSaveStyle(); setSavedNow(true); window.setTimeout(() => setSavedNow(false), 2200); }}
           title="Keep this title — look, place, moves and length — in Text, under My styles, for any video; change only the words">

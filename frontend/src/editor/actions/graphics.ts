@@ -1,4 +1,5 @@
-import { addGraphic, clipLength, REST_TRANSFORM, type Clip, type ExplainerGraphic, type GraphicKind, type TextItem, type Timeline, type VideoLayer } from '../../timeline/model';
+import { addGraphic, clipLength, REST_TRANSFORM, type Clip, type Doodle, type ExplainerGraphic, type GraphicKind, type TextItem, type Timeline, type VideoLayer } from '../../timeline/model';
+import { flight, isDoodle, MANY_PARTS, PAINTS } from '../../timeline/doodles';
 import { newId } from '../editor-constants';
 import { graphicStateCount } from '../../timeline/graphics';
 export { graphicBox } from '../../timeline/graphics';
@@ -40,19 +41,29 @@ export function createGraphicActions(getInput: () => Input) {
     const current = timelineRef.current;
     if (!current) return;
     const id = newId();
-    const text: TextItem = { id, start: at, length: 3, text: label, style: 'plain', position: 'center', color: colour, size: 44,
+    const text: TextItem = { id, start: at, length: graphic.kind === 'birds' ? 6 : graphic.kind === 'doodle' ? 2.5 : 3, text: label, style: 'plain', position: 'center', color: colour, size: 44,
       enter: { preset: graphic.kind === 'callout' || graphic.kind === 'icon' ? 'pop' : graphic.kind === 'visualizer' ? 'fade' : 'reveal', duration: graphic.kind === 'map' ? 1.6 : graphic.kind === 'spotlight' || graphic.kind === 'backlight' ? .8 : graphic.kind === 'visualizer' ? .4 : .65 },
-      ...(graphic.kind === 'lower-third' ? { exit: { preset: 'reveal' as const, duration: .45 } } : ['count-up', 'chapter-card', 'bar-chart', 'line-chart', 'pie-chart'].includes(graphic.kind) ? { exit: { preset: 'fade' as const, duration: .4 } } : {}), transform: REST_TRANSFORM, graphic };
+      ...(graphic.kind === 'lower-third' ? { exit: { preset: 'reveal' as const, duration: .45 } } : ['count-up', 'chapter-card', 'bar-chart', 'line-chart', 'pie-chart'].includes(graphic.kind) ? { exit: { preset: 'fade' as const, duration: .4 } } : graphic.kind === 'doodle' ? { exit: { preset: 'pop' as const, duration: .25 } } : {}),
+      transform: graphic.kind === 'birds' ? { ...REST_TRANSFORM, keyframes: flight(6) } : REST_TRANSFORM, graphic };
+    if (graphic.kind === 'birds') delete text.enter;
     change(addGraphic(current, text, newId()));
     setSelectedId(id);
     setTimeout(() => engineRef.current?.seek(at + 1), 0);
   };
   const now = () => Math.round((getInput().engineRef.current?.currentTime ?? 0) * 1000) / 1000;
 
-  const addExplainerGraphic = (kind: GraphicKind, point: [number, number]) => {
+  const addExplainerGraphic = (kind: GraphicKind, point: [number, number], doodle: Doodle | 'above' = 'notes') => {
     if(kind==='source'){place({kind,style:'documentary',from:[.5,.95],to:[.5,.95],width:.92,height:.075,line_width:.003},'Source: …','#ddb168',now());return;}
     if(kind==='map'){
       place({kind,style:'documentary',from:[.5,.5],to:[.5,.5],width:.84,height:.76,line_width:.006,map_region:'tamil-nadu',map_route:true,map_zoom:true,map_places:[{name:'சென்னை',lat:13.0827,lon:80.2707},{name:'கோயம்புத்தூர்',lat:11.0168,lon:76.9558}]},'Map','#ffffff',now());return;
+    }
+    if (kind === 'doodle' && doodle !== 'above') {
+      place({ kind, style: 'hand-drawn', from: point, to: point, width: .12, height: .2, line_width: .012, doodle, ...(MANY_PARTS.includes(doodle) ? { colors: PAINTS.slice(0, 3) } : {}) }, 'Hand-drawn mark', PAINTS[0], now());
+      return;
+    }
+    if (kind === 'birds') {
+      place({ kind, style: 'clean', from: [.5, .2], to: [.5, .2], width: .3, height: .09, line_width: .006, birds: 3, facing: 'right', ...(doodle === 'above' ? { from_above: true } : {}), colors: ['#f5842a', '#f4f1ea', '#22b3b0'] }, 'Birds', '#f4f1ea', now());
+      return;
     }
     if (kind === 'icon') {
       const format=getInput().timelineRef.current?.format;
@@ -215,7 +226,7 @@ export function queueGraphicFrames(texts: TextItem[], format: Timeline['format']
   // A new call (another project, an edit) replaces what was still waiting: those pictures may no longer be needed.
   for (const old of waiting) if (images.get(old.key) === 'loading') images.delete(old.key);
   waiting = [];
-  const graphics = texts.filter((text) => text.graphic && (text.enter?.preset === 'reveal' || ['step-list','timeline-bar','visualizer','diagram','code'].includes(text.graphic.kind)))
+  const graphics = texts.filter((text) => text.graphic && (text.enter?.preset === 'reveal' || isDoodle(text.graphic) || ['step-list','timeline-bar','visualizer','diagram','code'].includes(text.graphic.kind)))
     .sort((a, b) => a.start - b.start);
   for (const text of graphics) {
     for (let frame = 0; frame < graphicStateCount(text, format.fps); frame += 1) {

@@ -616,13 +616,13 @@ def letter_clusters(text: str) -> list[str]:
 
 
 def write_title(path: Path, item: Text, fmt: Format, plain: bool = False, letter_ids: list[int] | None = None, letter_group: Callable[[int], int] = lambda number: number,
-                lit: int | None = None) -> None:
+                lit: int | None = None, narrower: int = 0) -> None:
     """A template title: title and subtitle in one block, each line in its script's font, aligned and boxed as chosen.
     Uses write_lyrics' sizes and borders, so a template's title line matches a plain title of the same size.
     Plain: the letters alone, no outline, shadow or box, for a design that draws its own bar behind them.
     letter_ids: drawn plain with each letter in its own colour, red = 3 × its number (title_letters.py); filled with the
     number given to each letter in reading order; letter_group turns that into the number drawn (neighbours share one
-    when a title has more letters than can move apart)."""
+    when a title has more letters than can move apart). narrower: pixels taken off each side, to wrap where another drawing does."""
     width, height = fmt.width, fmt.height
     unit = width / 720
     smallest = 8  # Credit lines can be small; the editor's own size slider still starts at 20.
@@ -644,7 +644,7 @@ def write_title(path: Path, item: Text, fmt: Format, plain: bool = False, letter
         border_style, outline, shadow = 1, 0, 0
     row = {'top': 7, 'center': 4, 'bottom': 1}[item.position]
     alignment = row + {'left': 0, 'center': 1, 'right': 2}[item.align]
-    margin, side = round(height * 0.08), round(width * 0.055)
+    margin, side = round(height * 0.08), max(0, round(width * 0.055) + narrower)
 
     bar, inset = '', 0  # A corner credit's bar, and where its words start.
     chosen: dict[str, str | None] = {'family': None}  # A credit line's own family (credits layout).
@@ -1545,7 +1545,7 @@ class Builder:
             render_text_image(item, self.fmt, image)
             frames = self.frames(item.length)
             label, output = f'text{position}_{number}', f't{position}_{number}'
-            if item.graphic and (item.graphic.kind in ('step-list', 'timeline-bar', 'compare-divider', 'visualizer', 'diagram', 'code') or item.enter and item.enter.preset == 'reveal'):
+            if item.graphic and (item.graphic.kind in ('step-list', 'timeline-bar', 'compare-divider', 'visualizer', 'diagram', 'code', 'doodle', 'birds') or item.enter and item.enter.preset == 'reveal'):
                 from app.services import explainer_graphics
                 paths, shown_states = explainer_graphics.frames(item, self.fmt, fps, frames, self.folder, f'text-{position}-{number}-graphic')
                 listing = self.folder / f'text-{position}-{number}-graphic.txt'

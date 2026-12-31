@@ -1724,6 +1724,18 @@ kernel void strokes(texture2d<float, access::write> out [[texture(0)]], constant
             float2 c = (v.xy + v.zw) * 0.5, e = (v.zw - v.xy) * 0.5 - head.w;
             float2 q = abs(p - c) - e;
             cover = 0.5 - (length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - head.w);
+        } else if (kind == 5) {
+            float d = 1e9;
+            bool inside = false;
+            int first = int(head.y), n = int(head.z);
+            for (int s = first; s < first + n; s++) {
+                float4 g = segments[s];
+                float2 a = g.xy, e = g.zw - g.xy;
+                float t = clamp(dot(p - a, e) / max(dot(e, e), 1e-12), 0.0, 1.0);
+                d = min(d, length(p - a - e * t));
+                if ((g.y > p.y) != (g.w > p.y) && p.x < e.x * (p.y - a.y) / e.y + a.x) inside = !inside;
+            }
+            cover = 0.5 + (inside ? d : -d);
         } else {
             cover = head.w + 0.5 - abs(distance(p, v.xy) - v.z);
         }

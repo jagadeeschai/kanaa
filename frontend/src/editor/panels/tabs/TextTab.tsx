@@ -7,6 +7,7 @@ import { TEMPLATES } from "../../../timeline/templates";
 import { useEditorPanel } from "../../state/EditorContext";
 import { LANGUAGES } from "../../Words";
 import type { EditorLeftRailBindings } from '../EditorLeftRail';
+import { DoodlesSection } from './DoodlesSection';
 import { GraphicsSection } from './GraphicsSection';
 import SourcesPanel from '../../SourcesPanel';
 import { CreditsPanel } from '../../CreditsPanel';
@@ -46,6 +47,7 @@ export function TextTabSection1() {
             {clearNote && <p className="ed-tip" role="status">{clearNote}</p>}</>}</section>
           </>}
           {part === 'graphics' && <>
+          <DoodlesSection/>
           <GraphicsSection/>
           <SourcesPanel/>
           </>}

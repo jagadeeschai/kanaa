@@ -91,7 +91,7 @@ const withoutEmptyLayers = (timeline: Timeline): Timeline => ({ ...timeline, lay
 // --- The style painter ---
 
 const TITLE_STYLE = ['design', 'style', 'position', 'color', 'size', 'enter', 'exit', 'transform', 'depth', 'subtitle_size', 'subtitle_color', 'subtitle_above', 'subtitle_spacing',
-  'spacing', 'line_spacing', 'align', 'band_color', 'font', 'tamil_font'] as const;
+  'spacing', 'line_spacing', 'align', 'band_color', 'word_colors', 'font', 'tamil_font'] as const;
 const CLIP_STYLE = ['transform', 'adjust', 'look', 'enter', 'exit', 'fade_in', 'fade_out', 'transition_in', 'old_film', 'signal_damage', 'lens_surface', 'colour_splash', 'dreamy_glow',
   'beat_pulse', 'tone_grade', 'mirror', 'zoom_blur', 'tilt_shift', 'echo', 'bypass', 'frame_locked'] as const;
 const BLUR_STYLE = ['style', 'shape', 'amount', 'width', 'height', 'transform'] as const;

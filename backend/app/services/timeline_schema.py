@@ -89,7 +89,7 @@ class Adjust(Strict):
 class Animation(Strict):
     preset: Literal['fade', 'slide-up', 'slide-down', 'slide-left', 'slide-right', 'zoom', 'pop', 'blur', 'bounce', 'ground-rise', 'blast', 'magic-form', 'magic-vanish', 'particle-form', 'rise-behind', 'push-through',
                     'ink-reveal', 'smoke-reveal', 'ember-reveal', 'reveal', 'soft-edge', 'line', 'chromatic', 'prism', 'echo', 'pop-letters', 'gravity', 'split', 'expand', 'blur-sideways', 'fly-through', 'rapid-zoom', 'fly-reveal', 'fly-through-3d', 'word-rise', 'word-pop', 'word-fade', 'light-write', 'write-on', 'dust', 'shatter',
-                    'molten-gold', 'lightning', 'marigold', 'roses', 'jasmine', 'paint']
+                    'molten-gold', 'lightning', 'marigold', 'roses', 'jasmine', 'paint', 'wood']
     duration: float = Field(default=0.5, ge=0.1, le=3)
 
 
@@ -774,7 +774,7 @@ class CodeResult(Strict):
 
 class ExplainerGraphic(Strict):
     """Editable explainer artwork; every coordinate is a share of the output frame."""
-    kind: Literal['arrow-straight', 'arrow-curved', 'circle', 'box', 'callout', 'spotlight', 'backlight', 'outline', 'lower-third', 'count-up', 'chapter-card', 'bar-chart', 'line-chart', 'pie-chart', 'step-list', 'timeline-bar', 'icon', 'compare-divider', 'map', 'source', 'visualizer', 'diagram', 'code']
+    kind: Literal['arrow-straight', 'arrow-curved', 'circle', 'box', 'callout', 'spotlight', 'backlight', 'outline', 'lower-third', 'count-up', 'chapter-card', 'bar-chart', 'line-chart', 'pie-chart', 'step-list', 'timeline-bar', 'icon', 'compare-divider', 'map', 'source', 'visualizer', 'diagram', 'code', 'doodle', 'birds']
     style: Literal['clean', 'hand-drawn', 'neon', 'documentary', 'dark-band', 'bold-colour', 'chalkboard', 'whiteboard', 'warm-paper', 'cards'] = 'clean'
     from_: Tuple[float, float] = Field(alias='from')
     to: Tuple[float, float]
@@ -807,6 +807,13 @@ class ExplainerGraphic(Strict):
     timeline_vertical: bool = False
     icon: Literal['bag','tag','calendar','plate','record','headphones','quote','scoreboard','trophy', 'pin', 'warning', 'tick', 'cross', 'question', 'star', 'heart', 'trend-up', 'trend-down', 'database', 'lock', 'shield', 'cloud', 'key', 'user', 'clock', 'server', 'layers', 'bolt', 'gear', 'chart', 'share', 'search', 'snowflake', 'globe', 'money', 'code', 'table', 'warehouse', 'stream', 'task', 'pipe', 'stage', 'bucket', 'queue', 'api', 'function', 'container', 'ai', 'dashboard', 'laptop', 'file', 'network', 'sync', 'firewall', 'mobile', 'mail'] = 'pin'
     icon_badge: bool = False
+    # Hand-drawn marks and flying birds (doodle_graphics); `colors` are taken in turn by their parts, else the item's own.
+    doodle: Optional[Literal['note', 'notes', 'pair', 'heart', 'hearts', 'love', 'sparkle', 'sparkles', 'burst', 'ring', 'strum', 'swirl', 'coil', 'drops',
+                             'puff', 'idea', 'waves', 'shiver', 'swoosh', 'wow', 'what', 'boom', 'stitches', 'arrow']] = None
+    birds: Optional[int] = Field(default=None, ge=1, le=6)
+    facing: Literal['right', 'left'] = 'right'
+    from_above: bool = False
+    colors: Optional[List[Annotated[str, Field(pattern=r'^#[0-9a-fA-F]{6}$')]]] = Field(default=None, min_length=1, max_length=8)
     # Before / after split: the divider and labels are drawn here; `compare_clip` (an overlay clip) shows only to its right.
     compare_clip: Optional[str] = Field(default=None, min_length=1, max_length=64)
     # Music visualizer: the song's loudness, baked when the graphic is added (one amplitude 0..1 per state).
@@ -980,6 +987,7 @@ class Text(Strict):
     spacing: int = Field(default=0, ge=0, le=30)  # The title's own letter spacing, same units — the wide-tracked cinematic look.
     align: Literal['left', 'center', 'right'] = 'center'
     band_color: Optional[str] = Field(default=None, pattern=r'^#[0-9a-fA-F]{6}$')  # The box behind a band title.
+    word_colors: Optional[List[Annotated[str, Field(pattern=r'^#[0-9a-fA-F]{6}$')]]] = Field(default=None, min_length=1, max_length=8)  # Painted wood: the words take these in turn.
     font: Optional[str] = Field(default=None, pattern=FONT_NAME)  # For English and other Latin lines.
     tamil_font: Optional[str] = Field(default=None, pattern=FONT_NAME)  # For Tamil lines.
     # A laid-out title (title_design.py): a bar fading out to the right, a formal bar across the frame, the subtitle

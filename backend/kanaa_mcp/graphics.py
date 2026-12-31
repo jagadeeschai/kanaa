@@ -9,7 +9,7 @@ import copy
 import uuid
 
 KINDS = ('arrow-straight', 'arrow-curved', 'circle', 'box', 'callout', 'spotlight', 'lower-third', 'count-up', 'chapter-card',
-         'bar-chart', 'line-chart', 'pie-chart', 'step-list', 'timeline-bar', 'icon', 'compare-divider', 'map', 'source', 'diagram', 'code')
+         'bar-chart', 'line-chart', 'pie-chart', 'step-list', 'timeline-bar', 'icon', 'compare-divider', 'map', 'source', 'diagram', 'code', 'doodle', 'birds')
 CHOKE, WRAP = .35, .5   # The editor's Blend in one click (timeline/composite.ts DEFAULT_COMPOSITE).
 DEFAULT_CHROMA = {'color': '#00b140', 'similarity': .08, 'softness': .06, 'spill': .5}
 REST = {'x': .5, 'y': .5, 'scale': 1, 'opacity': 1, 'rotation': 0}
@@ -37,6 +37,8 @@ DEFAULTS: dict[str, tuple[dict, str, str]] = {   # kind: (graphic, words, colour
     'code': ({'style': 'clean', **_CENTRE, 'width': .78, 'height': .6, 'code_language': 'sql', 'code_title': 'worksheet.sql',
               'code_lines': ['-- Make a failover group', 'CREATE FAILOVER GROUP sales_fg', '  OBJECT_TYPES = DATABASES', '  ALLOWED_DATABASES = sales_db',
                              "  ALLOWED_ACCOUNTS = myorg.dr_account;"], 'code_steps': [1, 5]}, 'Code', '#ffffff'),
+    'birds': ({'style': 'clean', 'width': .3, 'height': .09, 'birds': 3, 'facing': 'right', 'colors': ['#f5842a', '#f4f1ea', '#22b3b0']}, 'Birds', '#f4f1ea'),
+    'doodle': ({'style': 'hand-drawn', 'width': .12, 'height': .2, 'line_width': .012, 'doodle': 'notes'}, 'Hand-drawn mark', '#22b3b0'),
     'compare-divider': ({'style': 'clean', **_CENTRE, 'width': 1, 'height': 1, 'line_width': .004, 'split_from': 1, 'split_to': .5, 'split_delay': .3, 'split_move': 1.2,
                          'before_label': 'முன்', 'after_label': 'பின்'}, 'Before / after', '#ffffff'),
 }
@@ -50,6 +52,8 @@ def graphic_item(kind: str, start: float, length: float, point: tuple[float, flo
     x, y = (max(.04, min(.96, value)) for value in point)
     if kind in DEFAULTS:
         graphic, words, ink = copy.deepcopy(DEFAULTS[kind])
+        if kind in ('birds', 'doodle'):
+            graphic.update({'from': [x, y], 'to': [x, y]})
     elif kind == 'icon':
         graphic, words, ink = {'style': 'clean', 'from': [x, y], 'to': [x, y], 'width': .22 * aspect, 'height': .22, 'icon': 'pin', 'icon_badge': True}, 'Icon', '#ffffff'
     else:   # Arrows, highlights, callouts, spotlight: pointing at (x, y), a tail that stays a useful length at every edge.
@@ -62,7 +66,12 @@ def graphic_item(kind: str, start: float, length: float, point: tuple[float, flo
     exit_ = {'preset': 'reveal', 'duration': .45} if kind == 'lower-third' else {'preset': 'fade', 'duration': .4} if kind in ('count-up', 'chapter-card', 'bar-chart', 'line-chart', 'pie-chart') else None
     item = {'id': f'graphic-{uuid.uuid4().hex[:8]}', 'start': round(start, 3), 'length': round(length, 3), 'text': text or words, 'style': 'plain', 'position': 'center',
             'color': colour or ink, 'size': 44, 'transform': dict(REST), 'graphic': graphic}
-    if kind != 'compare-divider':
+    if kind == 'birds':  # Across the picture, as flight in timeline/doodles.ts.
+        key = lambda t, v, ease: {'t': round(t * length, 3), 'v': round(v, 4), 'ease': ease}
+        ends = [-.28, 1.28] if graphic.get('facing') != 'left' else [1.28, -.28]
+        item['transform']['keyframes'] = {'x': [key(n, .5 + end - graphic['to'][0], 'linear') for n, end in enumerate(ends)],
+                                          'y': [key(0, .54, 'easeInOut'), key(.35, .48, 'easeInOut'), key(.65, .51, 'easeInOut'), key(1, .45, 'linear')]}
+    elif kind != 'compare-divider':
         item['enter'] = enter
         if exit_: item['exit'] = exit_
     return item

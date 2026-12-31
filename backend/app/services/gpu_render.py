@@ -24,7 +24,7 @@ from app.services.media_probe import MediaFacts
 from app.services.timeline_schema import Timeline, clip_frames, value_at
 
 SOURCE = Path(__file__).resolve().parents[2] / 'native' / 'gpu_render.swift'
-FADES = {'fade', 'slide-up', 'slide-down', 'slide-left', 'slide-right', 'zoom', 'pop', 'blur', 'bounce', 'ground-rise', 'blast', 'magic-form', 'magic-vanish', 'particle-form', 'fly-through', 'rapid-zoom', 'write-on', 'dust', 'shatter', 'light-write', 'molten-gold', 'lightning', 'marigold', 'roses', 'jasmine', 'paint'}
+FADES = {'fade', 'slide-up', 'slide-down', 'slide-left', 'slide-right', 'zoom', 'pop', 'blur', 'bounce', 'ground-rise', 'blast', 'magic-form', 'magic-vanish', 'particle-form', 'fly-through', 'rapid-zoom', 'write-on', 'dust', 'shatter', 'light-write', 'molten-gold', 'lightning', 'marigold', 'roses', 'jasmine', 'paint', 'wood'}
 DEFAULT_ADJUST = {'rotation': 0, 'flip_horizontal': False, 'flip_vertical': False, 'brightness': 1, 'contrast': 1, 'saturation': 1, 'gamma': 1, 'temperature': 1, 'tint': 1, 'fade': 0}
 # Drawn by the engine: the stylised ones in gpu_fx (stylised in gpu_render.swift), the rest in the clip's own path.
 DRAWN = ('beat_pulse', 'zoom_blur', 'old_film', 'freeze', 'ramp', 'signal_damage', 'lens_surface', 'colour_splash', 'tone_grade', 'mirror',
@@ -476,7 +476,7 @@ def _surface_title(item, fmt, folder: Path, name: str, frames: int, pin_at=None)
 
 def flat_graphic(item) -> bool:
     """Graphics the export lays flat even when set in 3D: they play through their states (add_text_layer's first branch)."""
-    return bool(item.graphic and (item.graphic.kind in ('step-list', 'timeline-bar', 'compare-divider', 'visualizer', 'diagram', 'code')
+    return bool(item.graphic and (item.graphic.kind in ('step-list', 'timeline-bar', 'compare-divider', 'visualizer', 'diagram', 'code', 'doodle', 'birds')
                                   or item.enter and item.enter.preset == 'reveal'))
 
 

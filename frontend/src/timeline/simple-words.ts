@@ -3,6 +3,7 @@
  * person. Each works on one title or on every lyric line at once (a song's lines alternate over two layers), and only
  * writes ordinary title settings, so All tools shows and changes the same things.
  */
+import { PAINTS } from './doodles.ts';
 import { clipLength, findText, mainLayer, markOwn, MAX_VIDEO_LAYERS, REST_TRANSFORM, sharedKeys, splitClip, updateText, type Clip, type TextItem, type TextLayer, type Timeline, type VideoLayer } from './model.ts';
 import type { Preset } from './animation.ts';
 import { valueAt, type Transform } from './evaluate.ts';
@@ -44,7 +45,7 @@ export function changeWords(timeline: Timeline, ids: string[], changesFor: (text
 }
 
 /** `seconds` is the longest the entrance takes; a short line gets a third of its time, or half when it is made before our eyes. */
-export type Entrance = 'softly' | 'rise' | 'words' | 'mist' | 'far' | 'light' | 'dust' | 'glass' | 'gold' | 'lightning' | 'flowers' | 'paint' | 'at-once';
+export type Entrance = 'softly' | 'rise' | 'words' | 'mist' | 'far' | 'light' | 'dust' | 'glass' | 'gold' | 'lightning' | 'flowers' | 'paint' | 'wood' | 'at-once';
 export type Flower = 'marigold' | 'roses' | 'jasmine';
 export const FLOWERS: [Flower, string][] = [['marigold', 'Marigold'], ['roses', 'Rose'], ['jasmine', 'Jasmine']];
 export const ENTRANCES: { id: Entrance; label: string; preset: Preset | null; seconds: number }[] = [
@@ -55,7 +56,7 @@ export const ENTRANCES: { id: Entrance; label: string; preset: Preset | null; se
   { id: 'dust', label: 'Out of gold dust', preset: 'dust', seconds: 1.4 },
   { id: 'glass', label: 'Broken glass', preset: 'shatter', seconds: 1.2 },
   { id: 'gold', label: 'Liquid gold', preset: 'molten-gold', seconds: 2.4 }, { id: 'lightning', label: 'Lightning', preset: 'lightning', seconds: 1.6 },
-  { id: 'flowers', label: 'Flowers', preset: 'marigold', seconds: 2.4 }, { id: 'paint', label: 'Painted', preset: 'paint', seconds: 0.9 }, { id: 'at-once', label: 'At once', preset: null, seconds: 0 },
+  { id: 'flowers', label: 'Flowers', preset: 'marigold', seconds: 2.4 }, { id: 'paint', label: 'Painted', preset: 'paint', seconds: 0.9 }, { id: 'wood', label: 'Painted wood', preset: 'wood', seconds: 1.6 }, { id: 'at-once', label: 'At once', preset: null, seconds: 0 },
 ];
 /** Which flowers the words are made of, if they are. */
 export const flowerOf = (text: TextItem): Flower | null => FLOWERS.find(([id]) => id === text.enter?.preset)?.[0] ?? null;
@@ -81,7 +82,8 @@ export function setEntrance(timeline: Timeline, ids: string[], entrance: Entranc
   const { preset: usual, seconds } = ENTRANCES.find((item) => item.id === entrance)!, preset: Preset | null = entrance === 'flowers' ? flower : usual;
   return changeWords(timeline, ids, (text) => ({
     enter: preset ? { preset, duration: round(Math.min(seconds, Math.max(0.3, text.length / (TAKES_TIME.has(entrance) ? 2 : 3)))) } : null,
-    exit: preset === 'dust' || preset === 'shatter' || preset === 'paint' || preset === flower ? { preset, duration: round(Math.min(1.2, text.length / 3)) } : preset ? { preset: 'fade', duration: round(Math.min(0.5, text.length / 4)) } : null,
+    ...(preset === 'wood' && !text.word_colors ? { word_colors: [...PAINTS] } : {}),
+    exit: preset === 'wood' ? { preset, duration: 0.3 } : preset === 'dust' || preset === 'shatter' || preset === 'paint' || preset === flower ? { preset, duration: round(Math.min(1.2, text.length / 3)) } : preset ? { preset: 'fade', duration: round(Math.min(0.5, text.length / 4)) } : null,
     transform: settled(text),
   }));
 }

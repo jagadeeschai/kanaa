@@ -79,7 +79,9 @@ export const DEFAULT_TITLE_DEPTH: TitleDepth = { amount: 0.18, color: '#6b4a1f',
 /** A laid-out title, drawn by the backend (title_design.py): a bar fading to the right, a formal bar, the subtitle
  * overlapping the title, or title and subtitle in opposite corners. */
 export type TitleDesign = 'gradient' | 'formal' | 'overlap' | 'corners' | 'clouds' | 'paper' | 'torn' | 'organic';
-export type GraphicKind = 'arrow-straight' | 'arrow-curved' | 'circle' | 'box' | 'callout' | 'spotlight' | 'backlight' | 'outline' | 'lower-third' | 'count-up' | 'chapter-card' | 'bar-chart' | 'line-chart' | 'pie-chart' | 'step-list' | 'timeline-bar' | 'icon' | 'compare-divider' | 'map' | 'source' | 'visualizer' | 'diagram' | 'code';
+export type GraphicKind = 'arrow-straight' | 'arrow-curved' | 'circle' | 'box' | 'callout' | 'spotlight' | 'backlight' | 'outline' | 'lower-third' | 'count-up' | 'chapter-card' | 'bar-chart' | 'line-chart' | 'pie-chart' | 'step-list' | 'timeline-bar' | 'icon' | 'compare-divider' | 'map' | 'source' | 'visualizer' | 'diagram' | 'code' | 'doodle' | 'birds';
+/** Marks a hand draws (doodle_graphics.py). */
+export type Doodle = 'note' | 'notes' | 'pair' | 'heart' | 'hearts' | 'love' | 'sparkle' | 'sparkles' | 'burst' | 'ring' | 'strum' | 'swirl' | 'coil' | 'drops' | 'puff' | 'idea' | 'waves' | 'shiver' | 'swoosh' | 'wow' | 'what' | 'boom' | 'stitches' | 'arrow';
 export type TechIcon = 'database' | 'lock' | 'shield' | 'cloud' | 'key' | 'user' | 'clock' | 'server' | 'layers' | 'bolt' | 'gear' | 'chart' | 'share' | 'search' | 'snowflake' | 'globe' | 'money' | 'code'
   | 'table' | 'warehouse' | 'stream' | 'task' | 'pipe' | 'stage' | 'bucket' | 'queue' | 'api' | 'function' | 'container' | 'ai' | 'dashboard' | 'laptop' | 'file' | 'network' | 'sync' | 'firewall' | 'mobile' | 'mail'
   | 'agent' | 'llm' | 'tool' | 'memory' | 'vector-store' | 'retrieval' | 'mcp' | 'guardrail' | 'prompt' | 'orchestrator' | 'human-review' | 'evaluation' | 'embedding';
@@ -100,6 +102,8 @@ export type ExplainerGraphic = { kind: GraphicKind; style: GraphicStyle; from: [
   data?: ChartRow[] | null; chart_orientation?: 'horizontal' | 'vertical'; highlight_index?: number | null; show_values?: boolean; donut?: boolean;
   steps?: string[] | null; step_times?: number[] | null; step_bullets?: boolean; highlight_current?: boolean;
   points?: { date: string; label: string }[] | null; timeline_vertical?: boolean; icon?: GraphicIcon; icon_badge?: boolean;
+  /** Hand-drawn marks and flying birds; `colors` are taken in turn, else the item's own. */
+  doodle?: Doodle | null; birds?: number | null; facing?: 'right' | 'left'; from_above?: boolean; colors?: string[] | null;
   comparison_labels?: Record<string, string> | null;
   spread_step?: number | null;
   diagram_nodes?: DiagramNode[] | null; diagram_edges?: DiagramEdge[] | null; diagram_groups?: DiagramGroup[] | null;
@@ -114,6 +118,8 @@ export type LyricDepth = { way: 'behind' | 'front'; before: { transform?: Transf
 export type TextItem = { scene_anchor?: import('./spokenScene').SceneAnchor | null; id: string; own?: string[]; /** Video inside the words: a card in this colour with the letters cut out. */ knockout?: string | null; /** Soft: the clip shows around the letters through this much colour, and each letter gets a thin border. */ knockout_wash?: number | null; /** Gold, a gradient or a picture inside the letters. */ fill?: { kind: 'gold' | 'gradient' | 'picture'; colours?: string[]; media_id?: number } | null; start: number; length: number; text: string; design?: TitleDesign | null; style: 'outline' | 'shadow' | 'band' | 'plain'; position: 'top' | 'center' | 'bottom'; color: string; size: number; enter?: Animation | null; exit?: Animation | null; transform?: Transform; glint?: boolean; depth?: TitleDepth | null; pin?: TitlePin | null; keep_clear?: KeepClear | null; stay_with?: StayWith | null; /** Cinematic depth: which way this lyric comes, and what it was before (lyric-depth.ts). */ lyric_depth?: LyricDepth | null;
   graphic?: ExplainerGraphic | null;
   source?:string|null;
+  /** Painted wood: the words take these colours in turn. */
+  word_colors?: string[] | null;
   subtitle?: string | null; subtitle_size?: number | null; subtitle_color?: string | null; subtitle_above?: boolean; subtitle_spacing?: number; spacing?: number; /** Added between its lines, in % of the title's size; below 0 brings them closer. */ line_spacing?: number; align?: 'left' | 'center' | 'right'; band_color?: string | null; font?: string | null; tamil_font?: string | null ; /** Words light up as they are sung: when each word starts, in the title's own seconds. */ /** A lyric line's own place and look before a one-click lyric layout, so Original can put it back. */ layout_original?: { position: 'top' | 'center' | 'bottom'; align: 'left' | 'center' | 'right'; style: TextItem['style']; size: number; transform: Transform; own: string[] } | null; karaoke?: { color: string; words: number[]; /** The sung word glows, as strongly as `levels` (0..2, GLOW_RATE a second) says. */ glow?: boolean; levels?: number[] } | null; /** credits: one title holds a credit block, each line styled by what it is. */ layout?: 'credits' | 'film' | 'corner' | null };
 export const REST_TRANSFORM: Transform = { x: 0.5, y: 0.5, scale: 1, opacity: 1, rotation: 0 };
 export type TextLayer = { id: string; kind: 'text'; depth?: number; name?: string; /** false: stays put when the main track is edited. */ ripple?: boolean; style?: Record<string, unknown>; hidden?: boolean; muted?: boolean; locked?: boolean; items: TextItem[] };

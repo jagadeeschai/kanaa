@@ -7,14 +7,14 @@ import { buildProgram, lookSource } from './look-shader';
 import look from './title-magic.glsl?raw';
 
 /**
- * Titles made of liquid gold, lightning, flowers or paint, in the preview. The backend (title_magic.py) decides where every
+ * Titles made of liquid gold, lightning, flowers, paint or painted wood, in the preview. The backend (title_magic.py) decides where every
  * stream, bolt and flower goes; how they look is title-magic.glsl, the same file the GPU engine compiles, so the preview
  * and the export are drawn by the same lines.
  */
 export type MagicTable = { bits: string; field: string; size: [number, number]; set: number[] };
 export type Magic = { enter?: MagicTable; exit?: MagicTable };
 
-const MADE_OF = new Set<Preset>(['molten-gold', 'lightning', 'marigold', 'roses', 'jasmine', 'paint']);
+const MADE_OF = new Set<Preset>(['molten-gold', 'lightning', 'marigold', 'roses', 'jasmine', 'paint', 'wood']);
 export const isMagic = (item: Pick<TextItem, 'enter' | 'exit'>) => Boolean((item.enter && MADE_OF.has(item.enter.preset)) || (item.exit && MADE_OF.has(item.exit.preset)));
 
 /** Which table draws the title `local` seconds in, and its own clock then; null when it is an ordinary title. As moment in title_magic.py. */

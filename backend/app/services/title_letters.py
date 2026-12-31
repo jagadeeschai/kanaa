@@ -23,7 +23,7 @@ MAX_LETTERS = 64  # Matches MAX_LETTERS in animation.ts: the preview shader's ar
 REACH = 0.3  # Of the title's size, in pixels at 720 wide: how far a glow or shadow pixel may be from its letter.
 
 
-def _draw(item: Text, fmt: Format, letter_ids: list[int] | None, group=lambda number: number) -> np.ndarray:
+def _draw(item: Text, fmt: Format, letter_ids: list[int] | None, group=lambda number: number, narrower: int = 0) -> np.ndarray:
     from app.services import ass_masks
     from app.services.timeline_service import render_text_image, write_title
     from app.services.font_service import fonts_dir
@@ -32,7 +32,7 @@ def _draw(item: Text, fmt: Format, letter_ids: list[int] | None, group=lambda nu
         if letter_ids is None:
             render_text_image(item, fmt, folder / 'out.png')
         else:
-            write_title(folder / 'title.ass', item, fmt, letter_ids=letter_ids, letter_group=group)
+            write_title(folder / 'title.ass', item, fmt, letter_ids=letter_ids, letter_group=group, narrower=narrower)
             if ass_masks.available():
                 return ass_masks.compose(ass_masks.masks((folder / 'title.ass').read_text(), fonts_dir(), (fmt.width, fmt.height)), (fmt.width, fmt.height))
             (folder / 'fonts').symlink_to(fonts_dir())
@@ -105,6 +105,23 @@ def _without_specks(numbered: np.ndarray, count: int) -> np.ndarray:
     return out
 
 
+WRAPPED_ALIKE = 0.85  # How much of the real letters the numbered drawing covers when both wrap at the same words.
+
+
+def _numbered(item: Text, fmt: Format, group, count: int, solid: np.ndarray, narrower: int = 0) -> tuple[np.ndarray, float]:
+    """Each letter's number where it is drawn, moved onto the real picture, and how much of the real letters it covers."""
+    coloured = _draw(item, fmt, [], group, narrower)
+    # Red is 3 × the number. Soft edges come back darkened by their coverage, so red is divided by alpha first.
+    red, alpha = coloured[..., 0].astype(np.float32), coloured[..., 3].astype(np.float32)
+    numbered = np.where(alpha >= 128, np.rint(red * 255 / np.maximum(alpha, 1) / 3), 0).astype(np.int32)
+    numbered[numbered > count] = 0
+    numbered = _without_specks(numbered, count)
+    if not numbered.any():
+        return numbered, 0.0
+    numbered = _lined_up(numbered, solid)
+    return numbered, float(((numbered > 0) & solid).sum() / max(1, solid.sum()))
+
+
 def letters_for(item: Text, fmt: Format) -> tuple[np.ndarray, list[tuple[int, int, int, int]]]:
     """The letter map (uint8, the frame's size) and each letter's box (x0, y0, x1, y1, exclusive), in reading order."""
     import cv2
@@ -119,16 +136,18 @@ def letters_for(item: Text, fmt: Format) -> tuple[np.ndarray, list[tuple[int, in
     count = min(total, MAX_LETTERS)
     # More letters than can move apart: neighbours share a number, in reading order.
     group = (lambda number: number) if total <= MAX_LETTERS else (lambda number: (number - 1) * MAX_LETTERS // total + 1)
-    coloured = _draw(item, fmt, [], group)
     picture = _draw(item, fmt, None)
-    # Red is 3 × the number. Soft edges come back darkened by their coverage, so red is divided by alpha first.
-    red, alpha = coloured[..., 0].astype(np.float32), coloured[..., 3].astype(np.float32)
-    numbered = np.where(alpha >= 128, np.rint(red * 255 / np.maximum(alpha, 1) / 3), 0).astype(np.int32)
-    numbered[numbered > count] = 0
-    numbered = _without_specks(numbered, count)
+    solid = _fill(picture, item)
+    numbered, covered = _numbered(item, fmt, group, count, solid)
+    if covered < WRAPPED_ALIKE:  # A line that only just fits can wrap elsewhere in this drawing: a little more or less room makes it wrap alike.
+        for share in (.012, -.012, .03, -.03):
+            other, better = _numbered(item, fmt, group, count, solid, round(share * width))
+            if better > covered + .02:
+                numbered, covered = other, better
+            if covered >= WRAPPED_ALIKE:
+                break
     if not numbered.any():
         return empty, []
-    numbered = _lined_up(numbered, _fill(picture, item))
     # Each visible pixel takes the number of the nearest numbered pixel, if near enough.
     distance, nearest = cv2.distanceTransformWithLabels((numbered == 0).astype(np.uint8), cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
     seeds = numbered[numbered > 0]  # In the same row-major order distanceTransformWithLabels numbers them.

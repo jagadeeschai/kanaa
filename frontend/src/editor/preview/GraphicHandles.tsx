@@ -4,7 +4,8 @@ import { t } from '../../i18n';
 type Point = [number, number];
 const clamp = (value: number) => Math.round(Math.max(.01, Math.min(.99, value)) * 1000) / 1000;
 
-export function GraphicHandles({ graphic, onChange }: { graphic: ExplainerGraphic; onChange: (graphic: ExplainerGraphic, group: string) => void }) {
+/** `offset`: how far the item's own movement has carried it from its place, in shares of the frame (birds fly). */
+export function GraphicHandles({ graphic, offset = [0, 0], onChange }: { graphic: ExplainerGraphic; offset?: Point; onChange: (graphic: ExplainerGraphic, group: string) => void }) {
   if ((graphic.kind === 'chapter-card' && graphic.card_mode === 'full') || graphic.kind === 'compare-divider' || graphic.kind === 'source') return null;
   const drag = (kind: 'from' | 'to' | 'size', event: React.PointerEvent<HTMLButtonElement>) => {
     event.stopPropagation(); event.currentTarget.setPointerCapture(event.pointerId);
@@ -25,13 +26,13 @@ export function GraphicHandles({ graphic, onChange }: { graphic: ExplainerGraphi
     const up = () => { target.removeEventListener('pointermove', move); target.removeEventListener('pointerup', up); };
     target.addEventListener('pointermove', move); target.addEventListener('pointerup', up);
   };
-  const handle = (kind: 'from' | 'to' | 'size', point: Point, label: string) => <button className={`ed-graphic-handle ${kind}`} aria-label={t(label)} title={t(label)} style={{ left: `${point[0] * 100}%`, top: `${point[1] * 100}%` }} onPointerDown={(event) => drag(kind, event)}/>;
+  const handle = (kind: 'from' | 'to' | 'size', point: Point, label: string) => <button className={`ed-graphic-handle ${kind}`} aria-label={t(label)} title={t(label)} style={{ left: `${(point[0] + offset[0]) * 100}%`, top: `${(point[1] + offset[1]) * 100}%` }} onPointerDown={(event) => drag(kind, event)}/>;
   const highlight = graphic.kind === 'circle' || graphic.kind === 'box' || graphic.kind === 'spotlight' || graphic.kind === 'backlight' || graphic.kind === 'lower-third' || graphic.kind === 'count-up' || graphic.kind === 'chapter-card' || graphic.kind === 'bar-chart' || graphic.kind === 'line-chart' || graphic.kind === 'pie-chart';
-  const sequence = graphic.kind === 'step-list' || graphic.kind === 'timeline-bar' || graphic.kind === 'icon' || graphic.kind === 'map' || graphic.kind === 'diagram' || graphic.kind === 'code';
+  const sequence = graphic.kind === 'step-list' || graphic.kind === 'timeline-bar' || graphic.kind === 'icon' || graphic.kind === 'doodle' || graphic.kind === 'birds' || graphic.kind === 'map' || graphic.kind === 'diagram' || graphic.kind === 'code';
   const outline = graphic.kind === 'outline';
   return <div className="ed-graphic-handles" aria-label={t('Graphic handles')}>
     {!highlight && !outline && !sequence && handle('from', graphic.from, 'Move arrow tail')}
     {handle('to', graphic.to, highlight || outline || sequence ? 'Move highlight' : 'Move arrow point')}
-    {(highlight || sequence) && handle('size', [clamp(graphic.to[0] + graphic.width / 2), clamp(graphic.to[1] + graphic.height / 2)], 'Resize highlight')}
+    {(highlight || sequence) && graphic.kind !== 'birds' && handle('size', [clamp(graphic.to[0] + graphic.width / 2), clamp(graphic.to[1] + graphic.height / 2)], 'Resize highlight')}
   </div>;
 }

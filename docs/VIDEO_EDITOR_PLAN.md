@@ -924,3 +924,12 @@ The people or drawn characters of a photo move by themselves (How they move, in 
 - **The beat.** The host asks for the song's beats when the video is made and turns them into seconds of that video. If the clip or the song moves later the panel says so and offers to make it again.
 - **Speed.** About 8 s for 4 s at 2560 wide, after the picture's layers (25 to 50 s, once).
 - **Limits.** Photos only. Legs do not step. In a crowd, people cut together move within the scene, so what is right beside them moves a little too. An untapped stick or brush bends slightly. Not in Movie magic or Song to video, no CPU version.
+
+## Painted wood, hand-drawn marks and birds (December 2026)
+
+Made for the owner's வாழ்வு lyric video first, then built into Kanaa.
+
+- **Painted wood** (title preset `wood`, kind 6 of `title_magic.py`; How it appears in the easy editor, Text → Titles in All tools). Each line stands on a slightly see-through white board with its words carved in it. As a word is sung, paint fills it, in the title's Word colours (`word_colors`, one to eight, taken in turn). Drawn once in `title-magic.glsl` for the preview and the export.
+- **Marks** (graphic `doodle`, 24 of them: notes, strum lines, hearts, sparkles, surprise and so on) and **birds** (graphic `birds`, 1 to 6, from the side or from above). Text → Graphics → Hand-drawn marks and birds. They are shapes drawn by the stroke kernel, not pictures, so they stay sharp at 4K. Birds beat their wings and cross on ordinary x and y keyframes, so their path can be changed; the drag handle rides with them.
+- **Measured.** Marks and birds match the ffmpeg fallback at 37 to 39 dB.
+- **Limits.** Wood is for flat titles only and has no CPU version. The grey boards with charcoal letters and the two halves that join, both in வாழ்வு, were made for that video and are not in Kanaa. Marks do not look for faces: drag them clear.

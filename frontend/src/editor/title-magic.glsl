@@ -202,6 +202,8 @@ vec3 bitAt(All all, vec4 r0, vec4 r1, vec4 r2, vec2 corner) {
     flying(all, r0, r1, r2, at, more);
     seen = more.x > 0.0 && (more.z > 0.0) == (all.stage > 0.5);
     from = at.xy - 1.45 * at.z; to = at.xy + 1.45 * at.z;
+  } else if (kind > 9.5) {  // A board, or where a word's paint goes on it.
+    seen = all.stage < 0.5; from = r0.xy - 2.0 * all.px; to = r0.zw + 2.0 * all.px;
   } else if (kind > 8.5) {
     seen = (age >= 0.0 || all.leaving > 0.5) && all.stage < 0.5; from = r0.xy - 1.6 * r1.z; to = r0.xy + 1.6 * r1.z;
   } else if (kind > 7.5) {
@@ -240,6 +242,15 @@ vec4 splashDrawn(All all, vec4 r0, vec4 r1, vec2 p) {
   float here = all.leaving > 0.5 ? 1.0 - grown : smoothstep(grown + soft, grown - soft, far) * step(0.01, grown);
   if (all.leaving > 0.5) here *= smoothstep(1.0 + soft, 1.0 - soft, far);
   return vec4(all.strike.xyz * (0.96 - 0.10 * o.y / r1.z), 1.0) * here;
+}
+
+/** Where a board is: straight planks cut by hand, so no edge is quite true. Its wood is painted in `wooden`. */
+vec4 boardDrawn(All all, vec4 r0, vec4 r1, vec4 r2, vec2 p) {
+  float rough = 0.05 * all.tall, luck = 40.0 * r1.w + 7.0 * r2.y;
+  vec2 q = p + rough * (vec2(noise(vec2(p.y / (0.9 * all.tall), luck)), noise(vec2(p.x / (1.6 * all.tall), luck + 5.0))) - 0.5);
+  vec2 far = abs(q - 0.5 * (r0.xy + r0.zw)) - 0.5 * (r0.zw - r0.xy) + r1.z;
+  float out_ = length(max(far, vec2(0.0))) + min(max(far.x, far.y), 0.0) - r1.z;
+  return vec4(0.0, 0.0, 0.0, 1.0) * smoothstep(0.7 * all.px, -0.7 * all.px, out_);
 }
 
 /** One bit at a point of the frame: its colour times how solid it is, and how solid. Light alone is not solid at all. */
@@ -289,6 +300,8 @@ vec4 bitDrawn(All all, vec4 r0, vec4 r1, vec4 r2, vec2 p, TEX field) {
     float shade = 0.34 * smoothstep(1.35, 0.55, length(dark)) * (1.0 - smoothstep(0.0, 0.25, more.z)), alpha = f.a + shade * (1.0 - f.a);
     return vec4(f.rgb * f.a, alpha) * more.x;
   }
+  if (kind > 10.5) return vec4(0.2 + 0.8 * vec3(r1.zw, r2.y), 0.0) * step(r0.x, p.x) * step(p.x, r0.z);  // Only its colour: how far it has got is in the field.
+  if (kind > 9.5) return boardDrawn(all, r0, r1, r2, p);
   if (kind > 8.5) return splashDrawn(all, r0, r1, p);
   if (kind > 7.5) return strokeDrawn(all, r0, r1, r2, p);
   vec4 at = drifting(all, r0, r1, r2);
@@ -388,8 +401,51 @@ vec4 softened(TEX from, vec2 uv, vec2 step_) {
 }
 vec3 eased(vec3 c) { vec3 over = max(c - 0.78, vec3(0.0)); return min(c, vec3(0.78)) + 0.22 * (1.0 - exp(-over / 0.22)); }  // Bright light rolls off instead of clipping.
 
+/** The board is set down in five poses and taken up in three, twelve a second: how far off it is held, its turn, how much of it shows. */
+vec3 held(All all) {
+  if (all.leaving > 0.5) {
+    float n = floor(3.0 * all.t / max(all.end, 0.01));
+    return n < 0.5 ? vec3(-0.010, 0.0, 0.85) : n < 1.5 ? vec3(-0.020, 0.0, 0.55) : n < 2.5 ? vec3(-0.030, 0.0, 0.22) : vec3(0.0);
+  }
+  float n = floor(all.t * 12.0 + 0.001);
+  return n < 0.5 ? vec3(0.050, -0.050, 0.55) : n < 1.5 ? vec3(0.020, 0.026, 1.0) : n < 2.5 ? vec3(-0.006, -0.014, 1.0) : n < 3.5 ? vec3(0.003, 0.007, 1.0) : vec3(0.0, 0.0, 1.0);
+}
+/** Pale wood you can just see through, with the letters carved in it and filled with thick paint. */
+vec4 wooden(All all, vec2 p, TEX field, TEX air) {
+  vec3 pose = held(all);
+  vec2 middle = all.box.xy + 0.5 * all.box.zw, q = middle + turned(p - middle, -pose.y) - vec2(0.0, pose.x * all.frame.y);
+  float u = max(all.unit, 0.025 * all.tall), thick = 0.10 * all.tall;
+  vec4 here = SEE(air, SPOT(q / all.frame));
+  float board = here.a, side = SEE(air, SPOT((q - vec2(0.0, thick)) / all.frame)).a, shade = 0.0;
+  for (int i = 0; i < 12; i++) {  // Its shadow on whatever is behind.
+    float a = 2.4 * float(i), far = 0.30 * all.tall * sqrt((float(i) + 0.5) / 12.0);
+    shade += SEE(air, SPOT((q - vec2(0.0, 0.24 * all.tall) + far * vec2(cos(a), sin(a))) / all.frame)).a / 12.0;
+  }
+  vec2 g = q / all.tall;
+  float bend = noise(g * vec2(0.35, 1.3)), lines = noise(vec2(0.55 * g.x + 3.0 * bend, 15.0 * g.y + 2.5 * bend)), fine = noise(vec2(1.4 * g.x, 46.0 * g.y));
+  vec3 wood = mix(vec3(0.93, 0.87, 0.76), vec3(0.80, 0.71, 0.57), 0.55 * smoothstep(0.35, 0.85, lines) + 0.18 * fine);
+  float up = SEE(air, SPOT((q - vec2(0.0, 1.8 * u)) / all.frame)).a, down = SEE(air, SPOT((q + vec2(0.0, 1.8 * u)) / all.frame)).a;
+  vec3 face = wood * (1.0 + 0.16 * (1.0 - up) - 0.20 * (1.0 - down));
+  vec4 f = fieldAt(all, field, q);
+  float ink = smoothstep(-0.6 * all.px, 0.6 * all.px, f.x), edge = smoothstep(-2.2 * u, 0.0, f.x) * (1.0 - ink), light = dot(f.yz, vec2(-0.45, -0.89));
+  face *= 1.0 + 0.10 * edge * clamp(-2.0 * light + 0.4, -1.0, 1.0);
+  // Unpainted, the letters are hollows: dark where the wood hangs over them, paler at the foot.
+  vec3 carved = wood * vec3(0.42, 0.38, 0.36) * (1.0 - 0.45 * clamp(light, -1.0, 1.0));
+  vec3 paint = clamp((here.rgb - 0.2) / 0.8, vec3(0.0), vec3(1.0));
+  float brushed = 0.6 * noise(vec2(q.x / (0.5 * all.nib), q.y / (0.12 * all.nib))) + 0.4 * noise(q / (0.35 * all.nib));
+  vec3 wet = paint * (0.84 + 0.18 * brushed) * (1.0 + 0.26 * clamp(light, -1.0, 1.0)) + 0.22 * pow(clamp(light, 0.0, 1.0), 6.0);
+  float age = all.t - f.w + 0.05 * (brushed - 0.5), done = all.leaving > 0.5 ? 1.0 : smoothstep(0.0, 0.03, age);
+  vec3 letter = mix(carved, wet, done * step(0.15, most(here.rgb)));
+  vec4 c = vec4(mix(face, letter, ink), 1.0) * mix(0.78, 1.0, max(ink, 0.6 * edge)) * board;
+  vec4 below = vec4(wood * 0.50, 1.0) * 0.92 * side * (1.0 - board);
+  c += below;
+  c += vec4(vec3(0.05, 0.03, 0.02), 1.0) * 0.40 * shade * (1.0 - c.a) * (1.0 - board);
+  return vec4(min(c.rgb, vec3(c.a)), c.a) * pose.z;
+}
+
 /** The title: its colour times how solid it is, and how solid. */
 vec4 finished(All all, vec2 p, TEX words, TEX field, TEX air, TEX near, TEX wide) {
+  if (all.kind > 5.5) return wooden(all, p, field, air);
   vec2 uv = SPOT(p / all.frame);
   vec4 f = fieldAt(all, field, p), own, bits = SEE(air, uv); vec3 hot;
   lettered(all, p, WORDS(words, uv), f, own, hot);
