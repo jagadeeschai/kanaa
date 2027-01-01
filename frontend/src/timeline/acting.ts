@@ -6,7 +6,7 @@ import { centred } from './simple-pictures.ts';
 
 export const ACTS: { id: ActStyle | 'none'; label: string; /** Where there is little room. */ short: string; about: string }[] = [
   { id: 'none', label: 'Still', short: 'Still', about: 'They stay as they are in the picture.' },
-  { id: 'gentle', label: 'Gently', short: 'Gently', about: 'They breathe, sway a little and blink, and the wind moves hair and clothes.' },
+  { id: 'gentle', label: 'Gently', short: 'Gently', about: 'They breathe, sway a little, blink and look about, and the wind moves hair and clothes.' },
   { id: 'beat', label: 'To the beat', short: 'Beat', about: 'They bounce and nod to the song, and strike with what they hold.' },
   { id: 'pull', label: 'Pull together', short: 'Pull', about: 'They all lean back and heave together, on every second beat.' },
 ];

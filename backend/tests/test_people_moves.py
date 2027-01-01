@@ -28,7 +28,7 @@ def layers(folder: Path, person: dict = PERSON) -> None:
         cv2.imwrite(str(folder / f'{name}.png'), picture)
         cv2.imwrite(str(folder / f'{name}-near.png'), np.full((H, W), 20000 if name == 'back' else 45000, np.uint16))
     (folder / 'facts.json').write_text(json.dumps(FACTS))
-    (folder / 'people-1.json').write_text(json.dumps([person]))
+    (folder / 'people-2.json').write_text(json.dumps([person]))
 
 
 class Asking(unittest.TestCase):
@@ -64,7 +64,7 @@ class Planning(unittest.TestCase):
 
     def test_they_move_with_the_song(self):
         drives, hits = self.plan()
-        self.assertEqual((drives.shape, hits.shape), ((75, 1, 8), (75, 4)))
+        self.assertEqual((drives.shape, hits.shape), ((75, 1, 10), (75, 4)))
         self.assertTrue(np.isfinite(drives).all() and np.isfinite(hits).all())
         bounce = drives[15:60, 0, 0]
         self.assertGreater(np.ptp(bounce), 1.0)
@@ -76,6 +76,33 @@ class Planning(unittest.TestCase):
             drives, _ = self.plan(style)
             self.assertLess(np.abs(np.diff(drives[:, 0, 0])).max(), 0.03 * PERSON['tall'], style)
             self.assertLess(np.abs(np.diff(drives[:, 0, 1:3], axis=0)).max(), 0.05, style)
+
+    def test_their_eyes_rest_and_glance_aside(self):
+        times = np.arange(300) / 30
+        where = moves.glances(times, 0)
+        self.assertLessEqual(np.abs(where).max(), 1)
+        self.assertGreater(np.abs(where[:, 0]).max(), 0.5, 'they look aside')
+        self.assertGreater((np.abs(where[:, 0]) < 0.1).mean(), 0.4, 'and mostly rest on what they look at')
+        self.assertFalse(np.allclose(where, moves.glances(times, 1)), 'not everybody at the same moment')
+        self.assertEqual(np.abs(self.plan('gentle')[0][:, 0, 8:]).max(), 0, 'nobody whose eyes are not seen')
+        drives, _ = moves.plan([{**PERSON, 'eyes': [[310, 75, 8, 4, 0]], 'irises': [[310, 75, 3]]}], [], 'gentle', 1, [], 300, 30, False)
+        self.assertGreater(np.abs(drives[:, 0, 8]).max(), 0.5)
+
+    def test_an_eye_is_measured_from_its_outline(self):
+        light = np.full((200, 300), 150, np.uint8)
+        outline = [(150 + 40 * np.cos(a), 100 + 16 * np.sin(a)) for a in np.linspace(0, 2 * np.pi, 16, endpoint=False)]
+        cv2.fillPoly(light, [np.int32(outline)], 235)
+        cv2.circle(light, (160, 100), 14, 30, -1)
+        eye = moves.eye_of(light, outline, moves.OPEN)
+        self.assertLess(np.hypot(eye['iris'][0] - 160, eye['iris'][1] - 100), 3)
+        self.assertLess(abs(eye['iris'][2] - 14), 4)
+        shut = [(x, 100 + (y - 100) * 0.3) for x, y in outline]
+        self.assertIsNone(moves.eye_of(light, shut, moves.OPEN), 'somebody looking down does not blink')
+
+    def test_a_close_up_is_somebody_too(self):
+        close = moves.person_of({'nose': [(320, 120)], 'neck': [(320, 230)]}, (W, H))
+        self.assertIsNotNone(close, 'head and shoulders fill the picture')
+        self.assertLess(close['root'][1], close['foot'][1])
 
     def test_a_stick_strikes_on_the_beat(self):
         stick = {'person': 0, 'side': 0, 'layer': 2, 'strikes': True, 'tip': [430, 190]}
@@ -115,10 +142,28 @@ class Drawing(unittest.TestCase):
             tops = [int(np.argmax(frame.max(axis=1) > 128)) for frame in masks]
             self.assertGreater(max(tops) - min(tops), 1, 'their cut-out goes with them')
 
+    def test_their_eyes_turn_and_close(self):
+        with tempfile.TemporaryDirectory() as place:
+            folder = Path(place)
+            layers(folder, {**PERSON, 'eyes': [[320, 78, 14, 7, 0]], 'irises': [[320, 78, 5]]})
+            front = cv2.imread(str(folder / 'front.png'), cv2.IMREAD_UNCHANGED)
+            cv2.ellipse(front, (320, 78), (14, 7), 0, 0, 360, (245, 245, 245, 255), -1)
+            cv2.circle(front, (320, 78), 5, (20, 20, 20, 255), -1)
+            cv2.imwrite(str(folder / 'front.png'), front)
+            cameras, onward, acts = living.shot(folder, 4, 30, 'still', 1, act=living.act_of({'style': 'gentle'}))
+            living.render(folder, cameras, 30, folder / 'a.mp4', onward=onward, acts=acts)
+            film = self.frames(folder / 'a.mp4').mean(axis=-1)
+            at = film.shape[2] / W
+            eye = film[:, round(68 * at):round(88 * at), round(304 * at):round(336 * at)]
+            dark = [np.nonzero(frame < 70)[1].mean() if (frame < 70).sum() > 20 else np.nan for frame in eye]
+            self.assertGreater(np.nanmax(dark) - np.nanmin(dark), 1.0, 'the iris goes aside')
+            white = (eye > 215).sum(axis=(1, 2))
+            self.assertLess(white.min(), 0.4 * np.median(white), 'the lids close')
+
     def test_nobody_to_move_is_said_in_plain_words(self):
         with tempfile.TemporaryDirectory() as place:
             layers(Path(place))
-            (Path(place) / 'people-1.json').write_text('[]')
+            (Path(place) / 'people-2.json').write_text('[]')
             with self.assertRaisesRegex(ValueError, 'nobody large enough'):
                 self.film(Path(place), {'style': 'gentle'})
 

@@ -1,5 +1,5 @@
 """The people in a picture move by themselves (the `act` of a living link): they breathe, sway, bounce on the song's beat or
-pull together, their hair and cloth stir, they blink, and what one of them holds (a drumstick, a brush) swings stiffly with
+pull together, their hair and cloth stir, they blink and look about, and what one of them holds (a drumstick, a brush) swings stiffly with
 the hand. `study` finds once a picture who is in it: joints (native/body_joints.swift, Apple Vision, which reads drawn people
 too), eyes, and whether they wear cloth that hangs between their feet. `plan` says how each of them moves at every frame, and
 is tested without a GPU. native/living_render.swift bends the picture's layers with it before anything else is drawn
@@ -19,17 +19,22 @@ from pathlib import Path
 import numpy as np
 
 logger = logging.getLogger(__name__)
-VERSION = 1  # Of what is known about a picture (people-1.json, held-1-...).
-MOVES = 2  # Of how they move. All of it is small: at three times this, faces and clothes swam like something under water.
+VERSION = 2  # Of who is in a picture (people-2.json). 2: close-ups too, and everybody's eyes.
+HOLDING = 1  # Of what they hold (held-1-...).
+MOVES = 3  # 3: they look about. Of how they move. All of it is small: at three times this, faces and clothes swam like something under water.
 STYLES = ('gentle', 'beat', 'pull')
 AMOUNT = (0.3, 1.6)
 MOST_PEOPLE, MOST_HELD, MOST_BEATS = 8, 4, 300
+OPEN = 0.26  # How tall an eye is against its width at least, or its lid is down already.
+CLOSE = 900  # Pixels a face is looked at, for its eyes.
+LIGHTER = 46  # How much lighter than the nearer eye the other one may be at its darkest (of 255), or it is no eye.
+GLANCE = 0.34  # How far eyes turn to look aside, against the half width of an iris.
 SMALLEST = 0.10  # From neck to feet, as a share of the picture's height: anybody smaller is left as they are.
 BEAT = 0.5  # Seconds, where there is no song.
 SLOWEST_FLASH = 0.36  # Seconds between two rings of light at least: never near three a second.
 RINGS = 3  # How many are on their way at once.
-PERSON = 36  # Numbers for each person, as living_render reads them (its Person).
-DRIVE = 8  # And for each of them at every frame (its Drive).
+PERSON = 44  # Numbers for each person, as living_render reads them (its Person).
+DRIVE = 10  # And for each of them at every frame (its Drive).
 HELD = 8
 NOBODY = 'Kanaa found nobody large enough in this picture to move by themselves.'
 NOTHING_HELD = 'Kanaa could not tell what they hold there. Tap the middle of it.'
@@ -165,6 +170,9 @@ def person_of(joints: dict[str, list[tuple[float, float]]], size: tuple[int, int
     else:
         foot = (root[0], root[1] + 1.2 * trunk)
     foot = (foot[0], min(foot[1], 1.1 * height))  # Seen to the waist: held where the picture ends.
+    if root[1] > neck[1] + 0.75 * (foot[1] - neck[1]):  # A close-up: their hips are below the picture.
+        root = tuple(np.add(neck, np.multiply(np.subtract(root, neck), 0.6 * max(foot[1] - neck[1], 1) / max(root[1] - neck[1], 1))))
+        trunk = float(np.hypot(*np.subtract(neck, root)))
     tall = foot[1] - neck[1]
     if tall < SMALLEST * height or tall < 0.8 * trunk:
         return None
@@ -191,8 +199,8 @@ def hangs(person: dict, cover: np.ndarray) -> float:
     return 1.0 if min(seen) > 0.9 else 0.0
 
 
-def looked(picture: np.ndarray) -> list[dict[str, list[tuple[float, float]]]]:
-    """The joints of everyone in a picture (BGR), by name, in pixels."""
+def seen(picture: np.ndarray) -> tuple[list[dict[str, list[tuple[float, float]]]], list[dict]]:
+    """Everyone's joints by name, and the faces (`box`: left, top, right, bottom; `eyes`: their outlines), in pixels."""
     import cv2
     from app.services.cutout_service import helper
     from app.services.living_picture_service import JOINT_FINDER
@@ -208,7 +216,147 @@ def looked(picture: np.ndarray) -> list[dict[str, list[tuple[float, float]]]]:
             if sure > (0.15 if name in ('nose', 'eye', 'ear', 'neck') else 0.3):
                 joints.setdefault(name, []).append((x * width, y * height))
         out.append(joints)
+    faces = [{'box': [face['box'][0] * width, face['box'][1] * height, face['box'][2] * width, face['box'][3] * height],
+              'eyes': [[(x * width, y * height) for x, y in eye] for eye in face['eyes']]} for face in found.get('faces', [])]
+    return out, faces
+
+
+def middle_of(joints: dict[str, list[tuple[float, float]]]) -> np.ndarray | None:
+    points = joints.get('eye') or joints.get('nose') or joints.get('ear')
+    return np.mean(points, axis=0) if points else None
+
+
+def looked(picture: np.ndarray) -> list[dict[str, list[tuple[float, float]]]]:
+    """The joints of everyone in a picture (BGR), by name, in pixels. Vision sees nobody where a head and shoulders fill the
+    picture, so it is asked again with room round it; and a face by itself is somebody too."""
+    import cv2
+    height, width = picture.shape[:2]
+    out, faces = seen(picture)
+    new = lambda at, far: all((other := middle_of(joints)) is None or np.hypot(*(other - at)) > far for joints in out)  # noqa: E731
+    up, aside = height // 2, width // 2
+    more, _ = seen(cv2.copyMakeBorder(picture, up, height, aside, aside, cv2.BORDER_REPLICATE))
+    for joints in more:
+        joints = {name: [(x - aside, y - up) for x, y in points] for name, points in joints.items()}
+        head = middle_of(joints)
+        if head is None or not joints.get('neck'):
+            continue
+        if 0 <= head[0] < width and 0 <= head[1] < height and new(head, 0.7 * float(np.hypot(*(head - joints['neck'][0])))):
+            out.append(joints)
+    for face in faces:
+        left, top, right, bottom = face['box']
+        middle, tall = np.array([(left + right) / 2, (top + bottom) / 2]), bottom - top
+        if tall > 0.12 * height and new(middle, 0.6 * tall):
+            out.append({'nose': [tuple(middle)], 'neck': [(float(middle[0]), float(middle[1] + 0.95 * tall))]})
     return out
+
+
+def eye_of(light: np.ndarray, outline: list[tuple[float, float]], open_: float) -> dict | None:
+    """An eye from its outline: `eye` (x, y, half width, half height, tilt) and `iris` (x, y, half width; None where it
+    is not clear). None for one less open than `open_`, which is shut, looks down or is hardly seen. `light`: the
+    picture's brightness."""
+    import cv2
+    shape = cv2.moments(np.float32(outline))
+    area = shape['m00']
+    if area < 12:
+        return None
+    x, y, a, b, c = shape['m10'] / area, shape['m01'] / area, shape['mu20'] / area, shape['mu02'] / area, shape['mu11'] / area
+    tilt, spread = 0.5 * np.arctan2(2 * c, a - b), np.hypot((a - b) / 2, c)
+    wide, high = 2 * np.sqrt((a + b) / 2 + spread), 2 * np.sqrt(max((a + b) / 2 - spread, 0.1))
+    if abs(tilt) > 0.9 or high / wide < open_:
+        return None
+    size = 96  # Laid level: the iris is the dark between the whites.
+    out, down = np.meshgrid(np.linspace(-1, 1, size), np.linspace(-0.55, 0.55, size // 2))
+    level = cv2.remap(light, np.float32(x + out * wide * np.cos(tilt) - down * high * np.sin(tilt)), np.float32(y + out * wide * np.sin(tilt) + down * high * np.cos(tilt)), cv2.INTER_LINEAR)
+    row = cv2.GaussianBlur(level.astype(np.float32), (5, 5), 0).mean(axis=0)
+    dark, bright = float(np.percentile(row, 8)), float(np.percentile(row, 92))
+    iris = None
+    if bright - dark > 22:
+        shade = row < (dark + bright) / 2
+        ends = np.flatnonzero(np.diff(np.concatenate([[0], shade.astype(int), [0]])))
+        runs = [(from_, to) for from_, to in zip(ends[::2], ends[1::2]) if to - from_ >= 0.16 * size]
+        # Not the shadow in a corner: the one that holds the darkest place.
+        inner = np.flatnonzero((np.abs(np.linspace(-1, 1, size)) < 0.75))
+        darkest = inner[int(np.argmin(row[inner]))]
+        run = next((run for run in runs if run[0] <= darkest < run[1]), None)
+        if run and run[1] - run[0] < 0.72 * size:
+            at, half = (run[0] + run[1] - 1) / (size - 1) - 1, (run[1] - run[0]) / size
+            iris = (float(x + at * wide * np.cos(tilt)), float(y + at * wide * np.sin(tilt)), float(half * wide))
+    return {'eye': (float(x), float(y), float(wide * 1.04), float(high * 1.12), float(tilt)), 'iris': iris, 'dark': dark}
+
+
+def grown(lab: np.ndarray, eye: tuple, iris: tuple | None) -> tuple:
+    """The eye as large as its white is: very large drawn eyes are larger than the outline Vision gives them."""
+    import cv2
+    x, y, wide, high, tilt = eye
+    reach = int(max(2.4 * wide, 4.8 * high)) + 2
+    left, top = max(0, int(x) - reach), max(0, int(y) - reach)
+    part = lab[top:int(y) + reach, left:int(x) + reach].astype(np.float32)
+    ys, xs = np.mgrid[:part.shape[0], :part.shape[1]].astype(np.float32)
+    ahead, aside = xs + left - x, ys + top - y
+    across, down = ahead * np.cos(tilt) + aside * np.sin(tilt), -ahead * np.sin(tilt) + aside * np.cos(tilt)
+    light, colour = part[..., 0], np.hypot(part[..., 1] - 128, part[..., 2] - 128)
+    skin = (down > 3.2 * high) & (down < 4.6 * high) & (np.abs(across) < wide)
+    if skin.sum() < 20 or (shade := float(np.median(colour[skin]))) < 8:
+        return eye
+    white = (colour < 0.6 * shade) & (light > 0.8 * float(np.median(light[skin]))) & (np.abs(across) < 2.3 * wide) & (np.abs(down) < 3.2 * high)
+    parts = white.astype(np.uint8)
+    if iris:
+        parts |= (np.hypot(xs + left - iris[0], ys + top - iris[1]) < iris[2]).astype(np.uint8)
+    _, labels = cv2.connectedComponents(cv2.morphologyEx(parts, cv2.MORPH_OPEN, np.ones((2, 2), np.uint8)))
+    mine = [k for k in np.unique(labels[np.hypot(across / wide, down / high) < 0.8]) if k]
+    here = np.isin(labels, mine) & (parts > 0)
+    if here.sum() < 20:
+        return eye
+    if not 1.15 < here.sum() / (np.pi * wide * high) * 1.1 < 7:
+        return eye
+    # Laid along the eye as it really lies, and wide enough to cover it to its corners.
+    a, b = across[here], down[here]
+    turn = float(np.clip(0.5 * np.arctan2(2 * np.cov(a, b)[0, 1], a.var() - b.var()), -0.5, 0.5))
+    a, b = a * np.cos(turn) + b * np.sin(turn), -a * np.sin(turn) + b * np.cos(turn)
+    (from_, to), (up, low) = np.percentile(a, (0.5, 99.5)), np.percentile(b, (1, 99))
+    new_wide, new_high, a, b = (to - from_) / 2 * 1.1, (low - up) / 2 * 1.08, (from_ + to) / 2, (up + low) / 2
+    if not OPEN < new_high / new_wide < 1:
+        return eye
+    over, under = a * np.cos(turn) - b * np.sin(turn), a * np.sin(turn) + b * np.cos(turn)
+    return (float(x + over * np.cos(tilt) - under * np.sin(tilt)), float(y + over * np.sin(tilt) + under * np.cos(tilt)), float(new_wide), float(new_high), tilt + turn)
+
+
+def eyes_of(picture: np.ndarray, head: tuple[float, float], far: float) -> list[dict]:
+    """The open eyes of somebody whose head is at `head`, `far` above their neck: their face is looked at from close by."""
+    import cv2
+    reach = max(24, int(1.1 * far))
+    left, top = int(head[0]) - reach, int(head[1]) - reach
+    near = cv2.copyMakeBorder(picture, reach, reach, reach, reach, cv2.BORDER_REPLICATE)[max(0, top + reach):max(0, top + 3 * reach), max(0, left + reach):max(0, left + 3 * reach)]
+    if min(near.shape[:2]) < 24:
+        return []
+    zoom = CLOSE / max(near.shape[:2])
+    _, faces = seen(cv2.resize(near, None, fx=zoom, fy=zoom, interpolation=cv2.INTER_AREA if zoom < 1 else cv2.INTER_CUBIC))
+    left, top = max(left, -reach), max(top, -reach)
+    place = lambda x, y: (x / zoom + left, y / zoom + top)  # noqa: E731
+    faces = [face for face in faces if np.hypot(*np.subtract(place((face['box'][0] + face['box'][2]) / 2, (face['box'][1] + face['box'][3]) / 2), head)) < 0.75 * far]
+    if not faces:
+        return []
+    face = min(faces, key=lambda face: np.hypot(*np.subtract(place((face['box'][0] + face['box'][2]) / 2, (face['box'][1] + face['box'][3]) / 2), head)))
+    light = cv2.cvtColor(picture, cv2.COLOR_BGR2GRAY)
+    outlines = [[place(x, y) for x, y in outline] for outline in face['eyes']]
+    if not any(eye_of(light, outline, OPEN) for outline in outlines):
+        return []
+    found = [eye for outline in outlines if (eye := eye_of(light, outline, 0.6 * OPEN))]  # Nobody winks: with one open, so is the other.
+    if len(found) == 2:
+        found.sort(key=lambda eye: -eye['eye'][2])
+        small = found[1]['eye'][2] / found[0]['eye'][2]
+        if small < 0.45 or found[1]['dark'] > found[0]['dark'] + LIGHTER:  # At the very edge of a face seen from the side it is only a guess.
+            found.pop()
+    lab = cv2.cvtColor(picture, cv2.COLOR_BGR2LAB)
+    if found:  # The nearer eye says how much larger both are.
+        old = found[0]['eye']
+        new = grown(cv2.cvtColor(picture, cv2.COLOR_BGR2LAB), old, found[0]['iris'])
+        for eye in found[1:]:
+            x, y, wide, high, tilt = eye['eye']
+            share = wide / old[2]
+            eye['eye'] = (x + (new[0] - old[0]) * share, y + (new[1] - old[1]) * share, wide * new[2] / old[2], high * new[3] / old[3], tilt + new[4] - old[4])
+        found[0]['eye'] = new
+    return found
 
 
 def study(folder: Path) -> list[dict]:
@@ -228,8 +376,9 @@ def study(folder: Path) -> list[dict]:
         inside = [cover[int(np.clip(y, 0, height - 1)), int(np.clip(x, 0, width - 1))] > 0.5 for x, y in points]
         person['front'] = sum(inside) >= 2
         person['cloth'] = hangs(person, cover) if person['front'] else 0.0
-        eyes = joints.get('eye', [])
-        person['eyes'] = eyes_near(lab, *eyes) if len(eyes) == 2 else None
+        eyes, points = eyes_of(picture, person['head'], person['far']), joints.get('eye', [])
+        person['eyes'] = [eye['eye'] for eye in eyes] or (eyes_near(lab, *points) if len(points) == 2 else None)
+        person['irises'] = [eye['iris'] for eye in eyes]
         people.append(person)
     people = sorted(people, key=lambda person: -person['tall'])[:MOST_PEOPLE]
     temporary = kept.with_suffix('.tmp')
@@ -239,7 +388,7 @@ def study(folder: Path) -> list[dict]:
 
 
 def held_folder(folder: Path, holds: list) -> Path:
-    return folder / f"held-{VERSION}-{hashlib.sha256(json.dumps(holds).encode()).hexdigest()[:10]}"
+    return folder / f"held-{HOLDING}-{hashlib.sha256(json.dumps(holds).encode()).hexdigest()[:10]}"
 
 
 def hold(folder: Path, holds: list) -> tuple[Path, list[dict]]:
@@ -341,9 +490,25 @@ def blinks(times: np.ndarray, who: int) -> np.ndarray:
     return out
 
 
+def glances(times: np.ndarray, who: int) -> np.ndarray:
+    """Where their eyes turn, (times, 2): across and down, -1 to 1. They rest on what they look at, go quickly to something
+    beside it every second or two, and come back; held eyes are never quite still."""
+    dice = np.random.default_rng(101 + 37 * who)
+    out, at, place = np.zeros((len(times), 2)), 0.5 + 0.9 * dice.random(), np.zeros(2)
+    away = False
+    while at < times[-1] + 0.2:
+        away = not away
+        to = np.array([dice.choice((-1, 1)) * (0.6 + 0.4 * dice.random()), 0.5 * (dice.random() - 0.5)]) if away else 0.16 * (dice.random(2) - 0.5)
+        out += (to - place)[None] * _ease(times, at, at + 0.10)[:, None]
+        place = to
+        at += 0.45 + 0.8 * dice.random() if away else 0.9 + 1.5 * dice.random()
+    return np.clip(out, -1, 1)
+
+
 def plan(people: list[dict], held: list[dict], style: str, amount: float, beats: list[float], count: int, fps: float, light: bool) -> tuple[np.ndarray, np.ndarray]:
     """How everyone moves: (frames, people, DRIVE) of bounce (pixels down at the head), lean, nod, left arm, right arm
-    (radians, clockwise as seen), breath (pixels), closed eyes and how strong the wind in their hair and cloth is; and
+    (radians, clockwise as seen), breath (pixels), closed eyes, how strong the wind in their hair and cloth is, and where
+    their eyes turn (across and down); and
     (frames, 4): how long ago the last three hits were, and the newest one's strength."""
     times = np.arange(count) / fps
     marks = steady_beats(beats, count / fps)
@@ -364,6 +529,8 @@ def plan(people: list[dict], held: list[dict], style: str, amount: float, beats:
         out[:, n, 5] = 0.0032 * tall * np.sin(2 * np.pi * times / 3.8 + own)
         out[:, n, 6] = blinks(times, n) if person.get('eyes') else 0
         out[:, n, 7] = 1.0
+        if any(person.get('irises') or []):
+            out[:, n, 8:10] = glances(times, n)
         if style == 'gentle':
             out[:, n, 1] = 0.0035 * np.sin(2 * np.pi * 0.14 * times + own)
             out[:, n, 2] = 0.014 * np.sin(2 * np.pi * 0.17 * times + 1.3 * own)
@@ -420,6 +587,9 @@ def record(people: list[dict], held: list[dict], drives: np.ndarray, hits: np.nd
                 row[20 + k] = 1
         for k, eye in enumerate(person.get('eyes') or []):
             row[24 + 5 * k:29 + 5 * k] = eye
+        for k, iris in enumerate(person.get('irises') or []):
+            row[36 + 3 * k:39 + 3 * k] = iris or (0, 0, 0)
+        row[42] = GLANCE
         row[22] = float(bool(person.get('eyes')))
     things = np.zeros((len(held), HELD), np.float32)
     for row, piece in zip(things, held):

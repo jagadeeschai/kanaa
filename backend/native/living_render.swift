@@ -697,7 +697,7 @@ struct Act {
     float2 size; float lit, pulls;        // lit: light goes out from where a thing held strikes. pulls: the scene goes with their hands too.
     float2 source; float strength, ages[3];
 };
-constant int PERSON = 36, DRIVE = 8, HELD = 8;
+constant int PERSON = 44, DRIVE = 10, HELD = 8;
 static float2 turned(float2 p, float2 about, float angle) {  // How far it goes; clockwise as seen.
     float2 d = p - about; float c = cos(angle) - 1, s = sin(angle);
     return float2(c * d.x - s * d.y, s * d.x + c * d.y);
@@ -763,30 +763,69 @@ kernel void posed(texture2d<float, access::write> far [[texture(0)]], constant A
     float2 p = float2(id) * 4 + 0.5;
     far.write(float4(origin(p, act, who, drives) - p, 0, 0), id);
 }
-/// An eye's lid comes down over it: the skin between brow and eye, drawn out. `line`: how much of the lashes is here.
-static float2 lidded(float2 p, constant float *e, float shut, thread float &line) {
-    float2 d = p - float2(e[0], e[1]); float c = cos(e[4]), s = sin(e[4]), u = d.x * c + d.y * s, v = -d.x * s + d.y * c;
-    float r = 1 - pow(u / (e[2] * 1.14), 2);
+/// An eye's lid comes down over it: skin as it is under the eye, a little in shadow, and the lashes that stood up over
+/// the eye hang from its edge. Nothing is drawn out, so long lashes stay lashes.
+static float4 lidded(float4 colour, texture2d<float> layer, float2 p, constant float *e, float shut) {
+    constexpr sampler even(filter::linear, address::clamp_to_edge, coord::pixel);
+    float2 d = p - float2(e[0], e[1]); float c = cos(e[4]), s = sin(e[4]), u = d.x * c + d.y * s, v = -d.x * s + d.y * c, high = e[3];
+    float r = 1 - pow(abs(u) / (e[2] * 1.22), 2.5);
+    if (r <= 0 || v < -3 * high || v > 3 * high) return colour;
+    auto at = [&](float x, float y) { return float2(e[0] + x * c - y * s, e[1] + x * s + y * c); };
+    float arc = high * 1.08 * sqrt(r), top = -arc, lid = top + shut * 1.97 * arc;
+    float3 skin = 0, cheek = 0, luma = float3(0.3, 0.59, 0.11);
+    for (int k = 0; k < 9; k++) cheek += layer.sample(even, at((k % 3 - 1) * 0.35 * e[2], (2.0 + 0.4 * (k / 3)) * high)).rgb / 9;
+    // Its colour is that of the skin right over and beside the eye, which lies in the same shadow; lashes and brow don't count.
+    float all = 0.12; skin = cheek * 0.8 * all;
+    for (int k = 0; k < 20; k++) {
+        float3 there = layer.sample(even, at((k % 5 - 2) * 0.42 * e[2], -(1.25 + 0.28 * (k / 5)) * high)).rgb;
+        float share = dot(there, luma) / max(dot(cheek, luma), 0.03), like = smoothstep(0.38, 0.6, share) * (1 - smoothstep(1.15, 1.4, share));
+        skin += there * like; all += like;
+    }
+    skin /= all;
+    float ends = smoothstep(0.0, 0.2, r), soft = max(0.10 * high, 0.7), come = smoothstep(0.0, 0.22, shut);
+    // The lid, from where the lashes began down to its edge.
+    float over = smoothstep(top - 0.75 * high, top - 0.30 * high, v) * (1 - smoothstep(lid - 0.5 * soft, lid + 0.5 * soft, v)) * come * ends;
+    float3 cloth = skin * mix(0.90, 1.06, smoothstep(top - 0.2 * high, lid, v)) * (1 - 0.13 * exp(-pow((v - top) / (0.16 * high), 2)));
+    colour.rgb = mix(colour.rgb, cloth, over);
+    // The edge, and the lashes turned down.
+    float below = (v - lid) / high;
+    if (below > -0.25 && below < 1.1) {
+        float3 lash = layer.sample(even, at(u, top - max(0.0, v - lid) * 1.15)).rgb;
+        float dark = saturate(1.15 - dot(lash, luma) / max(dot(skin, luma), 0.05));
+        float hang = smoothstep(-0.10, 0.0, below) * (1 - smoothstep(0.45, 0.95, below)) * dark;
+        float edge = 0.85 * exp(-pow(below / 0.11, 2));
+        colour.rgb = mix(colour.rgb, skin * float3(0.16, 0.11, 0.10), max(hang * 0.9, edge) * come * ends);
+    }
+    return colour;
+}
+/// The iris turns under lids that stay: `go` in pixels along the eye and across it. The white beside it gives way.
+static float2 glanced(float2 p, constant float *e, constant float *iris, float2 go) {
+    if (iris[2] < 0.5) return p;
+    float c = cos(e[4]), s = sin(e[4]); float2 d = p - at2(iris, 0), m = p - at2(e, 0);
+    float u = d.x * c + d.y * s, v = -m.x * s + m.y * c, x = m.x * c + m.y * s;
+    float r = 1 - pow(x / (e[2] * 1.02), 2);
     if (r <= 0) return p;
-    float arc = e[3] * 1.06 * sqrt(r), top = -arc, lid = top + shut * 1.94 * arc, brow = top - e[3] * 0.55;
-    line = max(line, saturate(shut * 2) * smoothstep(0.0, 0.25, r) * (1 - smoothstep(0.05, 0.16, abs(v - lid + 0.05 * e[3]) / e[3])));
-    if (v <= brow || v >= lid) return p;
-    v = brow + (v - brow) * (top - brow) / max(lid - brow, 1e-3);
-    return float2(e[0] + u * c - v * s, e[1] + u * s + v * c);
+    float open = 1 - smoothstep(0.72, 1.0, abs(v) / (e[3] * sqrt(r)));
+    float there = (1 - smoothstep(0.95, 2.1, abs(u - go.x) / iris[2])) * open * smoothstep(0.0, 0.22, r);
+    return p - float2(go.x * c - go.y * s, go.x * s + go.y * c) * there;
 }
 kernel void dressed(texture2d<float> layer [[texture(0)]], texture2d<float> near [[texture(1)]], texture2d<float> far [[texture(2)]], texture2d<float, access::write> out [[texture(3)]], texture2d<float, access::write> outNear [[texture(4)]],
                     array<texture2d<float>, 4> held [[texture(5)]],
                     constant Act &act [[buffer(0)]], constant float *who [[buffer(1)]], constant float *drives [[buffer(2)]], constant float *things [[buffer(3)]], uint2 id [[thread_position_in_grid]]) {
     constexpr sampler even(filter::linear, address::clamp_to_edge, coord::pixel);
     float2 p = float2(id) + 0.5, from = p + far.sample(even, (p - 0.5) / 4 + 0.5).xy, seen = from;
-    float line = 0;
+    for (int n = 0; n < int(act.people); n++) {
+        constant float *w = who + n * PERSON; float shut = drives[n * DRIVE + 6];
+        float2 look = float2(drives[n * DRIVE + 8], drives[n * DRIVE + 9]) * w[42];
+        if (w[22] < 0.5 || (shut < 0.02 && length(look) < 0.005) || (w[11] > 0.5) != (act.layer > 1.5)) continue;
+        for (int k = 0; k < 2; k++) if (length(from - at2(w, 24 + 5 * k)) < 3 * w[26 + 5 * k]) seen = glanced(from, w + 24 + 5 * k, w + 36 + 3 * k, look * w[38 + 3 * k]);
+    }
+    float4 colour = saturate(sharp(layer, seen));
     for (int n = 0; n < int(act.people); n++) {
         constant float *w = who + n * PERSON; float shut = drives[n * DRIVE + 6];
         if (w[22] < 0.5 || shut < 0.02 || (w[11] > 0.5) != (act.layer > 1.5)) continue;
-        for (int k = 0; k < 2; k++) if (length(from - at2(w, 24 + 5 * k)) < 3 * w[26 + 5 * k]) seen = lidded(seen, w + 24 + 5 * k, shut, line);
+        for (int k = 0; k < 2; k++) if (length(from - at2(w, 24 + 5 * k)) < 3 * w[26 + 5 * k]) colour = lidded(colour, layer, from, w + 24 + 5 * k, shut);
     }
-    float4 colour = saturate(sharp(layer, seen));
-    colour.rgb *= 1 - 0.62 * line;
     float unit = max(act.size.x, act.size.y) / 2560, away = length((p - act.source) / float2(0.92, 1)) / unit;
     float3 fire = float3(1.0, 0.59, 0.235);
     for (int m = 0; m < int(act.held); m++) {
@@ -1146,9 +1185,9 @@ final class Acting {
 func acting(_ data: Data, _ width: Int, _ height: Int, _ load: (String, MTLPixelFormat) -> MTLTexture) -> Acting {
     let all = data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
     guard all.count >= 16 else { fail("How the people move is not whole.") }
-    let people = Int(all[0]), frames = Int(all[1]), things = Int(all[3]), first = 16 + people * 36, second = first + things * 8
-    guard people > 0, frames > 0, things <= 4, all.count == second + frames * (people * 8 + 4),
-          let who = device.makeBuffer(bytes: Array(all[16..<first]), length: people * 144), let what = device.makeBuffer(bytes: Array(all[first..<second]) + [0], length: things * 32 + 4) else { fail("How the people move is not whole.") }
+    let people = Int(all[0]), frames = Int(all[1]), things = Int(all[3]), first = 16 + people * 44, second = first + things * 8
+    guard people > 0, frames > 0, things <= 4, all.count == second + frames * (people * 10 + 4),
+          let who = device.makeBuffer(bytes: Array(all[16..<first]), length: people * 176), let what = device.makeBuffer(bytes: Array(all[first..<second]) + [0], length: things * 32 + 4) else { fail("How the people move is not whole.") }
     return Acting(Array(all[0..<16]), who, what, Array(all[second...]), (0..<things).map { load("held\($0).rgba", .rgba8Unorm) },
                   (0..<6).map { texture($0 < 3 ? .rgba8Unorm : .r32Float, [.shaderRead, .shaderWrite], .private, width, height) },
                   (0..<3).map { _ in texture(.rg32Float, [.shaderRead, .shaderWrite], .private, width / 4 + 2, height / 4 + 2) })
@@ -1156,13 +1195,13 @@ func acting(_ data: Data, _ width: Int, _ height: Int, _ load: (String, MTLPixel
 /// The layers of `picture` as they are `seconds` into the shot, and how far it is to the people's outline then.
 func bend(_ picture: Picture, _ now: Acting, _ seconds: Float, _ buffer: MTLCommandBuffer) {
     let head = now.head, width = picture.width, height = picture.height
-    let people = Int(head[0]), each = people * 8 + 4, at = min(max(0, Int((seconds * head[2]).rounded())), Int(head[1]) - 1) * each
-    let hits = Array(now.drives[(at + people * 8)..<(at + each)])
+    let people = Int(head[0]), each = people * 10 + 4, at = min(max(0, Int((seconds * head[2]).rounded())), Int(head[1]) - 1) * each
+    let hits = Array(now.drives[(at + people * 10)..<(at + each)])
     for k in 0..<3 {
         let act: [Float] = [seconds, head[0], head[3], Float(k), Float(width), Float(height), head[4], head[8], head[5], head[6], hits[3], hits[0], hits[1], hits[2]]
         let numbers: (MTLComputeCommandEncoder) -> Void = {
             $0.setBytes(act, length: 56, index: 0); $0.setBuffer(now.people, offset: 0, index: 1)
-            $0.setBytes(Array(now.drives[at..<(at + people * 8)]), length: people * 32, index: 2); $0.setBuffer(now.things, offset: 0, index: 3)
+            $0.setBytes(Array(now.drives[at..<(at + people * 10)]), length: people * 40, index: 2); $0.setBuffer(now.things, offset: 0, index: 3)
         }
         compute(posedPipeline, [now.far[k]], now.far[k].width, now.far[k].height, buffer, numbers)
         compute(dressedPipeline, [picture.layers[k], picture.layers[3 + k], now.far[k], now.layers[k], now.layers[3 + k]] + (0..<4).map { $0 < now.held.count ? now.held[$0] : nothing }, width, height, buffer, numbers)
