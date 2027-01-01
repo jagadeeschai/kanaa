@@ -11,7 +11,8 @@ per frame as numbers for the engine:
   truncated positions, scale's even sizes) so the pieces land on the same pixels.
 - `shatter`: the shards and where each is (shatter.plan), drawn in 3D over the new clip.
 - `portal`: a ring of sparks opens onto the new clip and the camera flies through it. How it looks is one file shared with
-  the preview (frontend/src/editor/portal.glsl), so only its colour, side and length are said here.
+  the preview (frontend/src/editor/portal.glsl), so only its colour, side and length are said here. `dream` (the picture
+  sways and melts into the next) is another such file, dream.glsl, drawn by the same passes without sparks.
 - zoom, circle open and close and ripple are drawn per pixel by kernels with xfade's and displace's own maths;
   `shape` carries what they need.
 
@@ -28,11 +29,12 @@ from app.services.moving_transitions import (DOOR_BACK, MOSAIC_COLS, MOSAIC_ROWS
                                              SPIN_TURNS, card_corners)
 
 KINDS = ('wipe', 'slide', 'zoom', 'circle-open', 'circle-close', 'spin-in', 'spin-out', 'doorway', 'puzzle-left', 'puzzle-right',
-         'mosaic', 'ripple', 'cube', 'swap', 'page-curl-left', 'page-curl-right', 'shatter', 'portal')
+         'mosaic', 'ripple', 'cube', 'swap', 'page-curl-left', 'page-curl-right', 'shatter', 'portal', 'dream')
 KERNELS = ('zoom', 'circle-open', 'circle-close', 'ripple')
 OLD, NEW = 0, 1
 PORTAL_LOOK = Path(__file__).resolve().parents[3] / 'frontend' / 'src' / 'editor' / 'portal.glsl'
 PORTAL_COLOR, PORTAL_SPARKS = '#ff8a24', 2600  # Fire unless another colour is chosen. As portal.ts.
+DREAM_LOOK, DREAM_COLOR = PORTAL_LOOK.with_name('dream.glsl'), '#ffe6b8'
 
 
 def _even(size: float) -> int:
@@ -191,10 +193,11 @@ def plan(transition, frames: int, width: int, height: int, folder: Path | None =
         if kind == 'ripple':
             out['shape'] = [RIPPLE_AMP * height, RIPPLE_WAVES, RIPPLE_SPEED, math.hypot(width / 2, height / 2)]
         return out
-    if kind == 'portal':
-        color = transition.color or PORTAL_COLOR
-        return {'portal': {'shader': str(PORTAL_LOOK), 'seconds': transition.duration, 'side': {'left': -1, 'right': 1}.get(transition.direction, 0),
-                           'color': [int(color[n:n + 2], 16) / 255 for n in (1, 3, 5)], 'sparks': PORTAL_SPARKS}}
+    if kind in ('portal', 'dream'):
+        look, plain, sparks = (PORTAL_LOOK, PORTAL_COLOR, PORTAL_SPARKS) if kind == 'portal' else (DREAM_LOOK, DREAM_COLOR, 0)
+        color = transition.color or plain
+        return {'portal': {'shader': str(look), 'seconds': transition.duration, 'side': {'left': -1, 'right': 1}.get(transition.direction, 0),
+                           'color': [int(color[n:n + 2], 16) / 255 for n in (1, 3, 5)], 'sparks': sparks}}
     if kind == 'shatter':
         return {'shatter': shatter.plan(shatter.mesh(width, height), [k / frames for k in range(frames)], folder)} if folder else out
     ops = []

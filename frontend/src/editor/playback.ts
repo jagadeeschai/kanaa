@@ -714,7 +714,7 @@ export class PlaybackEngine {
   private titleUniforms: Record<string, WebGLUniformLocation | null> = {};
   private light: LightWriter;
   private magic: TitleMagic;
-  private portal: PortalDrawer | null = null;
+  private portals: Partial<Record<TransitionKind, PortalDrawer>> = {};
   private timeline: Timeline | null = null;
   private sources: (mediaId: number, clip?: Clip) => PlaybackSource | undefined = () => undefined;
   private time = 0;
@@ -1227,7 +1227,7 @@ export class PlaybackEngine {
     gl.uniform1i(u.kind, 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    if (kind === 'portal') (this.portal ??= new PortalDrawer(gl)).draw(portalSettings(after.transition_in!, this.timeline!.format, p, canvas.width), [a0, a1], [b0, b1], canvas);
+    if (kind === 'portal' || kind === 'dream') (this.portals[kind] ??= new PortalDrawer(gl, kind)).draw(portalSettings(after.transition_in!, this.timeline!.format, p, canvas.width), [a0, a1], [b0, b1], canvas);
     else { gl.uniform1i(u.kind, MOVING_KINDS.indexOf(kind) + 1); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
     if (kind === 'shatter') this.drawShards(mesh(this.timeline!.format.width, this.timeline!.format.height), p, { unit: 3, onWhite: 4 }, { box: [0.5, 0.5, 1, 1], turn: 0, opacity: 1 });
     gl.useProgram(this.main);

@@ -878,7 +878,8 @@ def build_server(api: KanaaApi) -> MCPServer:
         kinds: crossfade, cross-blur, dip, flash, wipe, slide, whip, zoom, cross-zoom, circle-open, circle-close, spin-in,
         spin-out, doorway, mosaic, puzzle-left, puzzle-right, ripple, swap, cube, page-curl-left, page-curl-right, shatter (the
         picture breaks like glass; give it 1.2-1.5 s), portal (a ring of sparks opens onto the next clip and the camera flies
-        through it; 1.6-2 s, with "direction" left or right to open it to a side and "color" for its light, fire if none).
+        through it; 1.6-2 s, with "direction" left or right to open it to a side and "color" for its light, fire if none), dream (the picture sways in
+        long soft waves and melts into the next, for a dream or a memory; 1.8-2 s).
         Returns
         the clips added, with ids and start times."""
         before = timeline_of(project_id)

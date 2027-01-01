@@ -341,7 +341,7 @@ struct Shatter: Decodable {
     let frames: [[Double]]
 }
 /// A portal of sparks (gpu_transitions.plan): the file that says how it looks, how long it takes, which side it opens on
-/// (-1, 0, 1), its light's colour and how many sparks.
+/// (-1, 0, 1), its light's colour and how many sparks. A dream wave is another such file, without sparks.
 struct Portal: Decodable {
     let shader: String
     let seconds: Double
@@ -2196,7 +2196,7 @@ func magicPicture(_ picture: CIImage, _ magic: Magic, _ frame: [Double]) -> CIIm
     }
 }
 
-// A portal of sparks between two clips: portal.glsl.
+// A portal of sparks between two clips (portal.glsl), or a dream wave (dream.glsl).
 let portalAfter = """
 struct Laid { float4 position [[position]]; float2 p; float one [[flat]]; };
 #define DOOR doorOf(set[0], set[1], set[2])
@@ -2219,9 +2219,9 @@ fragment float4 doorShown(Laid in [[stage_in]], constant float4 *set [[buffer(0)
 }
 """
 struct PortalPipelines { let sparks, whole: MTLRenderPipelineState }
-var portalPipelines: PortalPipelines?
+var portalPipelines: [String: PortalPipelines] = [:]  // By the file of the look.
 func portalMade(_ path: String) -> PortalPipelines {
-    if let made = portalPipelines { return made }
+    if let made = portalPipelines[path] { return made }
     let library = lookLibrary(path, portalAfter)
     func made(_ vertex: String, _ fragment: String, adds: Bool) -> MTLRenderPipelineState {
         let description = MTLRenderPipelineDescriptor()
@@ -2235,7 +2235,7 @@ func portalMade(_ path: String) -> PortalPipelines {
         do { return try device.makeRenderPipelineState(descriptor: description) } catch { fail("Could not build the portal shaders: \(error)") }
     }
     let all = PortalPipelines(sparks: made("sparkPoint", "sparkShown", adds: true), whole: made("doorPoint", "doorShown", adds: false))
-    portalPipelines = all
+    portalPipelines[path] = all
     return all
 }
 
@@ -2265,7 +2265,7 @@ func portalPicture(_ before: CIImage, _ after: CIImage, _ portal: Portal, _ q: D
             encoder.setRenderPipelineState(pipeline)
             encoder.setVertexBytes(&set, length: set.count * 4, index: 0); encoder.setFragmentBytes(&set, length: set.count * 4, index: 0)
             if target === texture { for (index, read) in [old, next, air].enumerated() { encoder.setFragmentTexture(read, index: index) } }
-            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: count)
+            if count > 0 { encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: count) }
             encoder.endEncoding()
         }
     }
@@ -3120,7 +3120,7 @@ func laid(_ shown: CIImage, over frame: CIImage, _ item: Item) -> CIImage {
 // and moving_transitions' ripple per pixel; everything else (wipes, slides, spins, doors, puzzle, mosaic, cube, swap,
 // page turns) laid from pieces of the two clips. Pixels are counted from the top left as ffmpeg counts them.
 let movedKinds: Set<String> = ["wipe", "slide", "zoom", "circle-open", "circle-close", "spin-in", "spin-out", "doorway", "puzzle-left",
-                               "puzzle-right", "mosaic", "ripple", "cube", "swap", "page-curl-left", "page-curl-right", "shatter", "portal"]
+                               "puzzle-right", "mosaic", "ripple", "cube", "swap", "page-curl-left", "page-curl-right", "shatter", "portal", "dream"]
 let xfadeZoomKernel = CIKernel(source: """
 kernel vec4 xfadeZoom(sampler a, sampler b, float W, float H, float p) {
     vec2 d = destCoord();
@@ -3177,7 +3177,7 @@ func movedTransition(_ mix: Transition, _ k: Int, _ a: CIImage, _ b: CIImage) ->
         return rippleKernel.apply(extent: frameRect, roiCallback: { _, rect in whole(rect) }, arguments: [
             a.cropped(to: frameRect), b.cropped(to: frameRect), CIVector(x: w, y: h, z: q, w: 0),
             CIVector(x: wave[0], y: wave[1], z: wave[2], w: wave[3]), mix.weights[k][0]])
-    case "portal":
+    case "portal", "dream":
         guard let portal = mix.portal else { return nil }
         return portalPicture(a, b, portal, q).cropped(to: frameRect)
     case "shatter":

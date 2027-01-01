@@ -936,6 +936,10 @@ The people or drawn characters of a photo move by themselves (How they move, in 
 - **Speed.** About 8 s for 4 s at 2560 wide, after the picture's layers (25 to 50 s, once).
 - **Limits.** Photos only. Legs do not step. In a crowd, people cut together move within the scene, so what is right beside them moves a little too. An untapped stick or brush bends slightly. Not in Movie magic or Song to video, no CPU version.
 
+## Dream wave (January 2027)
+
+Transition `dream`, made for the way into the dream in the owner's கற்கண்டு film, who found the portal wrong for it and asked for a wave dissolve. The picture sways, softens in a warm light and melts into the next along the waves. `dream.glsl` says how it looks for the preview and the export, and the portal's passes draw it. Both ends are still, and the edges are mirrored, so nothing dark shows at the sides. It has no sound of its own, and without the GPU it is a plain fade.
+
 ## Painted wood, hand-drawn marks and birds (December 2026)
 
 Made for the owner's வாழ்வு lyric video first, then built into Kanaa.
