@@ -443,8 +443,34 @@ vec4 wooden(All all, vec2 p, TEX field, TEX air) {
   return vec4(min(c.rgb, vec3(c.a)), c.a) * pose.z;
 }
 
+/** Written by hand: each letter comes along its own strokes, the ink wet and bright where the pen has just been, and dries
+ * to the title's own colour. Going, the words leave from the first to the last: they come apart like dust on a light wind. */
+vec4 inked(All all, vec2 p, TEX words, TEX field, TEX air) {
+  vec4 f = fieldAt(all, field, p), bits = SEE(air, SPOT(p / all.frame));
+  vec2 q = p, facing = f.yz;
+  float fell = 0.0, came = f.w, left = 1.0;
+  if (all.leaving > 0.5) {  // The field holds when it goes, and when it was written: the last words may still be coming.
+    float takes = min(0.42 * all.end, 0.6), gone = 0.42 * max(all.t - f.w, 0.0) / max(takes, 0.01);
+    q = p - all.tall * vec2(2.6, -1.1) * gone * gone - all.tall * 0.7 * gone * (vec2(noise(p / (0.55 * all.tall)), noise(p / (0.55 * all.tall) + 17.0)) - 0.5);
+    f = fieldAt(all, field, q); came = f.y; facing = vec2(0.0);
+    fell = clamp((all.t - f.w) / max(takes, 0.01), 0.0, 1.0);
+    float grain = 0.65 * noise(q / (0.20 * all.tall)) + 0.35 * noise(q / (0.07 * all.tall) + 9.0);
+    left = (1.0 - smoothstep(grain * 0.55, grain * 0.55 + 0.45, fell)) * (1.0 - fell * fell);
+  }
+  vec4 seen = WORDS(words, SPOT(q / all.frame));
+  float age = all.t - came, ink = smoothstep(-0.55 * all.px, 0.55 * all.px, f.x), since = max(age, 0.0), here = smoothstep(-0.008, 0.03, age);
+  float wet = exp(-since / 0.55) * ink, light = clamp(dot(facing, vec2(-0.45, -0.89)), 0.0, 1.0);
+  vec3 plain = seen.a > 0.0 ? seen.rgb / seen.a : vec3(0.0), fresh = min(all.strike.xyz * (1.0 + 0.25 * light) + 0.35 * exp(-since / 0.07), vec3(1.0));
+  plain = mix(plain, min(all.strike.xyz + 0.25, vec3(1.0)), 0.8 * smoothstep(0.0, 0.5, fell) * ink);  // Lit as they go.
+  vec4 own = vec4(mix(plain, fresh, wet) * seen.a, seen.a) * mix(smoothstep(0.0, 0.30, age) * (1.0 - smoothstep(0.0, 0.28, fell)), here * left, ink);  // A shadow comes up softly behind, and is gone first, or the crumbs look burnt.
+  float tip = 0.75 * here * exp(-since / 0.09) * exp(min(f.x, 0.0) / (0.11 * all.tall)) * (1.0 - ink) * left;  // The pen's own light on what is round it.
+  own = vec4(own.rgb + all.strike.xyz * tip, clamp(max(own.a, tip), 0.0, 1.0));
+  return own * (1.0 - bits.a) + bits;
+}
+
 /** The title: its colour times how solid it is, and how solid. */
 vec4 finished(All all, vec2 p, TEX words, TEX field, TEX air, TEX near, TEX wide) {
+  if (all.kind > 6.5) return inked(all, p, words, field, air);
   if (all.kind > 5.5) return wooden(all, p, field, air);
   vec2 uv = SPOT(p / all.frame);
   vec4 f = fieldAt(all, field, p), own, bits = SEE(air, uv); vec3 hot;

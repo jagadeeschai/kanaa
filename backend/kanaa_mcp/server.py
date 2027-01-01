@@ -503,7 +503,9 @@ def build_server(api: KanaaApi) -> MCPServer:
         charged), marigold, roses, jasmine (flowers fly in on the wind and the words stay made of them; as an exit they
         blow away), paint (a brush sweeps a stroke behind the words, or behind each word as it is sung; band_color is
         the paint's colour, 0.6-1.2 s), wood (words carved in a pale, slightly see-through board; each fills with paint
-        as it is sung, in the title's word_colors in turn, up to 8; enter 0.6-2 s, exit 0.3 s); give the others 1.6-2.6 s and big words, flat titles only, rise-behind, push-through, ground-rise. clear=true removes both."""
+        as it is sung, in the title's word_colors in turn, up to 8; enter 0.6-2 s, exit 0.3 s), ink (written by hand along each letter's
+        strokes, word by word as sung, the wet ink in band_color; as an exit, 0.9-1.4 s, the line blows away from its first
+        word to its last as small petals); give the others 1.6-2.6 s and big words, flat titles only, rise-behind, push-through, ground-rise. clear=true removes both."""
         before = timeline_of(project_id)
         after = copy.deepcopy(before)
         _, item = find(after, item_id)

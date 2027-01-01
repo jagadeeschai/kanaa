@@ -200,7 +200,7 @@ def path_of(letter: dict) -> list[np.ndarray]:
     return [stroke + (letter['left'], letter['top'], 0) for stroke in _path(letter['own'].shape, letter['own'].tobytes())]
 
 
-def _strokes(ink: np.ndarray, seconds: float, words: list[float] | None = None, length: float = 0, word_of=None) -> np.ndarray:
+def _strokes(ink: np.ndarray, seconds: float, words: list[float] | None = None, length: float = 0, word_of=None, most: float = SUNG_MOST) -> np.ndarray:
     """Every stroke of the writing (STROKE numbers a row), in the order it is written. `ink`: the letters (letters_of).
     Without `words` they are written over `seconds`, one after another, or several at once when that would be too fast
     to see. `words`: when each word is sung; each is written from then. `word_of` says which word a letter belongs to."""
@@ -225,7 +225,7 @@ def _strokes(ink: np.ndarray, seconds: float, words: list[float] | None = None, 
         belongs = np.array([word_of(letter) for letter in letters])
         edges = [*words, max(length, words[-1] + LEAST)]
         for number, at in enumerate(words):
-            spread(np.flatnonzero(belongs == number), max(0.0, at), float(np.clip(edges[number + 1] - at, LEAST, SUNG_MOST)))
+            spread(np.flatnonzero(belongs == number), max(0.0, at), float(np.clip(edges[number + 1] - at, LEAST, most)))
         spread(np.flatnonzero(belongs >= len(words)), 0.0, seconds)  # A subtitle is not sung.
     else:
         spread(np.arange(len(letters)), 0.0, seconds)

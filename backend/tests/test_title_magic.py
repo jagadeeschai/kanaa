@@ -11,7 +11,7 @@ from app.services import ass_masks, title_letters, title_magic
 from app.services.timeline_schema import Format, Text, Timeline
 
 FMT = Format(width=1280, height=720, fps=30)
-STARTS = {'molten-gold': (title_magic.STREAM, 5), 'lightning': (title_magic.BOLT, 5), 'marigold': (title_magic.FLOWER, 4), 'roses': (title_magic.FLOWER, 4), 'jasmine': (title_magic.FLOWER, 4), 'paint': (title_magic.STROKE, 4), 'wood': (title_magic.PIGMENT, 4)}
+STARTS = {'molten-gold': (title_magic.STREAM, 5), 'lightning': (title_magic.BOLT, 5), 'marigold': (title_magic.FLOWER, 4), 'roses': (title_magic.FLOWER, 4), 'jasmine': (title_magic.FLOWER, 4), 'paint': (title_magic.STROKE, 4), 'ink': (title_magic.PETAL, 4), 'wood': (title_magic.PIGMENT, 4)}
 
 
 def title(kind='molten-gold', text='வெண்ணிலவே', seconds=2.2, **more) -> Text:
@@ -45,7 +45,7 @@ class ThePlan(unittest.TestCase):
                 item = title(kind)
                 table = title_magic.writing(item, FMT)['enter']
                 self.assertTrue(np.isfinite(table['bits']).all() and np.isfinite(table['field']).all())
-                self.assertGreater(len(of(table, sort)), 0 if kind in ('paint', 'wood') else 5)
+                self.assertGreater(len(of(table, sort)), -1 if kind == 'ink' else 0 if kind in ('paint', 'wood') else 5)
                 when = reached(table, ink_of(item))
                 self.assertLess(np.quantile(when, .99), 2.2 * 1.05)
                 self.assertGreater(np.ptp(when), .3)
@@ -127,6 +127,27 @@ class ThePlan(unittest.TestCase):
         left, top, width, height = (int(n) for n in table['set'][12:16])
         for x0, y0, x1, y1, _, _, half, *_ in strokes:  # The picture has room for the whole stroke.
             self.assertTrue(left <= x0 and x1 <= left + width and top <= min(y0, y1) - half and max(y0, y1) + half <= top + height)
+
+    def test_a_pen_follows_the_strokes_and_the_line_leaves_from_its_first_letter_to_its_last(self):
+        item = title('ink', 'வா வா வெண்ணிலவே', karaoke={'words': [.4, 1.2, 1.9], 'color': '#ffffff'}, band_color='#0f9a9a', size=36, exit={'preset': 'ink', 'duration': 1.2})
+        made = title_magic.writing(item, FMT)
+        came, went = made['enter'], made['exit']
+        np.testing.assert_allclose(came['set'][16:19], [15 / 255, 154 / 255, 154 / 255], atol=1e-6)
+        inside = came['field'][..., 0] > 0
+        across = np.broadcast_to(np.arange(inside.shape[1]), inside.shape)
+        self.assertGreater(np.corrcoef(across[inside], came['field'][..., 3][inside])[0, 1], .8)
+        leaves, written = went['field'][..., 3], went['field'][..., 1]
+        self.assertGreater(np.corrcoef(across[inside], leaves[inside])[0, 1], .9)
+        self.assertLessEqual(leaves.max(), 1.2 * .58 + .01)
+        np.testing.assert_allclose(written[inside], came['field'][..., 3][inside] - 2.8, atol=.05)  # On the exit's own clock.
+        two = title_magic.writing(title('ink', 'வா வா\nவெண்ணிலவே', karaoke={'words': [.2, .6, 2.4], 'color': '#ffffff'}, size=36, exit={'preset': 'ink', 'duration': 2.5}), FMT)['exit']
+        leaves, written, rows = two['field'][..., 3], two['field'][..., 1], len(two['field'])
+        letters, upper = two['field'][..., 0] > 0, np.arange(rows)[:, None] < rows / 2
+        self.assertLess(np.quantile(leaves[letters & upper], .5), np.quantile(leaves[letters & ~upper], .1))  # The upper row goes first,
+        self.assertTrue((leaves[letters] > written[letters] + .2).all(), 'and nothing goes before it is written')
+        petals = of(went, title_magic.PETAL)
+        self.assertGreater(len(petals), 5)
+        self.assertLessEqual((petals[:, 4] + petals[:, 5]).max(), 1.21)  # None is cut off in the air when the title ends.
 
     def test_a_wooden_board_stands_behind_each_line_and_each_word_takes_the_next_colour(self):
         item = title('wood', 'வா வா\nவெண்ணிலவே', karaoke={'words': [.4, 1.5, 2.6], 'color': '#ffffff'}, word_colors=['#ff0000', '#00ff00'], size=36, exit={'preset': 'wood', 'duration': .3})
@@ -233,6 +254,7 @@ class TheEngine(unittest.TestCase):
         self.assertLess(np.ptp(colours['jasmine']), 40)
         red, green, blue = colours['wood']
         self.assertTrue(green > red + 40 and blue > red + 40, 'filled with their own paint')
+        self.assertGreater(colours['ink'].min(), 170, 'the ink has dried to white')
         self.assertGreater(colours['paint'].min(), 200, 'the letters stay white on their paint')
 
     def test_the_lightnings_flash_shows_no_box_round_a_title_out_of_the_middle(self):

@@ -1980,6 +1980,7 @@ export const TAMIL: Record<string, string> = {
   'Remove colour {number}': 'நிறம் {number}-ஐ நீக்கு',
   'Word colours': 'சொற்களின் நிறங்கள்',
   'Painted wood': 'வண்ணம் பூசிய மரம்',
+  'Handwritten': 'கையெழுத்து',
   'How many': 'எத்தனை',
   'Marigolds': 'சாமந்திப் பூக்கள்',
   'Roses': 'ரோஜாப் பூக்கள்',

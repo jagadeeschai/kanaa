@@ -943,3 +943,12 @@ Made for the owner's வாழ்வு lyric video first, then built into Kanaa
 - **Marks** (graphic `doodle`, 24 of them: notes, strum lines, hearts, sparkles, surprise and so on) and **birds** (graphic `birds`, 1 to 6, from the side or from above). Text → Graphics → Hand-drawn marks and birds. They are shapes drawn by the stroke kernel, not pictures, so they stay sharp at 4K. Birds beat their wings and cross on ordinary x and y keyframes, so their path can be changed; the drag handle rides with them.
 - **Measured.** Marks and birds match the ffmpeg fallback at 37 to 39 dB.
 - **Limits.** Wood is for flat titles only and has no CPU version. The grey boards with charcoal letters and the two halves that join, both in வாழ்வு, were made for that video and are not in Kanaa. Marks do not look for faces: drag them clear.
+
+## Handwritten words (January 2027)
+
+Asked for while re-cutting கற்கண்டு: lyrics that appear as they are sung and fade away from the other side.
+
+- **Handwritten** (title preset `ink`, kind 7 of `title_magic.py`; How it appears in the easy editor, the entrance and exit lists in All tools, MCP `set_animation`). A pen writes each letter along its own strokes, word by word as sung. The ink is wet and gold (or the title's `band_color`) where the pen has just been, and dries to the title's own colour.
+- **Leaving**, the line goes from its first letter to its last: it lightens, comes apart on a small wind and sheds white petals. It can follow any entrance.
+- Looked at on three pictures with two Tamil fonts, in the GPU export and in the preview's own shader. The first exit looked like rust, because the dark shadow broke up with the letters; the shadow now goes first.
+- Limits: flat titles only, no CPU version, no sound of its own.
