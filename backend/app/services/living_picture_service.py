@@ -75,7 +75,7 @@ MOVES = {
     'rise': {'up': 0.07, 'zoom': 0.05},
     'still': {},  # The camera holds, for a picture that only has weather in it.
 }
-WEATHERS = ('none', 'rain', 'snow', 'petals', 'leaves', 'fireflies')  # In living_render's order. Mist is a setting of its own.
+WEATHERS = ('none', 'rain', 'snow', 'petals', 'leaves', 'fireflies', 'glitter')  # In living_render's order. Mist is a setting of its own.
 CLOUDS = ('rain', 'snow')  # What falls from clouds.
 RAIN_MIST = 0.4  # Heavy rain hides what is far away.
 TO_DUST = ('none', 'away', 'away-gold', 'form', 'form-gold')  # The people blow away as dust near the end, or gather out of it at the start.
@@ -818,6 +818,42 @@ def layers(rgb: np.ndarray, on_progress: Callable[[int], None] = lambda _: None,
     return {'back': (back, covers, back_near), 'middle': (things_colour, things, things_near), 'front': (people_colour, people_cover, people_near)}
 
 
+HALO = 80  # How far round somebody their light reaches, at 1920: the rim of sun in their hair, and the hairs themselves.
+ASIDE = 0.12  # Scenery this much farther off than they are is cleared of it; ground and people beside them stay as they are.
+
+
+def cleared(folder: Path) -> Path:
+    """The scene as it is once the people have turned to dust (`clean.png`), made once. The scene behind them keeps the
+    light round their edge and their loose hairs, which belong there while they stand before it; left alone they are
+    an outline of nobody. Its alpha says where the layer of things is let go of as well: pieces of it that were only ever
+    the filled part, cut out as if something stood there."""
+    import cv2
+    from PIL import Image
+    target = folder / 'clean.png'
+    if target.is_file():
+        return target
+    back = cv2.cvtColor(cv2.imread(str(folder / 'back.png'), cv2.IMREAD_UNCHANGED), cv2.COLOR_BGRA2RGB)
+    things = cv2.imread(str(folder / 'middle.png'), cv2.IMREAD_UNCHANGED)[..., 3] > 5
+    made_up = np.zeros(things.shape, np.uint8)
+    people_ = cv2.imread(str(folder / 'front.png'), cv2.IMREAD_UNCHANGED)[..., 3] > 5
+    near, far = (cv2.imread(str(folder / f'{name}-near.png'), cv2.IMREAD_UNCHANGED).astype(np.float32) / 65535 for name in ('front', 'back'))
+    unit = max(back.shape[:2]) / 1920
+    if people_.any():
+        wide = cv2.dilate(people_.astype(np.uint8), disc(HALO * unit)) > 0
+        hole = (people_ | (wide & (far < near - ASIDE))).astype(np.uint8)
+        hole = cv2.morphologyEx(hole, cv2.MORPH_OPEN, disc(3 * unit)) | people_.astype(np.uint8)
+        plate = quiet(np.asarray(local_fill.fill(Image.fromarray(back), Image.fromarray(hole * 255))), hole > 0, unit)
+        soft = cv2.GaussianBlur(cv2.erode(hole, disc(5 * unit)).astype(np.float32), (0, 0), 3 * unit)[..., None]
+        back = (back * (1 - soft) + plate * soft + 0.5).astype(np.uint8)
+        count, pieces, sizes, _ = cv2.connectedComponentsWithStats(things.astype(np.uint8), 8)
+        hidden = np.bincount(pieces[hole > 0], minlength=count) / np.maximum(1, sizes[:, cv2.CC_STAT_AREA])
+        made_up = cv2.dilate(np.isin(pieces, [k for k in range(1, count) if hidden[k] > 0.6]).astype(np.uint8), disc(4 * unit)) * 255
+    temporary = target.with_suffix('.tmp.png')
+    cv2.imwrite(str(temporary), np.dstack([back[..., ::-1], made_up]))
+    temporary.replace(target)
+    return target
+
+
 def read_picture(path: Path) -> np.ndarray:
     """The picture the right way up, RGB, at the video's size (even sides)."""
     from PIL import Image, ImageFilter, ImageOps
@@ -1002,6 +1038,8 @@ def render(folder: Path, cameras: bytes, fps: float, target: Path | None, on_pro
                     pixels[..., 3] = wanted
                 pixels.tofile(place / f'{name}.rgba')
                 (cv2.imread(str(source / f'{name}-near.png'), cv2.IMREAD_UNCHANGED).astype(np.float32) / 65535).tofile(place / f'{name}.f32')
+            if any(struct.unpack_from('<f', cameras, at + 80 + 128 * index)[0] > 0 for at in range(0, len(cameras), each)) and not (held and (held / 'back.png').is_file()):
+                cv2.cvtColor(cv2.imread(str(cleared(source)), cv2.IMREAD_UNCHANGED), cv2.COLOR_BGRA2RGBA).tofile(place / 'clean.rgba')
             if nights[index] and min(nights[index]) < 0:
                 falls, much = struct.unpack_from('<2f', cameras, 64 + 128 * index)
                 night_alive_service.write(source, place, clouds=much > 0 and WEATHERS[int(falls)] in CLOUDS)
@@ -1052,15 +1090,16 @@ def clouded(weather: str, amount: float, day: str) -> bool:
 
 
 def target_path(picture: Path, seconds: float, fps: int, move: str, strength: float, dust: float, mist: float, weather: str = 'none', amount: float = 0.0,
-                to_dust: str = 'none', fly: str = '', energy: str = 'none', day: str = 'none', who: Who = (), act: str = '', version: int = LAYERS, starry_rain: bool = False) -> Path:
-    """`starry_rain`: the name it had when a night picture that is alive still had stars in the rain."""
+                to_dust: str = 'none', fly: str = '', energy: str = 'none', day: str = 'none', who: Who = (), act: str = '', version: int = LAYERS, starry_rain: bool = False, outlined: bool = False) -> Path:
+    """`starry_rain`: the name it had when a night picture that is alive still had stars in the rain.
+    `outlined`: the name it had when the light round the people stayed behind as they turned to dust."""
     from app.services import fly_through
     from app.services.asset_service import content_key
     ident = [VERSION, version, content_key(picture), round(seconds, 2), fps, move, round(strength, 2), round(dust, 2), round(mist, 2)]
     if weather != 'none' and amount > 0:  # Left out otherwise, so videos made before there was weather keep their names.
         ident += [weather, round(amount, 2)]
     if to_dust != 'none':
-        ident += ['dust', to_dust]
+        ident += ['dust', to_dust, *([] if outlined else ['cleared'])]
     if energy != 'none':
         ident += ['energy', energy]
     if day != 'none':
@@ -1125,7 +1164,7 @@ def version_of(video: Path, picture: Path, seconds: float, fps: float, choice: t
     try:
         for version in range(LAYERS, 1, -1):  # Videos made before the layers got better still play in people's projects.
             for step in (0, -1, 1, -2, 2):  # The video's length is whole frames; what was asked for may be a little either side.
-                if any(target_path(picture, round(seconds + step / 100, 2), round(fps), *choice, version=version, starry_rain=before).name == video.name for before in (False, True)):
+                if any(target_path(picture, round(seconds + step / 100, 2), round(fps), *choice, version=version, starry_rain=starry, outlined=outlined).name == video.name for starry, outlined in ((False, False), (True, False), (False, True), (True, True))):
                     return version
     except Exception:  # noqa: BLE001  It flew on into a picture that is no longer in Kanaa.
         logger.info('The picture after %s is gone, so how it was made cannot be told.', video.name)

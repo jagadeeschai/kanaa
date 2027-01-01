@@ -19,7 +19,7 @@ CHOICES = {  # Each look's choices; the first is used when switched on without o
     'atmosphere': {'preset': ['mist', 'sunset', 'rain', 'low-fog'], 'strength': ['medium', 'light', 'heavy']},
     'lens': {'preset': ['portrait', 'dreamy', 'rack-out', 'rack-in'], 'strength': ['medium', 'soft', 'strong']},
     # Weather, light round somebody, and people turned to dust, together or alone (video_magic_service.py).
-    'magic': {'weather': ['none', 'rain', 'snow', 'petals', 'leaves', 'fireflies'], 'amount': [0.6, 0.3, 1.0],
+    'magic': {'weather': ['none', 'rain', 'snow', 'petals', 'leaves', 'fireflies', 'glitter'], 'amount': [0.6, 0.3, 1.0],
               'energy': ['none', *(f'{kind}-{hue}' for kind in ('ribbons', 'energy') for hue in ('gold', 'blue', 'rose', 'fire'))], 'to_dust': ['none', 'away', 'away-gold', 'away-ring', 'form', 'form-gold', 'form-ring']},
     'halation': {'preset': ['classic', 'subtle', 'dreamy']}, 'shake': {'preset': ['docu', 'float', 'impact', 'beat']},
     'weave': {'preset': ['classic', 'subtle', 'worn']}, 'breathing': {'preset': ['classic', 'subtle', 'deep']},

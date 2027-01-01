@@ -13,7 +13,7 @@ export const LIVING_MOVES: { id: LivingMove; label: string; about: string }[] = 
   { id: 'still', label: 'Hold still', about: 'The camera stays where it is; only the weather, dust and mist move.' },
 ];
 export const LIVING_WEATHER: { id: LivingWeather; label: string }[] = [
-  { id: 'none', label: 'None' }, { id: 'rain', label: 'Rain' }, { id: 'snow', label: 'Snow' }, { id: 'petals', label: 'Petals' }, { id: 'leaves', label: 'Leaves' }, { id: 'fireflies', label: 'Fireflies' },
+  { id: 'none', label: 'None' }, { id: 'rain', label: 'Rain' }, { id: 'snow', label: 'Snow' }, { id: 'petals', label: 'Petals' }, { id: 'leaves', label: 'Leaves' }, { id: 'fireflies', label: 'Fireflies' }, { id: 'glitter', label: 'Glitter' },
 ];
 export const WEATHER_AMOUNT = 0.6;
 export type LivingChoice = Omit<LivingLink, 'original_media_id'>;

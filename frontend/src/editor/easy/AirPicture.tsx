@@ -15,6 +15,7 @@ const DRAWN: Record<Exclude<WeatherId, 'mist'>, { count: number; of: (bit: Bit) 
   petals: { count: 26, of: ({ near, tint }) => { const r = 1.1 + near * 3.4; return { d: `M${-r} 0C${-r * 0.4} ${-r} ${r} ${-r * 0.9} ${r} ${-r * 0.15}L${r * 0.86} 0L${r} ${r * 0.15}C${r} ${r * 0.9} ${-r * 0.4} ${r} ${-r} 0`, fill: pick(PETALS, tint), opacity: 0.95 }; } },
   leaves: { count: 24, of: ({ near, tint }) => { const r = 1.5 + near * 3.8; return { d: `M${-r} 0Q0 ${-r * 0.75} ${r} 0Q0 ${r * 0.75} ${-r} 0`, fill: pick(LEAVES, tint), opacity: 0.95 }; } },
   fireflies: { count: 20, of: ({ near }) => { const r = 0.5 + near * 0.9; return { d: `M${-r} 0a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`, fill: '#fff2a0', opacity: 0.95 }; } },
+  glitter: { count: 34, of: ({ near, tint }) => { const r = 1.2 + near * 3.6, w = r * 0.14; return { d: `M0 ${-r}L${w} ${-w}L${r} 0L${w} ${w}L0 ${r}L${-w} ${w}L${-r} 0L${-w} ${-w}Z`, fill: tint > 0.6 ? '#fff' : '#ffd86b', opacity: 0.55 + 0.45 * tint }; } },
 };
 
 export function AirPicture({ id }: { id: WeatherId | 'none' }) {

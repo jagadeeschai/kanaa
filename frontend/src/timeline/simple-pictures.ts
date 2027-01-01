@@ -121,7 +121,7 @@ export const moveChoice = (clip: Clip, move: Move): LivingChoice => ({ ...(clip.
 
 export type WeatherId = Exclude<LivingWeather, 'none'> | 'mist';
 export const WEATHERS: { id: WeatherId | 'none'; label: string }[] = [
-  { id: 'none', label: 'Clear' }, { id: 'rain', label: 'Rain' }, { id: 'mist', label: 'Mist' }, { id: 'snow', label: 'Snow' }, { id: 'petals', label: 'Falling petals' }, { id: 'leaves', label: 'Falling leaves' }, { id: 'fireflies', label: 'Fireflies' },
+  { id: 'none', label: 'Clear' }, { id: 'rain', label: 'Rain' }, { id: 'mist', label: 'Mist' }, { id: 'snow', label: 'Snow' }, { id: 'petals', label: 'Falling petals' }, { id: 'leaves', label: 'Falling leaves' }, { id: 'fireflies', label: 'Fireflies' }, { id: 'glitter', label: 'Glitter' },
 ];
 export type HowMuch = 'little' | 'some' | 'lots';
 export const AMOUNTS: Record<HowMuch, number> = { little: 0.3, some: 0.6, lots: 1 };

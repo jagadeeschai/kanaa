@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
+from PIL import Image
 
 from app.services import living_picture_service as living
 
@@ -428,9 +429,13 @@ class Gpu(unittest.TestCase):
         cls.root = tempfile.TemporaryDirectory()
         cls.folder = Path(cls.root.name)
         write_layers(cls.folder)
+        # What the model would fill in here: the plain grey of the scene.
+        cls.filled = patch.object(living.local_fill, 'fill', lambda picture, mask: Image.composite(Image.new('RGB', picture.size, (90, 90, 90)), picture, mask))
+        cls.filled.start()
 
     @classmethod
     def tearDownClass(cls):
+        cls.filled.stop()
         cls.root.cleanup()
 
     def shot(self, move, mask=None, **more) -> np.ndarray:
@@ -497,6 +502,23 @@ class Gpu(unittest.TestCase):
             covers.append(float((read[1][..., 0] > 127).mean()))
         self.assertGreater(covers[0], 0.02)
         self.assertLess(covers[-1], 0.001, 'words behind them come clear as they go')
+
+    def test_the_light_round_them_goes_with_them(self):
+        import cv2
+        with tempfile.TemporaryDirectory() as other:
+            here = Path(other)
+            write_layers(here)
+            back, middle = (cv2.imread(str(here / f'{name}.png'), cv2.IMREAD_UNCHANGED) for name in ('back', 'middle'))
+            back[55:145, 146:174, :3] = (40, 190, 255)  # Sun in their hair, kept in the scene behind them.
+            middle[80:120, 154:166] = (200, 40, 40, 255)  # And a piece of the filled part taken for a thing.
+            cv2.imwrite(str(here / 'back.png'), back)
+            cv2.imwrite(str(here / 'middle.png'), middle)
+            with patch.object(self, 'folder', here), patch.object(living, 'DUST_REST', 0.1), patch.dict(FACTS, box=living.people_box(here)):
+                away, whole = self.shot('still', to_dust='away-gold'), self.shot('still')
+            self.assertGreater(whole[0][100, 147, 0], 200, 'while they stand there it is theirs')
+            self.assertGreater(away[0][100, 147, 0], 200)
+            self.assertLess(np.abs(away[-1][50:150, 140:180] - 90).max(), 12, 'no outline of nobody is left')
+            self.assertGreater(away[-1][100, 250, 1], 150, 'what stands beside them stays')
 
     def test_light_flies_behind_the_person_and_in_front_of_them(self):
         plain = self.shot('still')
@@ -616,6 +638,8 @@ class Recipe(unittest.TestCase):
             video = living.target_path(photo, 5.38, 30, 'push-in', 1.3, 0.0, 0.0, to_dust='away', who=((0.2, 0.5),))
             self.assertNotEqual(everyone, video)
             self.assertEqual(found(some)['who'], ((0.2, 0.5),))
+            video = living.target_path(photo, 5.38, 30, 'push-in', 1.3, 0.0, 0.0, to_dust='away', who=((0.2, 0.5),), outlined=True)
+            self.assertEqual(found(some)['who'], ((0.2, 0.5),), 'and the one made before their light went with them')
             self.assertNotEqual(living.layers_folder(photo, who=((0.2, 0.5),)), living.layers_folder(photo))
             video = dry
             older = living.target_path(photo, 5.38, 30, 'push-in', 1.3, 0.0, 0.0, version=2)  # Made before the layers got better.

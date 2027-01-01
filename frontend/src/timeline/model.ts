@@ -34,7 +34,7 @@ export type Composite = { choke: number; wrap: number; match: number; match_gain
 /** Set by Pop-out (3D): the picture and framing the clip had, and its cut-out on the layer above (timeline_schema.PopoutLink). */
 export type PopoutLink = { original_media_id: number; person_clip_id: string; original_transform?: Transform | null; /** Video pop-out dimmed the scene behind the person; `original_adjust` puts it back. */ softened?: boolean; original_adjust?: Adjust | null };
 export type LivingMove = 'orbit-right' | 'orbit-left' | 'push-in' | 'pull-out' | 'drift-right' | 'drift-left' | 'rise' | 'still';
-export type LivingWeather = 'none' | 'rain' | 'snow' | 'petals' | 'leaves' | 'fireflies';
+export type LivingWeather = 'none' | 'rain' | 'snow' | 'petals' | 'leaves' | 'fireflies' | 'glitter';
 export type ToDust = 'none' | 'away' | 'away-gold' | 'form' | 'form-gold';
 /** In a video a ring of sparks can take them too, or bring them (teleport.py). */
 export type Going = ToDust | 'away-ring' | 'form-ring';

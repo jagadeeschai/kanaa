@@ -895,6 +895,7 @@ Limits: lyric projects are exported from their own screen or after Open in edito
 
 A still photo as a shot in which the camera moves (`living_picture_service.py`, `native/living_render.swift`, `POST /photos/{id}/living`).
 
+- **Glitter** (a kind of weather): points that sink slowly and flash as they turn, the brightest with four rays, in gold, white and a little rose, behind and in front of the people. Each dims the picture a little round itself, or gold could not be seen on a bright sky. It has no sound of its own. Made for dreams; on a picture full of white flowers it needs most of its amount (0.85).
 - **Layers:** people, what else stands out by depth, and the scene. Each is lifted off and the space behind it filled in (LaMa) before the next is found, and depth is read again once people are gone, so a pillar goes on behind a shoulder.
 - **Why people have a layer to themselves:** with one front layer, a face beside a farther pillar was visibly stretched by the end of an orbit. Their nearness is now 70% their own median.
 - **Why Vision alone isn't enough:** on a test picture it missed part of an outstretched arm and the edge of dark hair, leaving a hole in the arm and a ghost in the background. What joins a person, stands out and is as near as they are now counts as them.
@@ -928,7 +929,7 @@ In வாழ்வு a farmer's leg and a cart's wheels stayed behind when the 
 
 The people or drawn characters of a photo move by themselves (How they move, in a picture's Motion settings and in the easy editor): **Gently**, **To the beat** or **Pull together**. Made for the owner's animated lyric videos, whose pictures are 3D cartoon characters; approved from a 15 s test before it was built.
 
-- **Who and where.** Apple Vision's joints (`body_joints.swift all`), kept once a picture in `people-2.json` beside its layers. Bodies of the wrong size or shape are dropped. A close-up of head and shoulders is found by asking again with room round the picture.
+- **Who and where.** Apple Vision's joints (`body_joints.swift all`), kept once a picture in `people-3.json` beside its layers. Bodies of the wrong size or shape are dropped. A close-up of head and shoulders is found by asking again with room round the picture.
 - **Eyes.** Each face is looked at from close by (900 px), where Vision's eye outlines fit drawn faces too, in side views and behind spectacles. On 26 pictures of one film every open eye seen from the front was found; the far eye of a face in profile is often left out. People blink with a lid in their own skin colour and their own lashes, and look aside every second or two (a third of an iris at most). Eyes that look down, or are shut, stay as they are. A very large eye can show a sliver of white in its corner for the two frames it is shut.
 - **How.** `people_moves.plan` gives ten numbers a person a frame: bounce, lean, nod, each forearm, breath, blink, wind, and where the eyes turn. A field worked out from the joints bends the picture's layers on the GPU (`posed`, at a quarter of the size, then `dressed`), before the camera, dust, light, flight and cut-outs use them.
 - **What they hold.** Bent with the arm, a drumstick looks like rubber. A tap cuts it out (MobileSAM), LaMa fills behind it, and it turns stiffly about the elbow with a soft shadow on what it strikes. Rings of light can go out from each strike.

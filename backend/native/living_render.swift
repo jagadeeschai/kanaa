@@ -42,7 +42,7 @@ struct Frame {
     float seed;
     packed_float3 light;  // The colour of the scene's light, for dust and mist.
     float peopleOnly;     // 1: alpha is the people alone, not everything that stands in front.
-    float weather;        // 0 none, 1 rain, 2 snow, 3 petals, 4 leaves, 5 fireflies.
+    float weather;        // 0 none, 1 rain, 2 snow, 3 petals, 4 leaves, 5 fireflies, 6 glitter.
     float amount;         // 0..1
     float who;            // How near the people are: weather falls both behind and in front of them.
     float level;          // How bright the scene is, 0..1: petals at dusk are not lit like petals at noon.
@@ -251,6 +251,25 @@ static float fireflies(float2 p, float near, float cell, float radius, constant 
     }
     return total;
 }
+// Glitter at one distance: points that sink slowly and flash as they turn, the brightest with four thin rays. Light in rgb; a: how much it covers.
+static float4 glitter(float2 p, float near, float cell, float radius, constant Frame &c) {
+    float2 q = still(p, near, c) - float2(6.0 * sin(c.seconds * 0.4 + near * 7.0), c.seconds * (9.0 + 16.0 * near)) * radius / 3.0, home = floor(q / cell);
+    float4 total = 0.0;
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+        float2 id = home + float2(x, y);
+        float3 a = hash3(id + c.seed * 1.7 + near * 11.0), b = hash3(id * 1.31 + 4.7 + near);
+        if (a.x > 0.25 + 0.75 * c.amount) continue;
+        float2 d = (q - (id + 0.2 + 0.6 * float2(a.y, a.z)) * cell) / (radius * (0.55 + 0.9 * b.x * b.x));
+        float away = length(d);
+        if (away > 9.0) continue;
+        float turning = 0.5 + 0.5 * sin(c.seconds * (1.5 + 2.1 * b.y) + b.z * 6.28), flash = pow(turning, 4.0);  // Under one flash a second each.
+        float rays = (exp(-abs(d.x) * 5.0 - abs(d.y) * 0.55) + exp(-abs(d.y) * 5.0 - abs(d.x) * 0.55)) * (1.0 - smoothstep(5.0, 9.0, away));
+        float core = exp(-away * away * 1.5), light = flash * (core * 1.5 + rays * 0.95) + 0.16 * core, glow = flash * 0.20 * exp(-away * 0.8) * (1.0 - smoothstep(5.0, 9.0, away));
+        float3 tint = a.z < 0.6 ? float3(1.0, 0.80, 0.34) : a.z < 0.85 ? float3(1.0, 0.95, 0.82) : float3(1.0, 0.72, 0.70);
+        total += float4(mix(tint, float3(1.0), min(0.85, flash * core * core * 1.1)) * light + tint * glow, 0.55 * light + 0.8 * glow);
+    }
+    return total;
+}
 // People turned to dust. They are cut into grains a few pixels wide. A grain is part of the person until the wind, coming
 // across them from one side, works it loose; then it is a point of its own (grainPoint), with its own speed and eddies.
 static float grainSize(float2 size) { return max(2.0, 2.3 * max(size.x, size.y) / 1920.0); }
@@ -262,6 +281,12 @@ static float loose(float2 cell, float grain, float2 anchor, constant Frame &c) {
 static float2 eddy(float2 p) {  // The way round a hill of noise, never into it.
     float e = 0.3, a = noise(p);
     return float2(noise(p + float2(0, e)) - a, a - noise(p + float2(e, 0))) / e;
+}
+// How far the light round them has gone with them, here: 0 as it was, 1 only the scene is left. As loose(), without its grain.
+static float faded(float2 at, float grain, float2 anchor, constant Frame &c) {
+    float2 share = clamp((at - c.from) / max(float2(1.0), c.to - c.from), 0.0, 1.0);
+    float order = 0.58 * (1.0 - share.x) + 0.10 * share.y + 0.16 * smoothstep(0.25, 0.75, cloud((at - anchor) / (45.0 * grain) + c.seed)) + 0.065;
+    return smoothstep(-0.05, 0.30, (c.dusted - order * 0.57) / 0.44);
 }
 struct Grain { float4 place [[position]]; float size [[point_size]]; float4 colour; float glow; float wide; /* The size again: a fragment cannot read point_size. */ };
 static Grain nowhere() { Grain out; out.place = float4(-9.0, -9.0, 0.0, 1.0); out.size = 1.0; out.colour = 0.0; out.glow = 0.0; out.wide = 1.0; return out; }
@@ -878,9 +903,14 @@ kernel void draw(texture2d<float> back [[texture(0)]], texture2d<float> middle [
     float2 f = found(frontNear, flying ? (p - fly.at) / grown.z + fly.at : p, c, frontDepth);
     bool living = c.night < 0.0;
     if (living) { b = swayed(b, 0.0, size, c, night, lamps); m = swayed(m, 1.0, size, c, night, lamps); f = swayed(f, 2.0, size, c, night, lamps); }
-    float3 colour = sharp(back, b).rgb;
+    float3 colour = sharp(back, b).rgb; float let_go = 0.0;
+    if (c.dusted > 0.0 && ring.on < 0.5 && ring.past < 0.5 && place.get_width() > 1) {
+        float gone = faded(b, grainSize(size), film.anchor, c);
+        colour = mix(colour, sharp(place, b).rgb, gone); let_go = gone * place.sample(smooth, m).a;
+    }
     float unit = max(size.x, size.y) / 1920.0;
     float4 things = sharp(middle, m), people = c.dusted <= 0.0 ? sharp(front, f) : dust(front, grains, f, id, c, film.anchor, size);
+    things.a *= 1.0 - let_go;
     float scene = 1.0;  // How much of this scene still hides the next one: the farthest opens first, from where the camera heads.
     float2 coming = 0.0;  // Where in the next picture this is.
     if (flying) {
@@ -999,6 +1029,11 @@ kernel void draw(texture2d<float> back [[texture(0)]], texture2d<float> middle [
                 float a = rain(p, near[n], cells[n] * unit, wide[n] * unit, streak[n] * unit, speed[n] * unit, c) * seen(near[n], depth) * thick[n] * (0.45 + 0.75 * c.amount);
                 colour = mix(colour, clamp(lit * 0.72 + colour * 0.55 + 0.10, 0.0, 1.0), a);
             }
+        } else if (kind == 6) {
+            float cells[4] = {66, 112, 230, 640}, radius[4] = {4.6, 7.8, 12.5, 24}, power[4] = {1.0, 1.1, 1.0, 0.40};
+            float4 light = 0.0;
+            for (int n = 0; n < 4; n++) light += glitter(p + 251.0 * float(n), near[n], cells[n] * unit, radius[n] * unit, c) * seen(near[n], depth) * power[n];
+            light = saturate(light); colour = over_(colour * (1.0 - 0.75 * light.a), light.rgb);  // Gold needs a little shade to be seen on a bright sky.
         } else if (kind == 5) {
             float cells[4] = {85, 145, 270, 800}, radius[4] = {2.2, 3.8, 6.8, 22}, power[4] = {0.85, 1.0, 1.0, 0.4};
             float light = 0.0;
@@ -1171,7 +1206,7 @@ func texture(_ format: MTLPixelFormat, _ usage: MTLTextureUsage, _ storage: MTLS
     return t
 }
 /// One picture's layers, and the textures its frames are drawn into.
-struct Picture { let width: Int, height: Int, grainCount: Int, layers: [MTLTexture], out: MTLTexture, grains: MTLTexture, trails: MTLTexture, edges: Edges, evening: Evening?, acting: Acting? }
+struct Picture { let width: Int, height: Int, grainCount: Int, layers: [MTLTexture], out: MTLTexture, grains: MTLTexture, trails: MTLTexture, edges: Edges, evening: Evening?, acting: Acting?, clean: MTLTexture? }
 /// What night is for a picture: its sky, its numbers, its lamps, and what the lamps are drawn into.
 struct Evening { let sky: MTLTexture, facts: MTLBuffer, lamps: MTLBuffer, count: Int, far: MTLTexture, near: MTLTexture }
 /// How far each pixel is from the people, outside them and inside, found the first time their outline burns.
@@ -1233,7 +1268,8 @@ func opened(_ folder: URL, _ width: Int, _ height: Int, _ out: MTLTexture) -> Pi
     return Picture(width: width, height: height, grainCount: Int((Float(width) / grain).rounded(.up)) * Int((Float(height) / grain).rounded(.up)),
                    layers: names.map { load($0 + ".rgba", .rgba8Unorm) } + names.map { load($0 + ".f32", .r32Float) }, out: out,
                    grains: texture(.rgba16Float, [.shaderRead, .renderTarget], .private, width, height),
-                   trails: texture(.rgba16Float, [.shaderRead, .renderTarget], .private, width, height), edges: Edges(), evening: evening, acting: act)
+                   trails: texture(.rgba16Float, [.shaderRead, .renderTarget], .private, width, height), edges: Edges(), evening: evening, acting: act,
+                   clean: FileManager.default.fileExists(atPath: folder.appendingPathComponent("clean.rgba").path) ? load("clean.rgba", .rgba8Unorm) : nil)
 }
 func compute(_ pipeline: MTLComputePipelineState, _ textures: [MTLTexture], _ width: Int, _ height: Int, _ buffer: MTLCommandBuffer, _ numbers: (MTLComputeCommandEncoder) -> Void = { _ in }) {
     guard let encoder = buffer.makeComputeCommandEncoder() else { fail("The GPU stopped.") }
@@ -1322,7 +1358,7 @@ func draw(_ picture: Picture, _ v: [Float], _ flight: [Float], over next: MTLTex
             drawing.endEncoding()
         }
     }
-    compute(pipeline, layers + [picture.out, picture.grains, next, picture.trails, outside ?? nothing, inside ?? nothing, picture.evening?.sky ?? nothing, picture.evening?.far ?? nothing, picture.evening?.near ?? nothing, flung ?? nothing, place ?? nothing], picture.width, picture.height, buffer) {
+    compute(pipeline, layers + [picture.out, picture.grains, next, picture.trails, outside ?? nothing, inside ?? nothing, picture.evening?.sky ?? nothing, picture.evening?.far ?? nothing, picture.evening?.near ?? nothing, flung ?? nothing, place ?? picture.clean ?? nothing], picture.width, picture.height, buffer) {
         $0.setBytes(v, length: 128, index: 0); $0.setBytes(flight, length: 64, index: 1); $0.setBytes(film, length: 64, index: 4); $0.setBytes(ring, length: 64, index: 5)
         if let evening = picture.evening { $0.setBuffer(evening.facts, offset: 0, index: 2); $0.setBuffer(evening.lamps, offset: 0, index: 3) } else { $0.setBytes(still, length: 64, index: 2); $0.setBytes(still, length: 64, index: 3) }
     }
@@ -1361,7 +1397,7 @@ func runVideo() {
     let back = texture(.rgba8Unorm, full, .private), front = texture(.rgba8Unorm, full, .private), backNear = texture(.r16Float, full, .private), frontNear = texture(.r16Float, full, .private), far = texture(.r32Float, .shaderRead, .shared, 1, 1)
     let grain = max(2.0, 2.3 * Float(max(width, height)) / 1920.0), many = Int((Float(width) / grain).rounded(.up)) * Int((Float(height) / grain).rounded(.up))
     let picture = Picture(width: width, height: height, grainCount: many, layers: [back, nothing, front, backNear, far, frontNear], out: out,
-                          grains: texture(.rgba16Float, [.shaderRead, .renderTarget], .private), trails: texture(.rgba16Float, [.shaderRead, .renderTarget], .private), edges: Edges(), evening: nil, acting: nil)
+                          grains: texture(.rgba16Float, [.shaderRead, .renderTarget], .private), trails: texture(.rgba16Float, [.shaderRead, .renderTarget], .private), edges: Edges(), evening: nil, acting: nil, clean: nil)
     let each = 256
     var pixels = Data(count: width * height * 4), kept: MTLBuffer?, marks: [MTLTexture] = []
     func filled(_ from: FileHandle, _ t: MTLTexture, _ row: Int) -> Bool {

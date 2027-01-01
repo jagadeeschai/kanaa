@@ -1093,7 +1093,7 @@ export const TAMIL: Record<string, string> = {
   'They turn to dust on the wind near the end of the shot, or gather out of it at the start. The scene behind them is already filled in.': 'காட்சியின் முடிவில் அவர்கள் காற்றில் தூசியாகப் பறப்பார்கள், அல்லது தொடக்கத்தில் தூசியிலிருந்து உருவாவார்கள். பின்னால் உள்ள காட்சி ஏற்கெனவே நிரப்பப்பட்டுள்ளது.',
   'Kanaa found no person in this picture to turn to dust.': 'இந்தப் படத்தில் தூசியாக மாற்ற யாரும் இல்லை.',
   'Hold still': 'அசையாமல்', 'The camera stays where it is; only the weather, dust and mist move.': 'கேமரா அசையாது; வானிலை, தூசி, மூடுபனி மட்டும் நகரும்.',
-  'Weather': 'வானிலை', 'Rain': 'மழை', 'Snow': 'பனிப்பொழிவு', 'Petals': 'பூ இதழ்கள்', 'Leaves': 'இலைகள்', 'Fireflies': 'மின்மினிகள்', 'How much': 'எவ்வளவு',
+  'Weather': 'வானிலை', 'Rain': 'மழை', 'Snow': 'பனிப்பொழிவு', 'Petals': 'பூ இதழ்கள்', 'Leaves': 'இலைகள்', 'Fireflies': 'மின்மினிகள்', 'Glitter': 'மினுமினுப்பு', 'How much': 'எவ்வளவு',
   'It falls behind the people and in front of them, lit by the picture.': 'மனிதர்களுக்குப் பின்னாலும் முன்னாலும் விழும்; படத்தின் ஒளியே அதற்கும் ஒளி.',
   'Mist far away': 'தொலைவில் மூடுபனி',
   'This clip also has its own zoom or move below. Both play together.': 'இந்த கிளிப்புக்குக் கீழே தனி ஜூம் அல்லது அசைவும் உள்ளது. இரண்டும் சேர்ந்து ஓடும்.',

@@ -203,7 +203,7 @@ class LivingShot(Strict):
     strength: float = Field(default=1, ge=0.3, le=1.6)
     dust: float = Field(default=0, ge=0, le=1)
     mist: float = Field(default=0, ge=0, le=1)
-    weather: Literal['none', 'rain', 'snow', 'petals', 'leaves', 'fireflies'] = 'none'  # Behind and in front of the people.
+    weather: Literal['none', 'rain', 'snow', 'petals', 'leaves', 'fireflies', 'glitter'] = 'none'  # Behind and in front of the people.
     weather_amount: float = Field(default=0, ge=0, le=1)
     to_dust: Literal['none', 'away', 'away-gold', 'form', 'form-gold'] = 'none'  # The people turn to dust, or form out of it.
     energy: Literal['none', 'ribbons-gold', 'ribbons-blue', 'ribbons-rose', 'ribbons-fire', 'energy-gold', 'energy-blue', 'energy-rose', 'energy-fire'] = 'none'  # Light trails circling the people, or energy along their outline.
@@ -317,7 +317,7 @@ class MagicLink(Strict):
     original_media_id: int
     original_in: float = Field(ge=0)
     original_out: float = Field(gt=0)
-    weather: Literal['none', 'rain', 'snow', 'petals', 'leaves', 'fireflies'] = 'none'
+    weather: Literal['none', 'rain', 'snow', 'petals', 'leaves', 'fireflies', 'glitter'] = 'none'
     amount: float = Field(default=0.5, ge=0, le=1)
     energy: Literal['none', 'ribbons-gold', 'ribbons-blue', 'ribbons-rose', 'ribbons-fire', 'energy-gold', 'energy-blue', 'energy-rose', 'energy-fire'] = 'none'
     to_dust: Literal['none', 'away', 'away-gold', 'away-ring', 'form', 'form-gold', 'form-ring'] = 'none'
