@@ -18,7 +18,7 @@ import { actChoice, asItIs, type Arrival, allPictures, arrivalOf, ARRIVALS, arri
 import { beforeIt, canFlyInto, flownInto } from '../../timeline/flights';
 import { orderFlights, stopFlights, useFlights } from '../flights';
 import { markMine } from '../../timeline/simple-feel';
-import { ACTS, actOf, offBeat, withAct, withHolds } from '../../timeline/acting';
+import { ACTS, actOf, hearsBeat, offBeat, withAct, withHolds } from '../../timeline/acting';
 import { useSongBeats } from '../hooks/useSongBeats';
 import { PhotoWho } from '../PhotoWho';
 import { makeFeelMoves, stopFeelMoves, useFeelMoves } from './feel-moves';
@@ -136,7 +136,7 @@ function SimplePicture({ clip, onMore }: { clip: Clip; onMore: () => void }) {
   const moving = making && 'progress' in making ? making : null;
   const outside = isVideo ? { id: magicOf(clip).weather, much: howMuch(magicOf(clip)) } : weatherIn(clip), filmsLeft = useMagicLeft(), everywhere = makingAll?.why === 'weather' ? makingAll : null, busy = all && Boolean(makingAll && 'done' in makingAll);
   const [taps, setTapped] = useState<Place[] | null>(null), chosen = (making && taps) || (clip.living?.who ?? []);
-  const act = clip.living?.act, acting = actOf(clip.living), [holding, setHolding] = useState<Place[] | null>(null), { beats } = useSongBeats(act && act.style !== 'gentle' ? timeline : null);
+  const act = clip.living?.act, acting = actOf(clip.living), [holding, setHolding] = useState<Place[] | null>(null), { beats } = useSongBeats(hearsBeat(act) ? timeline : null);
   const { people: who, gold } = peopleOf(clip.living), { light, hue } = lightOf(clip.living), turn: DayTurn = clip.living?.day ?? 'none';
   const flights = useFlights(), flying = flights && 'done' in flights ? flights : null;
   const arrival = flownInto(timeline, clip.id) ? 'fly' : arrivalOf(clip), colour = colourOf(clip), now = moveOf(clip);
@@ -168,7 +168,7 @@ function SimplePicture({ clip, onMore }: { clip: Clip; onMore: () => void }) {
     {isPicture && <Part title="How the people move">
       <Seg label="How the people move" options={ACTS.map(({ id, short }): [ActStyle | 'none', string] => [id, short])} value={acting} onPick={(id) => { if (id !== acting || making) acts(withAct(asItIs(clip), id)); }}/>
       {!moving && <p className="ez-note">{ez(ACTS.find(({ id }) => id === acting)!.about)}</p>}
-      {act && act.style !== 'gentle' && !all && <><h4 className="ez-sub">{ez('What they hold')}</h4><PhotoWho held picture={source} who={(making && holding) || act.holds} onPick={(holds) => { setHolding(holds); acts(withHolds(asItIs(clip), holds)); }}/></>}
+      {act && hearsBeat(act) && !all && <><h4 className="ez-sub">{ez('What they hold')}</h4><PhotoWho held picture={source} who={(making && holding) || act.holds} onPick={(holds) => { setHolding(holds); acts(withHolds(asItIs(clip), holds)); }}/></>}
       {act?.style === 'beat' && act.holds.length > 0 && !all && <Switch label="Rings of light on every strike" on={act.light} onChange={(light) => acts(withAct(asItIs(clip), 'beat', { light }))}/>}
       {offBeat(clip, beats) && !moving && <p className="ez-note" role="status">{ez('They are off the beat, because the picture or the song has moved.')} <button className="ez-link" onClick={() => acts(asItIs(clip))}>{ez('Put them back on it')}</button></p>}
       {asked === 'act' && progress}

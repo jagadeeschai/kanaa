@@ -6,11 +6,14 @@ import { centred } from './simple-pictures.ts';
 
 export const ACTS: { id: ActStyle | 'none'; label: string; /** Where there is little room. */ short: string; about: string }[] = [
   { id: 'none', label: 'Still', short: 'Still', about: 'They stay as they are in the picture.' },
+  { id: 'eyes', label: 'Only their eyes', short: 'Eyes', about: 'They blink and look about, and their heads stay still. Best for a face close up.' },
   { id: 'gentle', label: 'Gently', short: 'Gently', about: 'They breathe, sway a little, blink and look about, and the wind moves hair and clothes.' },
   { id: 'beat', label: 'To the beat', short: 'Beat', about: 'They bounce and nod to the song, and strike with what they hold.' },
   { id: 'pull', label: 'Pull together', short: 'Pull', about: 'They all lean back and heave together, on every second beat.' },
 ];
 export const MOST_HELD = 4;
+/** Whether people who move so follow the song. */
+export const hearsBeat = (act: { style: ActStyle } | null | undefined) => act?.style === 'beat' || act?.style === 'pull';
 export const actOf = (choice: { act?: Act | null } | null | undefined): ActStyle | 'none' => choice?.act?.style ?? 'none';
 export function withAct(choice: LivingChoice, style: ActStyle | 'none', changes: Partial<Act> = {}): LivingChoice {
   const { act, ...rest } = choice;
@@ -24,21 +27,21 @@ export const beatsInto = (beats: number[], start: number, from: number, speed: n
 /** The choice with the beats the clip will hear. `shot`: the video is a little longer than the clip and is shown from its middle. */
 export function onBeat(choice: LivingChoice, timeline: Timeline, clipId: string, seconds: number, beats: number[], shot = false): LivingChoice {
   const clip = findClip(timeline, clipId), style = choice.act?.style;
-  if (!clip || !style || style === 'gentle') return choice;
+  if (!clip || !style || !hearsBeat(choice.act)) return choice;
   const shown = shot ? centred(clipLength(clip), seconds) : { in: 0, speed: 1 };
   return withAct(choice, style, { beats: beatsInto(beats, clip.start, shown.in, shown.speed, seconds) });
 }
 /** The same, asking `ask` for the beats of the project's song; without a song they keep a steady time of their own. */
 export async function hearing(choice: LivingChoice, timeline: Timeline, clipId: string, seconds: number, shot: boolean, ask: (song: string) => Promise<{ beats: number[] }>): Promise<LivingChoice> {
   const song = beatSound(timeline);
-  if (!choice.act || choice.act.style === 'gentle') return choice;
+  if (!hearsBeat(choice.act)) return choice;
   const beats = song ? await ask(song.asset_id).then((found) => timelineBeats(song, found.beats)).catch(() => []) : [];
   return onBeat(choice, timeline, clipId, seconds, beats, shot);
 }
 /** Whether the song now beats elsewhere than when the people of this clip were made to move: the clip or the song was moved. */
 export function offBeat(clip: Clip, beats: number[] | null): boolean {
   const act = clip.living?.act;
-  if (!act || act.style === 'gentle' || !beats?.length) return false;
+  if (!act || !hearsBeat(act) || !beats?.length) return false;
   const heard = beatsInto(beats, clip.start, clip.in, clip.speed, clip.out).filter((beat) => beat >= clip.in);
   return heard.some((beat) => !act.beats.some((made) => Math.abs(made - beat) < 0.07));
 }

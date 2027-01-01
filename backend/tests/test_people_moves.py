@@ -28,7 +28,7 @@ def layers(folder: Path, person: dict = PERSON) -> None:
         cv2.imwrite(str(folder / f'{name}.png'), picture)
         cv2.imwrite(str(folder / f'{name}-near.png'), np.full((H, W), 20000 if name == 'back' else 45000, np.uint16))
     (folder / 'facts.json').write_text(json.dumps(FACTS))
-    (folder / 'people-2.json').write_text(json.dumps([person]))
+    (folder / f'people-{moves.VERSION}.json').write_text(json.dumps([person]))
 
 
 class Asking(unittest.TestCase):
@@ -72,10 +72,31 @@ class Planning(unittest.TestCase):
         self.assertGreater(np.ptp(self.plan(amount=1.5)[0][15:60, 0, 0]), np.ptp(bounce))
 
     def test_nobody_leaps_from_frame_to_frame(self):
-        for style in ('gentle', 'beat', 'pull'):
+        for style in ('eyes', 'gentle', 'beat', 'pull'):
             drives, _ = self.plan(style)
             self.assertLess(np.abs(np.diff(drives[:, 0, 0])).max(), 0.03 * PERSON['tall'], style)
             self.assertLess(np.abs(np.diff(drives[:, 0, 1:3], axis=0)).max(), 0.05, style)
+
+    def test_only_their_eyes_leaves_the_head_still(self):
+        seeing = {**PERSON, 'eyes': [[310, 75, 8, 4, 0], [330, 75, 8, 4, 0]], 'irises': [[310, 75, 3], [330, 75, 3]]}
+        drives, _ = moves.plan([seeing], [], 'eyes', 1, [0.5, 1.0], 300, 30, False)
+        self.assertEqual(np.abs(drives[:, 0, [0, 1, 2, 3, 4, 7]]).max(), 0, 'nothing bends, and there is no wind')
+        self.assertLess(np.abs(drives[:, 0, 5]).max(), 0.002 * PERSON['tall'])
+        self.assertGreater(drives[:, 0, 6].max(), 0.9)
+        self.assertGreater(np.abs(drives[:, 0, 8]).max(), 0.5)
+        self.assertEqual(moves.checked({'style': 'eyes', 'beats': [1]})['beats'], [])
+
+    def test_two_eyes_look_about_together_or_not_at_all(self):
+        light = np.full((200, 400), 225, np.uint8)
+        for x in (100, 260):
+            cv2.circle(light, (x + 8, 100), 11, 40, -1)
+        eye = lambda x, iris: {'eye': (float(x), 100.0, 30.0, 14.0, 0.0), 'iris': iris, 'dark': 40.0}  # noqa: E731
+        found = [eye(100, (108.0, 100.0, 11.0)), eye(260, None)]
+        moves.paired(light, found)
+        self.assertLess(abs(found[1]['iris'][0] - 268), 4)
+        blank = [eye(100, (108.0, 100.0, 11.0)), eye(180, None)]
+        moves.paired(light, blank)
+        self.assertEqual([one['iris'] for one in blank], [None, None])
 
     def test_their_eyes_rest_and_glance_aside(self):
         times = np.arange(300) / 30
@@ -163,7 +184,7 @@ class Drawing(unittest.TestCase):
     def test_nobody_to_move_is_said_in_plain_words(self):
         with tempfile.TemporaryDirectory() as place:
             layers(Path(place))
-            (Path(place) / 'people-2.json').write_text('[]')
+            (Path(place) / f'people-{moves.VERSION}.json').write_text('[]')
             with self.assertRaisesRegex(ValueError, 'nobody large enough'):
                 self.film(Path(place), {'style': 'gentle'})
 

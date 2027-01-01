@@ -189,7 +189,7 @@ class Freeze3DLink(Strict):
 
 class Act(Strict):
     """How the people in a living picture move by themselves (people_moves.py)."""
-    style: Literal['gentle', 'beat', 'pull']
+    style: Literal['eyes', 'gentle', 'beat', 'pull']
     amount: float = Field(default=1, ge=0.3, le=1.6)
     beats: List[Annotated[float, Field(ge=0, le=61)]] = Field(default_factory=list, max_length=400)  # Seconds into the made video.
     holds: List[Tuple[Annotated[float, Field(ge=0, le=1)], Annotated[float, Field(ge=0, le=1)]]] = Field(default_factory=list, max_length=4)  # Places on what they hold, which stays stiff.
@@ -811,6 +811,7 @@ class ExplainerGraphic(Strict):
     doodle: Optional[Literal['note', 'notes', 'pair', 'heart', 'hearts', 'love', 'sparkle', 'sparkles', 'burst', 'ring', 'strum', 'swirl', 'coil', 'drops',
                              'puff', 'idea', 'waves', 'shiver', 'swoosh', 'wow', 'what', 'boom', 'stitches', 'arrow']] = None
     birds: Optional[int] = Field(default=None, ge=1, le=6)
+    bird: Optional[Literal['bird', 'egret', 'butterfly', 'bee']] = None  # None is a small coloured bird.
     facing: Literal['right', 'left'] = 'right'
     from_above: bool = False
     colors: Optional[List[Annotated[str, Field(pattern=r'^#[0-9a-fA-F]{6}$')]]] = Field(default=None, min_length=1, max_length=8)

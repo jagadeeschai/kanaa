@@ -1,5 +1,5 @@
-import { addGraphic, clipLength, REST_TRANSFORM, type Clip, type Doodle, type ExplainerGraphic, type GraphicKind, type TextItem, type Timeline, type VideoLayer } from '../../timeline/model';
-import { flight, isDoodle, MANY_PARTS, PAINTS } from '../../timeline/doodles';
+import { addGraphic, clipLength, REST_TRANSFORM, type Bird, type Clip, type Doodle, type ExplainerGraphic, type GraphicKind, type TextItem, type Timeline, type VideoLayer } from '../../timeline/model';
+import { BIRDS, flight, isDoodle, MANY_PARTS, PAINTS } from '../../timeline/doodles';
 import { newId } from '../editor-constants';
 import { graphicStateCount } from '../../timeline/graphics';
 export { graphicBox } from '../../timeline/graphics';
@@ -52,17 +52,18 @@ export function createGraphicActions(getInput: () => Input) {
   };
   const now = () => Math.round((getInput().engineRef.current?.currentTime ?? 0) * 1000) / 1000;
 
-  const addExplainerGraphic = (kind: GraphicKind, point: [number, number], doodle: Doodle | 'above' = 'notes') => {
+  const addExplainerGraphic = (kind: GraphicKind, point: [number, number], doodle: Doodle | Bird | 'above' = 'notes') => {
     if(kind==='source'){place({kind,style:'documentary',from:[.5,.95],to:[.5,.95],width:.92,height:.075,line_width:.003},'Source: …','#ddb168',now());return;}
     if(kind==='map'){
       place({kind,style:'documentary',from:[.5,.5],to:[.5,.5],width:.84,height:.76,line_width:.006,map_region:'tamil-nadu',map_route:true,map_zoom:true,map_places:[{name:'சென்னை',lat:13.0827,lon:80.2707},{name:'கோயம்புத்தூர்',lat:11.0168,lon:76.9558}]},'Map','#ffffff',now());return;
     }
-    if (kind === 'doodle' && doodle !== 'above') {
-      place({ kind, style: 'hand-drawn', from: point, to: point, width: .12, height: .2, line_width: .012, doodle, ...(MANY_PARTS.includes(doodle) ? { colors: PAINTS.slice(0, 3) } : {}) }, 'Hand-drawn mark', PAINTS[0], now());
+    if (kind === 'doodle' && doodle !== 'above' && !BIRDS.some(({ id }) => id === doodle)) {
+      place({ kind, style: 'hand-drawn', from: point, to: point, width: .12, height: .2, line_width: .012, doodle: doodle as Doodle, ...(MANY_PARTS.includes(doodle as Doodle) ? { colors: PAINTS.slice(0, 3) } : {}) }, 'Hand-drawn mark', PAINTS[0], now());
       return;
     }
     if (kind === 'birds') {
-      place({ kind, style: 'clean', from: [.5, .2], to: [.5, .2], width: .3, height: .09, line_width: .006, birds: 3, facing: 'right', ...(doodle === 'above' ? { from_above: true } : {}), colors: ['#f5842a', '#f4f1ea', '#22b3b0'] }, 'Birds', '#f4f1ea', now());
+      const { id: bird, many, colors, height, tile } = BIRDS.find(({ id }) => id === doodle) ?? BIRDS[0];
+      place({ kind, style: 'clean', from: [.5, .2], to: [.5, .2], width: .3, height, line_width: .006, birds: many, bird, facing: 'right', ...(doodle === 'above' ? { from_above: true } : {}), colors }, bird === 'bird' ? 'Birds' : tile, colors[1] ?? colors[0], now());
       return;
     }
     if (kind === 'icon') {

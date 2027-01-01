@@ -575,7 +575,7 @@ def build_server(api: KanaaApi) -> MCPServer:
           doodle (a small hand-drawn mark, written on and then alive; good beside someone who plays, laughs or has an idea):
           doodle (note, notes, pair, heart, hearts, love, sparkle, sparkles, burst, ring, strum, swirl, coil, drops, puff, idea,
           waves, shiver, swoosh, wow, what, boom, stitches, arrow), height (its size), line_width, colors (taken in turn), style
-          hand-drawn|clean|neon. Keep marks off faces and few. birds: birds 1-6, facing right|left, from_above (a shadow on the
+          hand-drawn|clean|neon. Keep marks off faces and few. birds: birds 1-6, bird bird|egret (a white kokku)|butterfly|bee, facing right|left, from_above (a shadow on the
           ground), colors, height (one bird's length); they fly across at y for `length` seconds.
           compare-divider (before / after): compare_clip (an overlay clip's id; it shows right of the line), split_from,
           split_to, split_delay, split_move, before_label, after_label; its start and length follow that clip.

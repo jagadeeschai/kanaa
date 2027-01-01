@@ -3,6 +3,7 @@
 Both are shapes, laid by stroke_graphics on the GPU: polylines `half` wide, discs and filled polygons. A mark is written on
 stroke by stroke and then never quite holds still: the same hand draws it three times, and the three take turns, five
 a second, as in a drawn film. A bird has eight poses to a beat of its wings; where it flies is the item's own position keys.
+`bird` may also be an egret (white கொக்கு), a butterfly or a honey bee.
 frontend/src/timeline/doodles.ts works out the same states."""
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ import numpy as np
 DOODLES = ('note', 'notes', 'pair', 'heart', 'hearts', 'love', 'sparkle', 'sparkles', 'burst', 'ring', 'strum', 'swirl', 'coil', 'drops',
            'puff', 'idea', 'waves', 'shiver', 'swoosh', 'wow', 'what', 'boom', 'stitches', 'arrow')
 KINDS = ('doodle', 'birds')
+BIRDS = ('bird', 'egret', 'butterfly', 'bee')
 RATE = 10          # A mark's pictures a second while it is written; then each drawing of it is held for two.
 DRAWINGS = 3
 BIRD_RATE, BEAT = 15, 8
@@ -176,19 +178,23 @@ SIZES = [1, .88, .92, .8, .86, .78]
 def _birds(item, fmt, number: int, ink) -> None:
     graphic = item.graphic
     size, many = graphic.height * fmt.height, graphic.birds or 3
-    flock = FLOCK[:many]
+    flock = [(1.3 * x, 1.3 * y) if graphic.bird == 'egret' else (x, y) for x, y in FLOCK[:many]]  # They keep more room.
     middle = [(min(p[k] for p in flock) + max(p[k] for p in flock)) / 2 for k in (0, 1)]
     way = -1 if graphic.facing == 'left' else 1
     colours = [_rgb(value) for value in graphic.colors or [item.color]]
     birds = [(graphic.to[0] * fmt.width + way * (x - middle[0]) * size, graphic.to[1] * fmt.height + (y - middle[1]) * size, size * SIZES[n], colours[n % len(colours)], number / BEAT + .35 * n)
              for n, (x, y) in enumerate(flock)]
-    if graphic.from_above:
+    kind = graphic.bird or 'bird'
+    if graphic.from_above and kind == 'bird':
         for x, y, s, _, beat in birds:  # Their shadow on the ground, all of it one shape.
             wing = .3 + .3 * (.5 + .5 * math.sin(math.tau * beat))
             at = lambda u, v: (x + way * s * u + .28 * s, y + s * v + .38 * s)
             ink.lines([[at(-.5, 0), at(.42, 0)], [at(.05, 0), at(-.1, -wing)], [at(.05, 0), at(-.1, wing)]], .075 * s, (14, 26, 14, 90))
     for bird in reversed(birds):
-        _bird(ink, *bird, way, graphic.from_above)
+        if kind == 'bird':
+            _bird(ink, *bird, way, graphic.from_above)
+        else:
+            {'egret': _egret, 'butterfly': _butterfly, 'bee': _bee}[kind](ink, *bird, way)
 
 
 def _bird(ink, x, y, s, colour, beat, way, above) -> None:
@@ -225,3 +231,81 @@ def _bird(ink, x, y, s, colour, beat, way, above) -> None:
     shape([(.43, bob - .13), (.57, bob - .075), (.43, bob - .03)], beak, False)
     ink.disc(x + way * s * .34, y + s * (bob - .12), max(.8, .026 * s), (22, 24, 30, 255))
     wing(0, mid, 0)
+
+
+def _shaper(ink, x, y, s, way, tilt=0.0):
+    """Smooth filled shapes about (x, y), in lengths of the creature, turned by `tilt` (up is negative)."""
+    c, d = math.cos(tilt), math.sin(tilt)
+    at = lambda u, v: (x + way * s * (u * c - v * d), y + s * (u * d + v * c))
+
+    def shape(points, tone, soft=3):
+        points = _soft([*points, points[0]], soft) if soft else points
+        ink.polygon([at(u, v) for u, v in points], (*tone[:3], tone[3] if len(tone) > 3 else 255))
+    return at, shape
+
+
+def _egret(ink, x, y, s, colour, beat, way) -> None:
+    """A white egret: neck folded, legs straight out behind, slow broad wings."""
+    turn = math.tau * beat
+    bob = -.04 * math.sin(turn + .6)
+    shade, pale = [round(.80 * c) for c in colour], [round(min(255, 1.04 * c + 6)) for c in colour]
+    at, shape = _shaper(ink, x, y, s, way)
+
+    def wing(root, tone, late):
+        lift, flick = math.sin(turn + late), math.sin(turn + late - .8)
+        elbow = (root - .02, bob - .05 - .30 * lift)
+        tip = (root - .20, elbow[1] - .40 * flick)
+        back = ((elbow[0] + tip[0]) / 2 - .20, (elbow[1] + tip[1]) / 2 + .08)
+        shape([(root + .16, bob - .05), (root + .14, bob - .05 - .2 * lift), elbow, ((elbow[0] + tip[0]) / 2 + .06, (elbow[1] + tip[1]) / 2 - .02), tip, (tip[0] - .10, tip[1] + .05), back, (root - .26, bob - .01)], tone)
+    wing(.04, shade, .12)
+    ink.lines([[at(-.24, bob + .03), at(-.72, bob + .07)], [at(-.24, bob + .045), at(-.70, bob + .10)]], .016 * s, (62, 58, 54, 255))
+    shape([(.30, bob - .01), (.14, bob - .09), (-.10, bob - .07), (-.36, bob + .03), (-.10, bob + .09), (.14, bob + .09)], colour)
+    shape([(.20, bob + .05), (.36, bob + .07), (.41, bob - .02), (.33, bob - .09), (.40, bob - .14), (.48, bob - .10), (.49, bob + .02), (.40, bob + .13), (.22, bob + .11)], pale)
+    shape([(.47, bob - .125), (.70, bob - .075), (.47, bob - .07)], (236, 170, 48), 0)
+    ink.disc(*at(.44, bob - .112), max(.6, .014 * s), (30, 28, 26, 255))
+    wing(0, colour, 0)
+
+
+FORE = [(.04, .02), (.24, .17), (.44, .44), (.43, .58), (.30, .62), (.13, .50), (.01, .26)]
+HIND = [(.02, .02), (.02, .28), (-.07, .46), (-.24, .47), (-.37, .35), (-.34, .18), (-.16, .04)]
+
+
+def _butterfly(ink, x, y, s, colour, beat, way) -> None:
+    """A butterfly seen from above and aside: its wings open and close."""
+    turn, tilt = math.tau * beat, -.75
+    at, shape = _shaper(ink, x, y + .05 * s * math.cos(turn), s, way, tilt)
+    edge, pale = [round(.20 * c) for c in colour], [round(c + .55 * (255 - c)) for c in colour]
+    for side, share in ((-1, .72), (1, 1.0)):
+        wide = side * share * (.30 + .70 * (.5 + .5 * math.sin(turn)))
+        for wing, near in ((HIND, .88), (FORE, 1.0)):
+            lay = lambda points, size=1.0: [((u - m[0]) * size + m[0], ((v - m[1]) * size + m[1]) * wide) for u, v in points]
+            m = (sum(p[0] for p in wing) / len(wing), sum(p[1] for p in wing) / len(wing))
+            tone = [round(near * (1 if side > 0 else .84) * c) for c in colour]
+            shape(lay(wing), edge)
+            m = (m[0] * .84, m[1] * .84)
+            shape(lay(wing, .80), tone)
+            m = (m[0] * .62, m[1] * .62)
+            shape(lay(wing, .40), [round((a + b) / 2) for a, b in zip(tone, pale)])
+            for u, v in wing[2:5]:
+                ink.lines([[at(.02, .03 * wide), at(u * .86, v * .86 * wide)]], .006 * s, (*edge, 150))
+                ink.disc(*at(u * .955, v * .955 * wide), max(.5, .016 * s), (250, 246, 232, 255))
+    shape([(.20, 0), (.12, .028), (-.06, .030), (-.26, 0), (-.06, -.030), (.12, -.028)], (46, 34, 26))
+    ink.disc(*at(.21, 0), max(.8, .034 * s), (46, 34, 26, 255))
+    ink.lines([[at(.23, .01), at(.35, .06), at(.40, .12)], [at(.23, -.01), at(.35, -.05), at(.41, -.09)]], .007 * s, (46, 34, 26, 255))
+
+
+def _bee(ink, x, y, s, colour, beat, way) -> None:
+    """A honey bee: a round furry body with dark bands, its wings only a shimmer."""
+    at, shape = _shaper(ink, x, y + .05 * s * math.sin(math.tau * beat), s, way, -.16)
+    dark, fur = (52, 34, 20), [round(.72 * c) for c in colour]
+    flip = int(round(beat * BEAT)) % 2
+    shape([(.02, -.10), (-.30 + .10 * flip, -.52), (-.46 + .14 * flip, -.50), (-.38 + .08 * flip, -.24)], (214, 226, 236, 110))
+    shape([(-.02, .03), (-.12, .0), (-.30, -.02), (-.50, .07), (-.56, .16), (-.44, .23), (-.22, .24), (-.04, .17)], colour)
+    for u, wide in ((-.17, .115), (-.31, .112), (-.44, .075)):
+        shape([(u + .030, .10 - wide), (u + .045, .11), (u + .020, .11 + wide), (u - .030, .11 + wide), (u - .010, .11), (u - .025, .10 - wide)], dark)
+    for u, v in ((.10, .24), (-.02, .26), (-.14, .28)):
+        ink.lines([[at(u, .16), at(u - .05, v), at(u - .10, v + .05)]], .012 * s, (*dark, 255))
+    ink.disc(*at(.07, .05), .150 * s, (*fur, 255)); ink.disc(*at(.05, .02), .100 * s, (*colour, 255))
+    ink.disc(*at(.25, .07), .095 * s, (*dark, 255)); ink.disc(*at(.285, .05), .036 * s, (18, 14, 12, 255))
+    ink.lines([[at(.31, .02), at(.40, -.04), at(.45, .02)]], .010 * s, (*dark, 255))
+    shape([(.08, -.08), (-.12 - .08 * flip, -.50), (.02 - .10 * flip, -.58), (.14, -.36)], (232, 240, 246, 150))

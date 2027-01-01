@@ -9,7 +9,7 @@ import { getPhoto, getSongBeats, requestJson, waitForJob } from '../api/client';
 import { t } from '../i18n';
 import { findClip, type Clip } from '../timeline/model';
 import { LIVING_MOVES, LIVING_SECONDS, LIVING_WEATHER, LIGHTS, LIGHT_HUES, lightOf, withLight, DAY_TURNS, withDay, PEOPLE, peopleOf, WEATHER_AMOUNT, withPeople, withWho, forPeople, livingChoice, livingSeconds, livingSource, removeLiving, setLiving, type LivingChoice } from '../timeline/living';
-import { ACTS, actOf, hearing, offBeat, withAct, withHolds } from '../timeline/acting';
+import { ACTS, actOf, hearing, hearsBeat, offBeat, withAct, withHolds } from '../timeline/acting';
 import { flownInto, pairFrom } from '../timeline/flights';
 import { startMoving } from '../timeline/simple-pictures';
 import { markMine } from '../timeline/simple-feel';
@@ -102,7 +102,7 @@ export function LivingGroup({ clip, fps }: { clip: Clip; fps: number }) {
   const state = useMaking(clip.id);
   const busy = state && 'progress' in state ? state : null;
   const on = Boolean(clip.living);
-  const { song, beats } = useSongBeats(choice.act && choice.act.style !== 'gentle' ? timeline : null), missed = offBeat(clip, beats), style = actOf(choice);
+  const { song, beats } = useSongBeats(hearsBeat(choice.act) ? timeline : null), missed = offBeat(clip, beats), style = actOf(choice);
   const same = on && !missed && JSON.stringify(choice) === JSON.stringify(livingChoice(clip)) && Math.abs(seconds - length) < 0.02 && clip.in < 0.02;
   const set = (changes: Partial<LivingChoice>) => setChoice({ ...choice, ...changes });
   const withWeather = (weather: LivingChoice['weather']) => { const { weather: _w, weather_amount: _a, ...rest } = choice; setChoice(weather === 'none' ? rest : { ...rest, weather, weather_amount: choice.weather_amount ?? WEATHER_AMOUNT }); };
@@ -124,7 +124,7 @@ export function LivingGroup({ clip, fps }: { clip: Clip; fps: number }) {
     <div className="ed-chips" role="group" aria-label={t('How they move')}>{ACTS.map(({ id, label, about: what }) => <button key={id} className={style === id ? 'on' : ''} aria-pressed={style === id} title={t(what)} disabled={Boolean(busy)} onClick={() => setChoice(withAct(choice, id))}>{t(label)}</button>)}</div>
     {choice.act && <>
       <ValueSlider label={t('How much they move')} value={choice.act.amount} min={0.3} max={1.6} step={0.05} defaultValue={1} unit="%" factor={100} onChange={(amount) => { if (!busy) setChoice(withAct(choice, choice.act!.style, { amount })); }}/>
-      {choice.act.style !== 'gentle' && !song && <p className="ed-tip">{t('There is no song yet, so they keep a steady beat of their own.')}</p>}
+      {hearsBeat(choice.act) && !song && <p className="ed-tip">{t('There is no song yet, so they keep a steady beat of their own.')}</p>}
       <InfoHead info={t('Tap a stick, a brush or a flag in their hands. It stays stiff as the arm moves, and to the beat it strikes.')}>{t('What they hold')}</InfoHead>
       <PhotoWho held picture={livingSource(clip)} who={choice.act.holds} disabled={Boolean(busy)} onPick={(holds) => setChoice(withHolds(choice, holds))}/>
       {choice.act.style === 'beat' && choice.act.holds.length > 0 && <label className="ed-check"><input type="checkbox" checked={choice.act.light} disabled={Boolean(busy)} onChange={(event) => setChoice(withAct(choice, 'beat', { light: event.target.checked }))}/> {t('Rings of light on every strike')}</label>}

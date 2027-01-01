@@ -936,6 +936,12 @@ The people or drawn characters of a photo move by themselves (How they move, in 
 - **Speed.** About 8 s for 4 s at 2560 wide, after the picture's layers (25 to 50 s, once).
 - **Limits.** Photos only. Legs do not step. In a crowd, people cut together move within the scene, so what is right beside them moves a little too. An untapped stick or brush bends slightly. Not in Movie magic or Song to video, no CPU version.
 
+## Only their eyes, and what flies (January 2027)
+
+From the owner's review of கற்கண்டு. The sway of Gently bends the picture a little, and on a face close up that made the eyes look odd; in some faces only one eye turned, because only one iris had been clear; and a closed lid was a flat brown patch. `eyes` is a style of its own: blinks, glances, a little breath, and nothing bends. `paired` looks for the second iris at the same place of its own eye, and turns neither when it isn't there. A lid takes its colour from the lit skin round it and is shaded round, with its fold.
+
+Flying things: white egrets (kokku), butterflies and honey bees beside the small birds (`bird` of a `birds` graphic). They are flat drawings, good at 3 to 10% of the picture's height; a butterfly larger than that looks pasted on. They know nothing of faces, so place their path clear of them.
+
 ## Dream wave (January 2027)
 
 Transition `dream`, made for the way into the dream in the owner's கற்கண்டு film, who found the portal wrong for it and asked for a wave dissolve. The picture sways, softens in a warm light and melts into the next along the waves. `dream.glsl` says how it looks for the preview and the export, and the portal's passes draw it. Both ends are still, and the edges are mirrored, so nothing dark shows at the sides. It has no sound of its own, and without the GPU it is a plain fade.

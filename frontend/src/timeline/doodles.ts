@@ -1,4 +1,4 @@
-import type { Doodle, ExplainerGraphic, TextItem } from './model';
+import type { Bird, Doodle, ExplainerGraphic, TextItem } from './model';
 
 // Hand-drawn marks and flying birds: backend/app/services/doodle_graphics.py draws them and works out the same states.
 export const DOODLES: { id: Doodle; label: string }[] = [
@@ -11,6 +11,12 @@ export const DOODLES: { id: Doodle; label: string }[] = [
 /** Marks of several parts, which can each have a colour of their own. */
 export const MANY_PARTS: Doodle[] = ['notes', 'hearts', 'sparkles'];
 export const PAINTS = ['#22b3b0', '#9a4db3', '#ffc21f', '#5db040', '#f5842a', '#d8412f'];
+
+/** What can fly across the picture, with the colours each starts in. */
+export const BIRDS: { id: Bird; label: string; tile: string; colors: string[]; many: number; height: number }[] = [
+  { id: 'bird', label: 'Small birds', tile: 'Birds flying', colors: ['#f5842a', '#f4f1ea', '#22b3b0'], many: 3, height: 0.09 }, { id: 'egret', label: 'White egrets', tile: 'White egrets', colors: ['#fbf9f2'], many: 6, height: 0.09 },
+  { id: 'butterfly', label: 'Butterflies', tile: 'Butterflies', colors: ['#f58a1e', '#3d8fe0'], many: 2, height: 0.08 }, { id: 'bee', label: 'Honey bees', tile: 'Honey bees', colors: ['#f2b01e'], many: 1, height: 0.05 },
+];
 
 const RATE = 10, DRAWINGS = 3, MOST_WRITTEN = 40, BIRD_RATE = 15, BEAT = 8;
 export const isDoodle = (graphic?: ExplainerGraphic | null) => graphic?.kind === 'doodle' || graphic?.kind === 'birds';

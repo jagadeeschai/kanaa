@@ -61,6 +61,19 @@ class Doodles(unittest.TestCase):
         flock = [(cover(item('birds', 'clean', None, birds=many, height=.1)) > 100).sum() for many in (1, 3, 6)]
         self.assertTrue(flock[0] < flock[1] < flock[2])
 
+    def test_kokku_butterflies_and_bees_fly_too(self):
+        seen = {}
+        for name in dg.BIRDS:
+            poses = [cover(item('birds', 'clean', None, birds=1, height=.45, bird=name), n / 7) for n in range(8)]
+            self.assertGreater(min((p > 100).sum() for p in poses), 150, name)
+            self.assertGreater(max(np.abs(p.astype(int) - poses[0]).mean() for p in poses), .3, name)
+            self.assertFalse(any(p[0].any() or p[-1].any() for p in poses), name)
+            left = cover(item('birds', 'clean', None, birds=1, height=.45, bird=name, facing='left'))
+            self.assertLess(np.abs(left[:, ::-1].astype(int) - poses[-1]).mean(), 6, name)
+            seen[name] = poses[2]
+        self.assertGreater(np.abs(seen['bird'].astype(int) - seen['egret']).mean(), 3)
+        self.assertTrue(np.array_equal(seen['bird'], cover(item('birds', 'clean', None, birds=1, height=.45), 2 / 7)))  # As it was before.
+
     @unittest.skipUnless(shutil.which('node'), 'needs node')
     def test_the_page_counts_the_same_states(self):
         cases = [item(), item(enter=None), item(enter=3), item('birds', 'clean', None)]
@@ -84,7 +97,8 @@ class OnTheGpu(unittest.TestCase):
         sys.path.insert(0, str(Path(__file__).parent))
         from test_sequence_graphics import compare_gpu
         for make, style, least in ((lambda: item(doodle='notes'), 'hand-drawn', 32), (lambda: item(doodle='what'), 'clean', 34), (lambda: item(doodle='sparkles'), 'neon', 34),
-                                   (lambda: item('birds', enter=None, height=.14), 'clean', 34), (lambda: item('birds', enter=None, height=.14, from_above=True), 'clean', 34)):
+                                   (lambda: item('birds', enter=None, height=.14), 'clean', 34), (lambda: item('birds', enter=None, height=.14, from_above=True), 'clean', 34),
+                                   *((lambda bird=bird: item('birds', enter=None, height=.3, birds=2, bird=bird), 'clean', 30) for bird in ('egret', 'butterfly', 'bee'))):
             worst, _ = compare_gpu(make, style, 480, 270)
             print('\n', make().graphic.kind, style, round(worst, 1), 'dB')
             self.assertGreater(worst, least, style)

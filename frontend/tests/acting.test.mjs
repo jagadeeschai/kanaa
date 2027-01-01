@@ -25,6 +25,7 @@ test('the beats are told in seconds of the made video', () => {
   // Made 0.6 s longer at each end: the clip shows its middle.
   assert.deepEqual(onBeat(choice, film(clip()), 'a', 5.2, beats, true).act.beats, [0.1, 0.6, 1.1, 1.6, 4.5, 4.9]);
   assert.deepEqual(onBeat(withAct(LIVING_START, 'gentle'), film(clip()), 'a', 4, beats).act.beats, []);
+  assert.deepEqual(onBeat(withAct(LIVING_START, 'eyes'), film(clip()), 'a', 4, beats).act.beats, [], 'eyes hear no beat');
 });
 test('the song is asked, and without one they keep their own time', async () => {
   const song = { id: 's', asset_id: 'song', start: 8, in: 0, out: 60, speed: 1 }, choice = withAct(LIVING_START, 'pull');

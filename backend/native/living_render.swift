@@ -775,17 +775,19 @@ static float4 lidded(float4 colour, texture2d<float> layer, float2 p, constant f
     float3 skin = 0, cheek = 0, luma = float3(0.3, 0.59, 0.11);
     for (int k = 0; k < 9; k++) cheek += layer.sample(even, at((k % 3 - 1) * 0.35 * e[2], (2.0 + 0.4 * (k / 3)) * high)).rgb / 9;
     // Its colour is that of the skin right over and beside the eye, which lies in the same shadow; lashes and brow don't count.
-    float all = 0.12; skin = cheek * 0.8 * all;
+    float all = 0.5; skin = cheek * 0.90 * all;
     for (int k = 0; k < 20; k++) {
         float3 there = layer.sample(even, at((k % 5 - 2) * 0.42 * e[2], -(1.25 + 0.28 * (k / 5)) * high)).rgb;
-        float share = dot(there, luma) / max(dot(cheek, luma), 0.03), like = smoothstep(0.38, 0.6, share) * (1 - smoothstep(1.15, 1.4, share));
+        float share = dot(there, luma) / max(dot(cheek, luma), 0.03), like = smoothstep(0.58, 0.82, share) * (1 - smoothstep(1.15, 1.4, share));
         skin += there * like; all += like;
     }
     skin /= all;
     float ends = smoothstep(0.0, 0.2, r), soft = max(0.10 * high, 0.7), come = smoothstep(0.0, 0.22, shut);
     // The lid, from where the lashes began down to its edge.
     float over = smoothstep(top - 0.75 * high, top - 0.30 * high, v) * (1 - smoothstep(lid - 0.5 * soft, lid + 0.5 * soft, v)) * come * ends;
-    float3 cloth = skin * mix(0.90, 1.06, smoothstep(top - 0.2 * high, lid, v)) * (1 - 0.13 * exp(-pow((v - top) / (0.16 * high), 2)));
+    // Round like the eye under it: lightest in the middle, a fold where it is drawn up, darker at the corners and to its edge.
+    float way = saturate((v - top) / max(lid - top, 1.0)), mid = exp(-pow(u / (0.55 * e[2]), 2) - pow((way - 0.45) / 0.33, 2));
+    float3 cloth = skin * (0.97 + 0.12 * mid) * (1 - 0.20 * exp(-pow((v - top) / (0.13 * high), 2))) * (1 - 0.16 * smoothstep(0.62, 1.0, way)) * (1 - 0.14 * smoothstep(0.55, 1.0, abs(u) / e[2]));
     colour.rgb = mix(colour.rgb, cloth, over);
     // The edge, and the lashes turned down.
     float below = (v - lid) / high;

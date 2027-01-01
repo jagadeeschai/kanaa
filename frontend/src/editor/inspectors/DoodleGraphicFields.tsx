@@ -1,5 +1,5 @@
 import { t } from '../../i18n';
-import { DOODLES, flight, MANY_PARTS } from '../../timeline/doodles';
+import { BIRDS, DOODLES, flight, MANY_PARTS } from '../../timeline/doodles';
 import type { ExplainerGraphic, TextItem } from '../../timeline/model';
 import { ValueSlider } from '../controls';
 import { More } from '../layout';
@@ -17,9 +17,10 @@ export function DoodleGraphicFields({ text, onChange }: { text: TextItem; onChan
   const paint = (colors: string[], group?: string) => onChange({ color: colors[0], graphic: { ...graphic, colors } }, group);
   return <>
     {birds ? <>
+      <Chips label="What flies" options={BIRDS} value={graphic.bird ?? 'bird'} onPick={(bird) => { const colors = BIRDS.find(({ id }) => id === bird)!.colors; onChange({ color: colors[0], graphic: { ...graphic, bird, colors } }); }}/>
       <ValueSlider label="How many" value={graphic.birds ?? 3} min={1} max={6} step={1} defaultValue={3} onChange={(value, group) => set({ birds: value }, group)}/>
       <Chips label="Which way they fly" options={[{ id: 'right' as const, label: 'To the right' }, { id: 'left' as const, label: 'To the left' }]} value={graphic.facing ?? 'right'} onPick={turn}/>
-      <label className="ed-check"><input type="checkbox" checked={graphic.from_above ?? false} onChange={(event) => set({ from_above: event.target.checked })}/>{t('Seen from above')}</label>
+      {(graphic.bird ?? 'bird') === 'bird' && <label className="ed-check"><input type="checkbox" checked={graphic.from_above ?? false} onChange={(event) => set({ from_above: event.target.checked })}/>{t('Seen from above')}</label>}
     </> : <>
       <Chips label="Mark" options={DOODLES} value={graphic.doodle ?? 'note'} onPick={(doodle) => set({ doodle })}/>
       <Chips label="Style" options={STYLES} value={graphic.style as 'clean'} onPick={(style) => set({ style })}/>

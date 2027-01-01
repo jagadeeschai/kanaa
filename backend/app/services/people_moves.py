@@ -19,10 +19,10 @@ from pathlib import Path
 import numpy as np
 
 logger = logging.getLogger(__name__)
-VERSION = 2  # Of who is in a picture (people-2.json). 2: close-ups too, and everybody's eyes.
+VERSION = 3  # Of who is in a picture (people-3.json). 2: close-ups too, and everybody's eyes. 3: both irises or neither.
 HOLDING = 1  # Of what they hold (held-1-...).
-MOVES = 3  # 3: they look about. Of how they move. All of it is small: at three times this, faces and clothes swam like something under water.
-STYLES = ('gentle', 'beat', 'pull')
+MOVES = 4  # 3: they look about. 4: lids of the skin's own colour, both eyes together. Of how they move. All of it is small: at three times this, faces and clothes swam like something under water.
+STYLES = ('eyes', 'gentle', 'beat', 'pull')
 AMOUNT = (0.3, 1.6)
 MOST_PEOPLE, MOST_HELD, MOST_BEATS = 8, 4, 300
 OPEN = 0.26  # How tall an eye is against its width at least, or its lid is down already.
@@ -284,6 +284,28 @@ def eye_of(light: np.ndarray, outline: list[tuple[float, float]], open_: float) 
     return {'eye': (float(x), float(y), float(wide * 1.04), float(high * 1.12), float(tilt)), 'iris': iris, 'dark': dark}
 
 
+def paired(light: np.ndarray, found: list[dict]) -> None:
+    """Two eyes look about together or not at all. Where only one iris was clear, the other is looked for at the same place
+    of its own eye, and taken when it is as dark there as an iris is; otherwise neither eye turns."""
+    import cv2
+    if len(found) != 2 or bool(found[0]['iris']) == bool(found[1]['iris']):
+        return
+    clear, other = sorted(found, key=lambda eye: not eye['iris'])
+    (x, y, wide, _, tilt), iris = clear['eye'], clear['iris']
+    share, size = ((iris[0] - x) * np.cos(tilt) + (iris[1] - y) * np.sin(tilt)) / wide, iris[2] / wide
+    x, y, wide, high, tilt = other['eye']
+    out, down = np.meshgrid(np.linspace(-1, 1, 96), np.linspace(-0.45, 0.45, 32))
+    level = cv2.remap(light, np.float32(x + out * wide * np.cos(tilt) - down * high * np.sin(tilt)), np.float32(y + out * wide * np.sin(tilt) + down * high * np.cos(tilt)), cv2.INTER_LINEAR)
+    row = cv2.GaussianBlur(level.astype(np.float32), (5, 5), 0).mean(axis=0)
+    at = np.linspace(-1, 1, 96)
+    shade = lambda place: float(row[np.abs(at - place) <= max(size, 0.06)].mean())  # noqa: E731
+    place = min(np.linspace(share - 0.3, share + 0.3, 25).clip(-0.75, 0.75), key=lambda place: shade(place) + 20 * abs(place - share))
+    if float(np.percentile(row, 92)) - shade(place) > 14:
+        other['iris'] = (float(x + place * wide * np.cos(tilt)), float(y + place * wide * np.sin(tilt)), float(size * wide))
+    else:
+        clear['iris'] = None
+
+
 def grown(lab: np.ndarray, eye: tuple, iris: tuple | None) -> tuple:
     """The eye as large as its white is: very large drawn eyes are larger than the outline Vision gives them."""
     import cv2
@@ -347,6 +369,7 @@ def eyes_of(picture: np.ndarray, head: tuple[float, float], far: float) -> list[
         small = found[1]['eye'][2] / found[0]['eye'][2]
         if small < 0.45 or found[1]['dark'] > found[0]['dark'] + LIGHTER:  # At the very edge of a face seen from the side it is only a guess.
             found.pop()
+    paired(light, found)
     lab = cv2.cvtColor(picture, cv2.COLOR_BGR2LAB)
     if found:  # The nearer eye says how much larger both are.
         old = found[0]['eye']
@@ -531,7 +554,11 @@ def plan(people: list[dict], held: list[dict], style: str, amount: float, beats:
         out[:, n, 7] = 1.0
         if any(person.get('irises') or []):
             out[:, n, 8:10] = glances(times, n)
-        if style == 'gentle':
+        if style == 'eyes':  # Only the eyes, and a little breath: nothing in the picture bends, so a face stays as it was drawn.
+            out[:, n, 5] *= 0.4
+            out[:, n, 7] = 0
+            arms = [np.zeros(count), np.zeros(count)]
+        elif style == 'gentle':
             out[:, n, 1] = 0.0035 * np.sin(2 * np.pi * 0.14 * times + own)
             out[:, n, 2] = 0.014 * np.sin(2 * np.pi * 0.17 * times + 1.3 * own)
             arms = [0.006 * np.sin(2 * np.pi * 0.15 * times + own + k) for k in (0.0, 2.0)]
@@ -611,7 +638,7 @@ def checked(act: object) -> dict | None:
         raise ValueError('Choose how the people move.') from exc
     if style not in STYLES or not AMOUNT[0] <= amount <= AMOUNT[1] or len(beats) > MOST_BEATS or len(holds) > MOST_HELD or any(not (0 <= x <= 1 and 0 <= y <= 1) for x, y in holds):
         raise ValueError('Choose how the people move.')
-    return {'style': style, 'amount': amount, 'beats': [] if style == 'gentle' else beats, 'holds': sorted(holds), 'light': light and bool(holds) and style == 'beat'}
+    return {'style': style, 'amount': amount, 'beats': [] if style in ('eyes', 'gentle') else beats, 'holds': sorted(holds), 'light': light and bool(holds) and style == 'beat'}
 
 
 def prepared(folder: Path, act: str, count: int, fps: float) -> tuple[bytes, Path | None]:
