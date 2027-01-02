@@ -29,6 +29,8 @@ FIELD_MOST = 960  # The field's longer side: distances are smooth, so it need no
 FALL = .24  # Seconds a stream of gold takes to come down.
 PAINT = '#f2542d'  # Where the title names no colour of its own for it (its band_color).
 FALLS, STAYS = .6, .45  # Seconds a handwritten letter takes to go, at most, and that it stays after it is written.
+SHADOW_WAITS = .11  # How far round a stroke its shadow waits for the strokes beside it, in heights of a letter.
+SHADOW_LATE = .25  # The longest it waits, in seconds.
 INK = '#ffc83d'  # Wet ink, where the title names no colour of its own for it (its band_color).
 WOODEN = .36  # Seconds the board takes to be set down, before the first word is painted.
 SUNG_MOST = .7  # A sung word is filled, struck or covered in this at most.
@@ -402,7 +404,21 @@ def _written(ink, tall, seconds, sung) -> np.ndarray:
     """When the pen reaches each point of the picture, each word as it is sung."""
     from app.services.light_writing import _strokes, arrival
     strokes = _strokes(ink, seconds, **({**sung, 'most': SUNG_MOST} if sung else {}))
-    return arrival({'strokes': strokes, 'tall': tall, 'end': float(strokes[:, 5].max())}, (ink.shape[1], ink.shape[0]))[0]
+    return _soft_round(arrival({'strokes': strokes, 'tall': tall, 'end': float(strokes[:, 5].max())}, (ink.shape[1], ink.shape[0]))[0], ink, tall)
+
+
+def _soft_round(when: np.ndarray, ink: np.ndarray, tall: float) -> np.ndarray:
+    """Outside the letters the times run into each other. Each point there goes by its nearest stroke, so beside a stroke
+    still to come the shadow ended along a straight line. It waits for what is near it, never comes before it, and the
+    letters themselves keep their times."""
+    reach = max(2, round(SHADOW_WAITS * tall))
+    wait = lambda of, far: cv2.GaussianBlur(cv2.dilate(of, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * far + 1,) * 2)), (0, 0), .5 * far)
+    when = when.astype(np.float32)
+    late = np.minimum(wait(when, reach), when + SHADOW_LATE)  # Not until the next word is sung.
+    late = wait(late, max(1, round(.4 * reach)))
+    off = cv2.distanceTransform((ink <= 100).astype(np.uint8), cv2.DIST_L2, 5)
+    share = np.clip((off - 1.5) / max(1, .35 * reach), 0, 1)
+    return when * (1 - share) + late * share
 
 
 def _ink(ink, letters, box, tall, unit, seconds, leaving, sung, luck, written):

@@ -3,8 +3,10 @@ import base64
 import shutil
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
+import cv2
 import numpy as np
 
 from app.services import ass_masks, title_letters, title_magic
@@ -114,7 +116,9 @@ class ThePlan(unittest.TestCase):
                 for number, at in enumerate(words):
                     own = np.isin(marks, [k + 1 for k, word in enumerate(numbers) if word == number])
                     self.assertGreater(np.quantile(when[own], .05), at - .1)
-                    self.assertLess(np.quantile(when[own], .95), at + title_magic.SUNG_MOST + .1)
+                    late = title_magic.SHADOW_LATE if kind == 'ink' else 0  # A letter's shadow may wait a little; the letter itself may not.
+                    self.assertLess(np.quantile(when[own], .95), at + title_magic.SUNG_MOST + .1 + late)
+                    self.assertLess(np.quantile(when[own & (ink_of(item)[top:top + height, left:left + width] > 0)], .95), at + title_magic.SUNG_MOST + .1)
 
     def test_the_brush_takes_each_sung_word_from_left_to_right_in_the_titles_own_paint(self):
         item = title('paint', 'வா வா வெண்ணிலவே', karaoke={'words': [.4, 1.5, 2.6], 'color': '#ffffff'}, band_color='#0f9a9a', size=36)
@@ -140,6 +144,17 @@ class ThePlan(unittest.TestCase):
         self.assertGreater(np.corrcoef(across[inside], leaves[inside])[0, 1], .9)
         self.assertLessEqual(leaves.max(), 1.2 * .58 + .01)
         np.testing.assert_allclose(written[inside], came['field'][..., 3][inside] - 2.8, atol=.05)  # On the exit's own clock.
+        # The shadow round the letters comes up softly: no edge where one stroke's surroundings meet the next one's.
+        ink = ink_of(item).astype(np.uint8) * 255
+        with patch.object(title_magic, '_soft_round', lambda when, *_: when):
+            hard = title_magic._written(ink, 60, 2.2, {})
+        soft = title_magic._soft_round(hard, ink, 60)
+        near = cv2.distanceTransform((ink <= 100).astype(np.uint8), cv2.DIST_L2, 5)
+        ring = (near > 5) & (near < 14)
+        jump = lambda when: np.abs(np.diff(when, axis=1))[ring[:, 1:]].max()
+        self.assertLess(jump(soft), .35 * jump(hard))
+        self.assertTrue((soft[ring] > hard[ring] - .05).all(), 'and never before its own stroke')
+        np.testing.assert_array_equal(soft[near == 0], hard[near == 0])
         two = title_magic.writing(title('ink', 'வா வா\nவெண்ணிலவே', karaoke={'words': [.2, .6, 2.4], 'color': '#ffffff'}, size=36, exit={'preset': 'ink', 'duration': 2.5}), FMT)['exit']
         leaves, written, rows = two['field'][..., 3], two['field'][..., 1], len(two['field'])
         letters, upper = two['field'][..., 0] > 0, np.arange(rows)[:, None] < rows / 2
