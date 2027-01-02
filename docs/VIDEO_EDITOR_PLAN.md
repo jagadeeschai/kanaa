@@ -941,6 +941,8 @@ The people or drawn characters of a photo move by themselves (How they move, in 
 
 From the owner's review of கற்கண்டு. The sway of Gently bends the picture a little, and on a face close up that made the eyes look odd; in some faces only one eye turned, because only one iris had been clear; and a closed lid was a flat brown patch. `eyes` is a style of its own: blinks, glances, a little breath, and nothing bends. `paired` looks for the second iris at the same place of its own eye, and turns neither when it isn't there. A lid takes its colour from the lit skin round it and is shaded round, with its fold.
 
+**No blinks (January 2027).** The owner found a half-shut eye in a close-up. Looking at 50 blinks of that film at their most closed, in most the lid was a flat oval that left the corner or the white under it open, above all on large, tilted or half-turned eyes. They are taken out (`MOVES` 5); glances and breath stay. To bring them back, the lid has to follow the outline of each eye as it is drawn.
+
 Flying things: white egrets (kokku), butterflies and honey bees beside the small birds (`bird` of a `birds` graphic). They are flat drawings, good at 3 to 10% of the picture's height; a butterfly larger than that looks pasted on. They know nothing of faces, so place their path clear of them.
 
 ## Dream wave (January 2027)

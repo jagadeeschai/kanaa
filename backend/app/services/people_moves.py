@@ -1,5 +1,5 @@
 """The people in a picture move by themselves (the `act` of a living link): they breathe, sway, bounce on the song's beat or
-pull together, their hair and cloth stir, they blink and look about, and what one of them holds (a drumstick, a brush) swings stiffly with
+pull together, their hair and cloth stir, they look about, and what one of them holds (a drumstick, a brush) swings stiffly with
 the hand. `study` finds once a picture who is in it: joints (native/body_joints.swift, Apple Vision, which reads drawn people
 too), eyes, and whether they wear cloth that hangs between their feet. `plan` says how each of them moves at every frame, and
 is tested without a GPU. native/living_render.swift bends the picture's layers with it before anything else is drawn
@@ -21,7 +21,7 @@ import numpy as np
 logger = logging.getLogger(__name__)
 VERSION = 3  # Of who is in a picture (people-3.json). 2: close-ups too, and everybody's eyes. 3: both irises or neither.
 HOLDING = 1  # Of what they hold (held-1-...).
-MOVES = 4  # 3: they look about. 4: lids of the skin's own colour, both eyes together. Of how they move. All of it is small: at three times this, faces and clothes swam like something under water.
+MOVES = 5  # 3: they look about. 4: lids of the skin's own colour, both eyes together. 5: no blinks (see `plan`). Of how they move. All of it is small: at three times this, faces and clothes swam like something under water.
 STYLES = ('eyes', 'gentle', 'beat', 'pull')
 AMOUNT = (0.3, 1.6)
 MOST_PEOPLE, MOST_HELD, MOST_BEATS = 8, 4, 300
@@ -43,7 +43,7 @@ NOTHING_HELD = 'Kanaa could not tell what they hold there. Tap the middle of it.
 def eyes_near(lab: np.ndarray, one: tuple[float, float], two: tuple[float, float]) -> list[tuple[float, float, float, float, float]] | None:
     """The two eyes near where Vision puts them (on a drawn face that is often the brow): (x, y, half width, half height,
     tilt) each. A pair of whites with an iris, alike, level with the face and with skin under them; None when it is not
-    sure, and then they don't blink. `lab`: the picture in OpenCV's Lab."""
+    sure, and then they don't move. `lab`: the picture in OpenCV's Lab."""
     import cv2
     apart = float(np.hypot(one[0] - two[0], one[1] - two[1]))
     if not 14 <= apart <= 0.2 * lab.shape[1]:
@@ -502,17 +502,6 @@ def struck(since: np.ndarray) -> np.ndarray:
     return np.exp(-since * 7) * (1 - np.exp(-since * 60))
 
 
-def blinks(times: np.ndarray, who: int) -> np.ndarray:
-    """How far their eyes are closed, 0 to 1: about every three seconds, sometimes twice, nobody at the same moment."""
-    dice = np.random.default_rng(7 + 31 * who)
-    out, at = np.zeros_like(times), 0.6 + 2.2 * dice.random()
-    while at < times[-1] + 1:
-        for again in ((0.0, 0.3) if dice.random() < 0.2 else (0.0,)):
-            out = np.maximum(out, _ease(1 - np.abs(times - at - again) / 0.11, 0, 1))
-        at += 2.0 + 2.6 * dice.random()
-    return out
-
-
 def glances(times: np.ndarray, who: int) -> np.ndarray:
     """Where their eyes turn, (times, 2): across and down, -1 to 1. They rest on what they look at, go quickly to something
     beside it every second or two, and come back; held eyes are never quite still."""
@@ -550,7 +539,8 @@ def plan(people: list[dict], held: list[dict], style: str, amount: float, beats:
         side = float(np.sign(alone)) if abs(alone) > 0.18 * tall else float(leaning)
         lift = [-float(np.sign(arm[1][0] - arm[0][0]) or 1.0) if arm else 0.0 for arm in person['arms']]  # The way that brings the hand up.
         out[:, n, 5] = 0.0032 * tall * np.sin(2 * np.pi * times / 3.8 + own)
-        out[:, n, 6] = blinks(times, n) if person.get('eyes') else 0
+        # Nobody blinks (6 stays 0): an oval lid seldom fits a drawn eye, and its corner or the white under it stayed open. The shader can
+        # still draw one (`lidded`), for when the outline of each eye is known.
         out[:, n, 7] = 1.0
         if any(person.get('irises') or []):
             out[:, n, 8:10] = glances(times, n)

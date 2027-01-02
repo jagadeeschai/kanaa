@@ -82,7 +82,7 @@ class Planning(unittest.TestCase):
         drives, _ = moves.plan([seeing], [], 'eyes', 1, [0.5, 1.0], 300, 30, False)
         self.assertEqual(np.abs(drives[:, 0, [0, 1, 2, 3, 4, 7]]).max(), 0, 'nothing bends, and there is no wind')
         self.assertLess(np.abs(drives[:, 0, 5]).max(), 0.002 * PERSON['tall'])
-        self.assertGreater(drives[:, 0, 6].max(), 0.9)
+        self.assertEqual(drives[:, 0, 6].max(), 0, 'nobody blinks')
         self.assertGreater(np.abs(drives[:, 0, 8]).max(), 0.5)
         self.assertEqual(moves.checked({'style': 'eyes', 'beats': [1]})['beats'], [])
 
@@ -118,7 +118,7 @@ class Planning(unittest.TestCase):
         self.assertLess(np.hypot(eye['iris'][0] - 160, eye['iris'][1] - 100), 3)
         self.assertLess(abs(eye['iris'][2] - 14), 4)
         shut = [(x, 100 + (y - 100) * 0.3) for x, y in outline]
-        self.assertIsNone(moves.eye_of(light, shut, moves.OPEN), 'somebody looking down does not blink')
+        self.assertIsNone(moves.eye_of(light, shut, moves.OPEN), 'eyes that look down are left alone')
 
     def test_a_close_up_is_somebody_too(self):
         close = moves.person_of({'nose': [(320, 120)], 'neck': [(320, 230)]}, (W, H))
@@ -163,7 +163,7 @@ class Drawing(unittest.TestCase):
             tops = [int(np.argmax(frame.max(axis=1) > 128)) for frame in masks]
             self.assertGreater(max(tops) - min(tops), 1, 'their cut-out goes with them')
 
-    def test_their_eyes_turn_and_close(self):
+    def test_their_eyes_turn_and_stay_open(self):
         with tempfile.TemporaryDirectory() as place:
             folder = Path(place)
             layers(folder, {**PERSON, 'eyes': [[320, 78, 14, 7, 0]], 'irises': [[320, 78, 5]]})
@@ -179,7 +179,7 @@ class Drawing(unittest.TestCase):
             dark = [np.nonzero(frame < 70)[1].mean() if (frame < 70).sum() > 20 else np.nan for frame in eye]
             self.assertGreater(np.nanmax(dark) - np.nanmin(dark), 1.0, 'the iris goes aside')
             white = (eye > 215).sum(axis=(1, 2))
-            self.assertLess(white.min(), 0.4 * np.median(white), 'the lids close')
+            self.assertGreater(white.min(), 0.6 * np.median(white), 'no lid comes over them')
 
     def test_nobody_to_move_is_said_in_plain_words(self):
         with tempfile.TemporaryDirectory() as place:
