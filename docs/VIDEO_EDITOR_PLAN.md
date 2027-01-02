@@ -966,3 +966,12 @@ Asked for while re-cutting கற்கண்டு: lyrics that appear as they 
 - **Leaving**, the line goes from its first letter to its last: it lightens, comes apart on a small wind and sheds white petals. It can follow any entrance.
 - Looked at on three pictures with two Tamil fonts, in the GPU export and in the preview's own shader. The first exit looked like rust, because the dark shadow broke up with the letters; the shadow now goes first.
 - Limits: flat titles only, no CPU version, no sound of its own.
+
+## Clothes colour (January 2027)
+
+Asked for while making a lyric video whose last scenes are the next day: his navy shirt had to become light brown and her cream and mustard sari pink, in eleven pictures. First done by a script for that song, then built in.
+
+- **Finding the cloth.** An outline model alone takes arms and hands along with a sleeve; colour alone takes the ground and the sky. Together, and with brightness taken out of the comparison, a fold in deep shade still counts as the cloth and skin does not. Turning in colour counts more than growing paler, because light makes cloth paler but never another colour.
+- **Full sun** breaks that rule: the lit edge of a mustard sleeve measured (0.99, 0.87, 0.52), nearer to the cream sari (0.23) than to mustard (0.37), and that of the navy shirt nearer to skin. So such an edge goes by place, not colour. Its width follows the size of the person (`SUNLIT`): set by the picture instead, it painted half of a small figure.
+- **Other pictures.** Cream is on everybody (a veshti, jasmine, clouds), so the strongest colour says who it is. Tried on eight pictures of that song, from a face close up to figures a tenth of the picture tall: all found, no wrong person.
+- **Left as it is.** A dark fold in a sunlit sleeve can keep a patch of the old colour, toes beside a pink hem can take a little of it, and jasmine in her hands turns pink. A tap puts each right.

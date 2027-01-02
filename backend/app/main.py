@@ -12,6 +12,7 @@ from app.api.routes import router
 from app.api.ai_routes import router as ai_router
 from app.api.lights_routes import router as lights_router
 from app.api.signature_routes import router as signature_router
+from app.api.dye_routes import router as dye_router
 from app.api.still_routes import router as still_router
 from app.api.timeline_routes import router as timeline_router
 from app.services.lyric_image_service import recover_scene_jobs
@@ -102,6 +103,7 @@ app.include_router(ai_router, prefix="/api")
 app.include_router(timeline_router, prefix='/api')
 app.include_router(lights_router, prefix='/api')
 app.include_router(signature_router, prefix='/api')
+app.include_router(dye_router, prefix='/api')
 app.include_router(still_router, prefix='/api')
 from app.api.tall_routes import router as tall_router
 from app.api.release_routes import router as release_router

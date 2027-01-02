@@ -34,7 +34,7 @@ PEAKS_PER_SECOND = 20
 GIGABYTE = 1024 ** 3
 # Folders in the cache that are not one clip's: pictures that are redrawn when needed (cache_service trims them), and
 # what several clips share. Clip folders are named by content_key.
-REDRAWN_FOLDERS = ('text', 'shapes', 'outline-frames', 'previews', 'looks')
+REDRAWN_FOLDERS = ('text', 'shapes', 'outline-frames', 'previews', 'looks', 'dyed')
 SHARED_FOLDERS = ('people', 'fonts-all', 'noticed')
 _active: dict[str, str] = {}
 

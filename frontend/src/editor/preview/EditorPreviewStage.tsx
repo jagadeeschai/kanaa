@@ -8,6 +8,7 @@ import { Freeze3dHost } from '../Freeze3dDialog';
 import { LivingHost } from '../living';
 import { LivingAllHost } from '../LivingAllDialog';
 import { GalleryHost } from '../gallery';
+import { ClothesHost } from '../clothes';
 import { CheckLinesHost } from '../CheckLines';
 import { LyricTimingHost } from '../LyricTimingDialog';
 import { DirectorHost } from '../DirectorDialog';
@@ -132,7 +133,7 @@ export function EditorPreviewStage() {
     <BringToLifeHost/>
     <TextToVideoHost/>
     <RemovePersonHost/>
-    <SmartSliceHost/><YouTubeHost/><VideoPopoutHost/><CloneHost/><MatchCutHost/><MulticamHost/><Freeze3dHost/><LivingHost/><LivingAllHost/><GalleryHost/><LyricTimingHost/><CheckLinesHost/><DirectorHost/><MatchHost/><LooksHost/>
+    <SmartSliceHost/><YouTubeHost/><VideoPopoutHost/><CloneHost/><MatchCutHost/><MulticamHost/><Freeze3dHost/><LivingHost/><LivingAllHost/><GalleryHost/><ClothesHost/><LyricTimingHost/><CheckLinesHost/><DirectorHost/><MatchHost/><LooksHost/>
       {!fullScreen && <div className={`ed-stage-title ${saved}`} role="status" title={projectName}><b>{projectName}</b><span>{t(saved === 'saving' ? 'Saving…' : saved === 'failed' ? 'Could not save' : 'Saved')}</span></div>}
     {timeline && !firstRunClosed && !exportedOnce && !fullScreen && (() => {
       const steps = [

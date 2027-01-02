@@ -9,6 +9,8 @@ import type { Photo } from "../../types/photo";
 import { type Command } from "../CommandPalette";
 import { openLivingAll } from "../LivingAllDialog";
 import { openGallery } from "../gallery";
+import { openClothes } from "../clothes";
+import { livingSource } from "../../timeline/living";
 import { linesToCheck } from "../../timeline/check-lines";
 import { openCheckLines } from "../CheckLines";
 import { openLyricTiming } from "../LyricTimingDialog";
@@ -133,7 +135,7 @@ export function createInspectorScopeActions(getInput: () => Input) {
   };
 
   const paletteCommands = (...args: Parameters<() => Command[]>) => {
-    const { timeline, total, togglePlay, split, freeze, snapshot, renderPreview, engineRef, setExporting, dispatch, selectedId, clipboard, playhead, toggleFullScreen, setShowingHelp, setLayerSettings, setSelectedId, updateLayout, layout, setLanguage, setLeftTab, setPanelOpen, addTitle, openGuide } = getInput();
+    const { mediaById, timeline, total, togglePlay, split, freeze, snapshot, renderPreview, engineRef, setExporting, dispatch, selectedId, clipboard, playhead, toggleFullScreen, setShowingHelp, setLayerSettings, setSelectedId, updateLayout, layout, setLanguage, setLeftTab, setPanelOpen, addTitle, openGuide } = getInput();
     const invoke = (): Command[] => {
     const list: Command[] = [];
     // Labels and groups are translated here, with the English kept as keywords so English search still finds them.
@@ -155,6 +157,8 @@ export function createInspectorScopeActions(getInput: () => Input) {
     add('redo', 'Redo', 'Edit', () => dispatch({ type: 'redo' }), '⇧⌘Z');
     add('full', 'Full screen preview', 'View', () => toggleFullScreen(), 'F');
     if (!busy) add('living-all', 'Bring all photos to life…', 'Video', openLivingAll, undefined, 'living pictures camera move 3d parallax every photo');
+    const chosen = timeline && findClip(timeline, selectedId);
+    if (chosen && mediaById?.get(livingSource(chosen))?.media_type === 'image') add('clothes', 'Change clothes colour…', 'Video', () => openClothes(chosen.id), undefined, 'dress shirt sari saree blouse color dye recolour costume');
     if (!busy) add('gallery', 'Memory gallery…', 'Video', () => openGallery(), undefined, 'photos slideshow hanging lamps wedding birthday memories fly album');
     if (!busy) add('letters', 'Scenes in the letters…', 'Video', () => openGallery(null, 'letters'), undefined, 'photos title finish ending finale film logo wall montage fast');
     if (!busy) add('storybook', 'Storybook…', 'Video', () => openGallery(null, 'book'), undefined, 'photos book album pages turn birthday children wedding scrapbook story');

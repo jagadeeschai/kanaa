@@ -21,6 +21,7 @@ import { markMine } from '../../timeline/simple-feel';
 import { ACTS, actOf, hearsBeat, offBeat, withAct, withHolds } from '../../timeline/acting';
 import { useSongBeats } from '../hooks/useSongBeats';
 import { PhotoWho } from '../PhotoWho';
+import { ClothesButton } from '../clothes';
 import { makeFeelMoves, stopFeelMoves, useFeelMoves } from './feel-moves';
 import { t } from '../../i18n';
 import { ez } from './easy-words';
@@ -216,6 +217,7 @@ function SimplePicture({ clip, onMore }: { clip: Clip; onMore: () => void }) {
         onClick={() => { const ids = all ? allPictures(timeline).map((item) => item.id) : [clip.id]; apply(setColour(timeline, ids, id, newId), all ? ez('All {count} pictures changed.', { count: ids.length }) : ez('Only this picture changed.')); }}>
         <span className="ez-tile-picture"><i className={`ez-shot ez-colour-${id}`} style={{ backgroundImage: `url("${thumb}")` }}/></span><span>{ez(label)}</span></button>)}</div>
     </Part>
+    {isPicture && <Part title="Clothes colour"><ClothesButton clip={clip} className="ez-soft"/></Part>}
     {stay && <Part title="How long it stays" now={ez('{n} s', { n: (Math.round(clipLength(clip) * 10) / 10).toString() })}>
       <input className="ez-slider" type="range" aria-label={ez('How long it stays')} min={stay.min} max={stay.max} step={0.1} value={stay.now} aria-valuetext={ez('{n} s', { n: stay.now.toFixed(1) })}
         onChange={(event) => change(setStay(timeline, clip.id, Number(event.target.value), facts, newId), `stay-${clip.id}`)}/>
