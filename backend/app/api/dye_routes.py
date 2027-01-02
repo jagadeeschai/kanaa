@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.db.database import get_connection
 from app.services import dye_service
 from app.services.job_service import update_job
-from app.services.media_service import get_media, index_media
+from app.services.media_service import describe, get_media, index_media
 from app.services.render_queue_service import enqueue_render
 
 router = APIRouter()
@@ -106,5 +106,5 @@ def keep_clothes(kept: Kept):
             raise HTTPException(409, str(exc)) from exc
         with get_connection() as conn:
             known = conn.execute('SELECT id FROM photos WHERE absolute_path = ?', (str(path.resolve()),)).fetchone()
-        made[identifier] = dict(get_media(known[0]) if known else index_media(path, f"{Path(item['filename']).stem} (new colours).jpg", folder=item.get('folder')))
+        made[identifier] = (describe(get_media(known[0])) if known else index_media(path, f"{Path(item['filename']).stem} (new colours).jpg", folder=item.get('folder')))
     return {'made': made}

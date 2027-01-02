@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Callable
 
 from app.services.animation import BEAT_SLACK, OPACITY_SPAN
+from app.services.asset_service import see_through_source
 from app.services.media_probe import MediaFacts
 from app.services.timeline_schema import Timeline, clip_frames, value_at
 
@@ -540,7 +541,7 @@ def _prepared_source(clip, facts, prepared):
     backwards = clip.reverse and clip.freeze is None
     portrait = (clip.cutout_pick, clip.blur_amount, clip.focus_pull) if clip.cutout == 'blur' else None
     if not (steady or backwards or portrait):
-        return facts, clip.in_
+        return (see_through_source(facts) if facts.has_alpha else facts), clip.in_
     if prepared is None:
         raise ValueError('A steadied, reversed or background-blurred clip needs its prepared copy.')
     source_in = max(0.0, (facts.duration or clip.out) - clip.out) if backwards else clip.in_

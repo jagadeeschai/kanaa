@@ -8,6 +8,8 @@ import math
 import os
 import shutil
 import subprocess
+import tempfile
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Callable
 
@@ -93,6 +95,10 @@ def prune_cache(keep: str | None = None, limit: int | None = None) -> None:
             shutil.rmtree(folder, ignore_errors=True)
 
 
+SEE_THROUGH_PROXY = 'see-through.webm'
+SEE_THROUGH_FULL = 'see-through-1.mov'
+
+
 def video_encoder_args() -> list[str]:
     return ['-c:v', 'h264_videotoolbox', '-b:v', PROXY_BITS] if shutil.which('ffmpeg') and has_videotoolbox() else ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '26']
 
@@ -122,6 +128,39 @@ def make_proxy(facts: MediaFacts, target: Path, should_cancel: Callable[[], bool
         logger.error('Proxy failed for %s: %s', facts.path, result.stderr[-800:])
         raise RuntimeError('Could not prepare this clip for editing.')
     temporary.replace(target)
+
+
+def make_see_through_proxy(facts: MediaFacts, target: Path, should_cancel: Callable[[], bool]) -> None:
+    """The preview copy of a video with a see-through background: VP9 keeps the transparency, which the browser plays."""
+    temporary = target.with_suffix('.tmp.webm')
+    result = run_cancellable([shutil.which('ffmpeg'), '-nostdin', '-v', 'error', '-y', '-i', str(facts.path), '-vf', proxy_filters(facts).replace('format=yuv420p', 'format=yuva420p'),
+                              '-an', '-c:v', 'libvpx-vp9', '-deadline', 'good', '-cpu-used', '4', '-row-mt', '1', '-crf', '24', '-b:v', '0', '-auto-alt-ref', '0', '-g', str(PROXY_GOP), str(temporary)], should_cancel)
+    if result.returncode:
+        temporary.unlink(missing_ok=True)
+        logger.error('See-through proxy failed for %s: %s', facts.path, result.stderr[-800:])
+        raise RuntimeError('Could not prepare this see-through clip for editing.')
+    temporary.replace(target)
+
+
+def see_through_source(facts: MediaFacts) -> MediaFacts:
+    """A see-through video as the GPU engine reads it: HEVC with transparency, its colour multiplied by it. Apple's own
+    decoder drops the transparency of a ProRes 4444 written by ffmpeg (Blender too). Made once, and again if it was cleared."""
+    folder = folder_for(content_key(facts.path))
+    target = folder / SEE_THROUGH_FULL
+    if not target.exists():
+        folder.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=folder, suffix='.tmp.mov', delete=False) as file:
+            temporary = Path(file.name)
+        bits = max(4, round((facts.width or 1920) * (facts.height or 1080) * (facts.fps or 30) * 0.35 / 1e6))
+        result = subprocess.run([shutil.which('ffmpeg'), '-nostdin', '-v', 'error', '-y', '-i', str(facts.path), '-vf', 'scale=in_color_matrix=bt709,format=gbrap,premultiply=inplace=1,format=bgra', '-an',
+                                 '-c:v', 'hevc_videotoolbox', '-alpha_quality', '0.95', '-b:v', f'{bits}M', '-tag:v', 'hvc1', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', str(temporary)],
+                                capture_output=True, text=True)
+        if result.returncode:
+            temporary.unlink(missing_ok=True)
+            logger.error('See-through copy failed for %s: %s', facts.path, result.stderr[-800:])
+            raise RuntimeError('Could not read the see-through background of this clip.')
+        temporary.replace(target)
+    return replace(facts, path=target, color_space='bt709', color_transfer='bt709')
 
 
 def make_filmstrip(facts: MediaFacts, target: Path, should_cancel: Callable[[], bool]) -> dict[str, Any]:
@@ -161,6 +200,8 @@ def prepare_assets(facts: MediaFacts, key: str, on_progress: Callable[[int], Non
     folder = folder_for(key)
     folder.mkdir(parents=True, exist_ok=True)
     make_proxy(facts, folder / 'proxy.mp4', should_cancel)
+    if facts.has_alpha:
+        make_see_through_proxy(facts, folder / SEE_THROUGH_PROXY, should_cancel)
     on_progress(80)
     filmstrip = make_filmstrip(facts, folder / 'filmstrip.jpg', should_cancel)
     on_progress(90)

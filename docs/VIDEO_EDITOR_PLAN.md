@@ -975,3 +975,13 @@ Asked for while making a lyric video whose last scenes are the next day: his nav
 - **Full sun** breaks that rule: the lit edge of a mustard sleeve measured (0.99, 0.87, 0.52), nearer to the cream sari (0.23) than to mustard (0.37), and that of the navy shirt nearer to skin. So such an edge goes by place, not colour. Its width follows the size of the person (`SUNLIT`): set by the picture instead, it painted half of a small figure.
 - **Other pictures.** Cream is on everybody (a veshti, jasmine, clouds), so the strongest colour says who it is. Tried on eight pictures of that song, from a face close up to figures a tenth of the picture tall: all found, no wrong person.
 - **Left as it is.** A dark fold in a sunlit sleeve can keep a patch of the old colour, toes beside a pink hem can take a little of it, and jasmine in her hands turns pink. A tap puts each right.
+
+## Videos with a see-through background (January 2027)
+
+Made for birds, butterflies, lamps and petals drawn in Blender and laid over a lyric video's pictures.
+
+- **What counts as see-through:** the pixel format (`yuva…`, `gbrap`, `rgba`, `bgra`…) read by ffprobe, kept as `MediaFacts.has_alpha`.
+- **Why the engine gets a copy:** Apple's reader gives a ProRes 4444 written by ffmpeg or Blender without its transparency (79/255 out against the right picture). The same pictures as HEVC with transparency, the colour multiplied by it first, come out right (about 2/255, most of it at soft edges). `see_through_source` makes that copy once.
+- **Preview:** VP9 with transparency (`see-through.webm`), served in place of the usual preview copy.
+- **Checked:** `tests/test_see_through.py` holds the GPU export to the ffmpeg one (34 dB or better); the preview was looked at in the editor.
+- **Limits:** HEVC with transparency is not recognised on import; the pictures in the media list show it on black; a reversed or steadied copy loses it.

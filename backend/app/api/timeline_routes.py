@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse
 from pydantic import ValidationError
 
 from app.core.config import settings
-from app.services.asset_service import content_key, folder_for, make_peaks, manifest_for, request_assets
+from app.services.asset_service import SEE_THROUGH_PROXY, content_key, folder_for, make_peaks, manifest_for, request_assets
 from app.services.job_service import get_job, update_job
 from app.services.media_probe import MediaFacts, probe_video
 from app.services.media_service import describe, get_media, index_media
@@ -119,6 +119,9 @@ def asset_path(identifier: int, name: str) -> Path:
 
 @router.get('/photos/{identifier}/proxy')
 def proxy(identifier: int, request: Request):
+    see_through = asset_path(identifier, SEE_THROUGH_PROXY)
+    if see_through.exists():
+        return serve_file_with_ranges(see_through, 'video/webm', request)
     return serve_file_with_ranges(asset_path(identifier, 'proxy.mp4'), 'video/mp4', request)
 
 

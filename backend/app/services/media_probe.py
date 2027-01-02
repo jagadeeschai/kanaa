@@ -22,6 +22,7 @@ class MediaFacts:
     has_audio: bool = False
     color_space: str | None = None
     color_transfer: str | None = None
+    has_alpha: bool = False  # A video with a see-through background (ProRes 4444).
 
     @property
     def is_hdr(self) -> bool:
@@ -51,7 +52,8 @@ def probe_video(path: Path) -> MediaFacts | None:
         width, height = height, width
     return MediaFacts(path=path, media_type='video', width=width, height=height, duration=media_duration(info), fps=frame_rate(video), rotation=rotation,
                       has_audio=any(s.get('codec_type') == 'audio' for s in info.get('streams', [])),
-                      color_space=video.get('color_space'), color_transfer=video.get('color_transfer'))
+                      color_space=video.get('color_space'), color_transfer=video.get('color_transfer'),
+                      has_alpha=(video.get('pix_fmt') or '').startswith(('yuva', 'gbrap', 'rgba', 'bgra', 'argb', 'abgr')))
 
 
 LOCAL_DATE_TAGS = ('com.apple.quicktime.creationdate', 'com.blackmagic-design.camera.dateRecorded')
